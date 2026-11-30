@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>岩值咨询 · IP实战陪跑营 PC 交付后台</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
+
 <body>
   <!-- 登录界面 -->
   <section id="loginView" class="login-screen">
@@ -39,7 +41,8 @@
       <div class="login-cloud-box">
         <div style="font-weight: 600; color: #2e2722; margin-bottom: 6px;">连接微信云开发 HTTP 访问服务（可选）</div>
         <div style="display:flex; gap:8px;">
-          <input id="loginCloudUrl" class="form-control" type="text" placeholder="留空则使用本地演示模式；填入 https://.../consultApi 可直连小程序云库" />
+          <input id="loginCloudUrl" class="form-control" type="text"
+            placeholder="留空则使用本地演示模式；填入 https://.../consultApi 可直连小程序云库" />
           <button type="button" class="btn btn-outline btn-sm" id="btnLoginSaveCloud">测试并保存</button>
         </div>
       </div>
@@ -109,8 +112,9 @@
   <!-- 全局轻提示 -->
   <div id="toastBox" class="toast hidden"></div>
 
-  <script src="./js/workflowTemplate.js?v=20261128b"></script>
-  <script src="./js/api.js?v=20261128b"></script>
-  <script src="./js/app.js?v=20261128b"></script>
+  <script src="./js/workflowTemplate.js?v=20261128"></script>
+  <script src="./js/api.js?v=20261128"></script>
+  <script src="./js/app.js?v=20261128"></script>
 </body>
+
 </html>
