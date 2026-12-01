@@ -242,13 +242,26 @@
         <text class="deliv-title">{{item.title}}</text>
         <text class="deliv-summary">{{item.summary}}</text>
 
+        <view class="deliv-file-chip" wx:if="{{item.fileName || item.fileId || item.fileUrl}}">
+          <text class="dfc-icon">📎</text>
+          <text class="dfc-name">{{item.fileName || '完整交付附件文档'}}</text>
+          <text class="dfc-tag">{{item.fileId ? '云存储直开' : '在线附件'}}</text>
+        </view>
+
         <view class="deliv-meta">
           <text class="deliv-type">📄 {{item.fileType}}</text>
           <text class="deliv-time">交付于 {{item.deliverTime}}</text>
         </view>
 
         <view class="deliv-actions">
-          <view class="d-btn preview" bindtap="previewDeliverable" data-id="{{item.delivId}}">
+          <view
+            class="d-btn preview"
+            wx:if="{{item.fileId || item.fileUrl}}"
+            bindtap="openDeliverableFile"
+            data-id="{{item.delivId}}">
+            打开完整文档
+          </view>
+          <view class="d-btn preview" wx:else bindtap="previewDeliverable" data-id="{{item.delivId}}">
             查阅方案详情
           </view>
           <view 

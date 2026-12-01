@@ -20,7 +20,8 @@ Page({
   },
 
   onLoad(options) {
-    const incomingTid = (options && options.tenantId) || '';
+    const rawScene = (options && options.scene) ? decodeURIComponent(options.scene) : '';
+    const incomingTid = (options && options.tenantId) || (rawScene && rawScene !== 'platform' ? rawScene : '');
     const isPreview = !!(options && (options.preview === '1' || options.preview === 'true'));
     if (incomingTid && !isPreview) {
       consultStore.setCurrentTenant(incomingTid);
@@ -39,7 +40,7 @@ Page({
 
   onShow() {
     if (!this.previewMode) {
-      this.targetTenantId = consultStore.getCurrentTenantId();
+      this.targetTenantId = consultStore.getCurrentTenantId() || this.targetTenantId;
     }
     this.syncState(consultStore.getBrochureConfig(this.targetTenantId));
   },

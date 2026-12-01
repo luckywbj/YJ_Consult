@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>臻言咨询 · 多导师 SaaS 平台 PC 管理与交付工作台</title>
+  <link rel="stylesheet" href="./styles/main.css?v=20261130d" />
+</head>
+<body>
+  <!-- 登录界面 -->
+  <section id="loginView" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div>
+          <h1>臻言咨询 · SaaS 平台</h1>
+          <p>多导师独立交付工作室 + 平台总控中心</p>
+        </div>
+        <span id="loginModeBadge" class="mode-pill demo">本地演示模式</span>
+      </div>
+
+      <div id="loginCloudNotice" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #f0d49a;color:#7a4f01;font-size:12px;line-height:1.6;"></div>
+
+      <div class="login-role-tabs" id="loginRoleTabs">
+        <button type="button" class="lr-tab active" data-type="studio">🧭 导师 / 助教工作室登录</button>
+        <button type="button" class="lr-tab" data-type="platform">🏛️ 平台总控台登录</button>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" id="loginUserLabel">工作室手机号或助教账号</label>
+        <input id="loginUsername" class="form-control" type="text" placeholder="导师填11位手机号（如 13800000001），助教填账号" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" id="loginPassLabel">登录密码</label>
+        <input id="loginPassword" class="form-control" type="password" placeholder="请输入密码" />
+      </div>
+
+      <div class="demo-fill-row" id="demoFillRow">
+        <button type="button" class="btn btn-outline btn-sm" id="btnFillYanjie">岩姐咨询 (13800000001/8888)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btnFillFinance">卓远财税 (13800000002/8888)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btnFillPlatform">平台超管 (platform/9999)</button>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; padding: 11px;">
+        登录工作台
+      </button>
+
+      <div class="login-cloud-box">
+        <div style="font-weight: 600; color: #2e2722; margin-bottom: 6px;">连接微信云开发 HTTP 访问服务（可选）</div>
+        <div style="display:flex; gap:8px;">
+          <input id="loginCloudUrl" class="form-control" type="text" placeholder="留空自动使用官方代理或演示模式；填入 https://.../consultApi 可直连" />
+          <button type="button" class="btn btn-outline btn-sm" id="btnLoginSaveCloud">测试并保存</button>
+        </div>
+        <div style="margin-top:8px;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-outline btn-sm hidden" id="btnToggleDemoMode">切换到本地演示模式</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主后台工作台 -->
+  <section id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="sb-title" id="sbBrandTitle">臻 言 咨 询</div>
+        <div class="sb-sub" id="sbBrandSub">多导师 SaaS 交付平台</div>
+      </div>
+
+      <nav class="sb-nav" id="sidebarNav"></nav>
+
+      <div class="sb-footer">
+        <div>臻言标准陪跑交付底座</div>
+        <div style="margin-top:4px;">10步运营线 · 12板块42节点</div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <div id="inspectBanner" class="inspect-banner hidden">
+        <span id="inspectBannerText">当前正以【平台超管】视角巡检工作室</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btnExitInspect">← 返回平台总控台</button>
+      </div>
+
+      <header class="topbar">
+        <div class="tb-left">
+          <div class="tb-page-title" id="topbarTitle">工作台</div>
+          <span class="mode-pill demo" id="topbarModeBadge">本地演示模式</span>
+        </div>
+        <div class="tb-right">
+          <button type="button" class="btn btn-outline btn-sm" id="btnRefreshData">🔄 同步数据</button>
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btnTopbarPrimary">+ 新建</button>
+          <span class="user-chip" id="topbarUserChip">未登录</span>
+          <button type="button" class="btn btn-outline btn-sm" id="btnLogout">退出</button>
+        </div>
+      </header>
+
+      <main id="mainAppContent" class="content-body"></main>
+    </div>
+  </section>
+
+  <div id="printReportArea"></div>
+  <div id="modalContainer" class="modal-mask hidden"></div>
+  <div id="toastBox" class="toast hidden"></div>
+
+  <script src="./js/workflowTemplate.js?v=20261130d"></script>
+  <script src="./js/api.js?v=20261130d"></script>
+  <script src="./js/app.js?v=20261130d"></script>
+</body>
+</html>

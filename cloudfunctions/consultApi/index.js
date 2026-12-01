@@ -1,0 +1,1969 @@
+// cloudfunctions/consultApi/index.js
+// 臻言咨询 · 多导师 SaaS 平台云开发核心接口
+// 支持：小程序 wx.cloud.callFunction 内调 / CloudBase HTTP 触发器 / 微信官方 API 代理
+const crypto = require('crypto');
+const cloud = require('wx-server-sdk');
+
+cloud.init({
+  env: cloud.DYNAMIC_CURRENT_ENV
+});
+
+const db = cloud.database();
+const _ = db.command;
+
+const COL_TENANTS = 'zy_tenants';
+const COL_STAFF = 'zy_staff_users';
+const COL_PROJECTS = 'zy_projects';
+const COL_CLIENT_PASS = 'zy_client_passwords';
+const COL_VISITS = 'zy_brochure_visits';
+const COL_MP_SESSIONS = 'zy_mp_sessions';
+
+const PC_TOKEN_SECRET = process.env.PC_TOKEN_SECRET || 'zhenyan_saas_pc_secret_2026';
+const PLATFORM_PASSCODE = process.env.PLATFORM_PASSCODE || '9999';
+const USING_DEFAULT_SECRET = !process.env.PC_TOKEN_SECRET;
+const USING_DEFAULT_PASSCODE = !process.env.PLATFORM_PASSCODE;
+const PC_TOKEN_TTL_MS = 7 * 24 * 3600 * 1000;
+const DB_BATCH_SIZE = 100;
+
+function safeEqualString(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPassword(plain) {
+  const pwd = String(plain || '').trim();
+  if (!pwd) return '';
+  if (pwd.startsWith('scrypt$')) return pwd;
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pwd, salt, 32).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plain, stored) {
+  const pwd = String(plain || '').trim();
+  const target = String(stored || '').trim();
+  if (!pwd || !target) return { ok: false, needsUpgrade: false };
+  if (target.startsWith('scrypt$')) {
+    const parts = target.split('$');
+    if (parts.length !== 3) return { ok: false, needsUpgrade: false };
+    const [, salt, expectedHex] = parts;
+    const derived = crypto.scryptSync(pwd, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return { ok: false, needsUpgrade: false };
+    return { ok: crypto.timingSafeEqual(derived, expected), needsUpgrade: false };
+  }
+  const ok = safeEqualString(pwd, target);
+  return { ok, needsUpgrade: ok };
+}
+
+const CORS_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+};
+
+const DELIVERY_STEPS = [
+  { step: 1, code: '01', title: '资质初筛' },
+  { step: 2, code: '02', title: '深度问诊' },
+  { step: 3, code: '03', title: '全案输出' },
+  { step: 4, code: '04', title: '陪跑落地' },
+  { step: 5, code: '05', title: '复盘迭代' }
+];
+
+function formatNow() {
+  const now = new Date(Date.now() + 8 * 3600 * 1000);
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+function formatDate(date) {
+  const now = new Date(date.getTime() + 8 * 3600 * 1000);
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDays(base, days) {
+  const d = new Date(base.getTime());
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function wrapResponse(isHttp, payload, statusCode = 200) {
+  if (!isHttp) return payload;
+  return {
+    isBase64Encoded: false,
+    statusCode,
+    headers: CORS_HEADERS,
+    body: JSON.stringify(payload)
+  };
+}
+
+function getHeaderInsensitive(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = name.toLowerCase();
+  const key = Object.keys(headers).find(k => k.toLowerCase() === target);
+  return key ? String(headers[key] || '') : '';
+}
+
+function parseIncomingEvent(rawEvent) {
+  const evt = rawEvent || {};
+  const isHttp = !!(
+    evt.httpMethod ||
+    (evt.requestContext && evt.requestContext.http)
+  );
+  const method = (
+    evt.httpMethod ||
+    (evt.requestContext && evt.requestContext.http && evt.requestContext.http.method) ||
+    'POST'
+  ).toUpperCase();
+
+  let payload = {};
+  if (isHttp) {
+    if (evt.queryStringParameters && typeof evt.queryStringParameters === 'object') {
+      payload = { ...evt.queryStringParameters };
+    }
+    if (evt.body) {
+      let rawBody = evt.body;
+      if (typeof rawBody === 'string') {
+        if (evt.isBase64Encoded) {
+          rawBody = Buffer.from(rawBody, 'base64').toString('utf8');
+        }
+        try {
+          const parsed = JSON.parse(rawBody);
+          if (parsed && typeof parsed === 'object') {
+            payload = { ...payload, ...parsed };
+          }
+        } catch (e) {}
+      } else if (typeof rawBody === 'object') {
+        payload = { ...payload, ...rawBody };
+      }
+    }
+    const authHeader = getHeaderInsensitive(evt.headers, 'authorization');
+    if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+      payload._token = authHeader.slice(7).trim();
+    } else if (payload.token) {
+      payload._token = String(payload.token).trim();
+    }
+  } else {
+    payload = { ...evt };
+    if (payload.token) {
+      payload._token = String(payload.token).trim();
+    }
+  }
+
+  return { isHttp, method, payload };
+}
+
+async function ensureCollection(name) {
+  try {
+    await db.createCollection(name);
+  } catch (err) {
+    // 集合已存在时忽略错误
+  }
+}
+
+async function listAllDocs(colName) {
+  await ensureCollection(colName);
+  const all = [];
+  let offset = 0;
+  while (true) {
+    const res = await db.collection(colName).skip(offset).limit(DB_BATCH_SIZE).get();
+    const batch = (res && res.data) || [];
+    all.push(...batch);
+    if (batch.length < DB_BATCH_SIZE) break;
+    offset += batch.length;
+  }
+  return all;
+}
+
+async function listWhereDocs(colName, whereObj) {
+  await ensureCollection(colName);
+  const all = [];
+  let offset = 0;
+  while (true) {
+    const res = await db.collection(colName).where(whereObj).skip(offset).limit(DB_BATCH_SIZE).get();
+    const batch = (res && res.data) || [];
+    all.push(...batch);
+    if (batch.length < DB_BATCH_SIZE) break;
+    offset += batch.length;
+  }
+  return all;
+}
+
+async function getDoc(colName, id) {
+  if (!id) return null;
+  await ensureCollection(colName);
+  try {
+    const res = await db.collection(colName).doc(String(id)).get();
+    return (res && res.data) || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function setDoc(colName, id, data) {
+  await ensureCollection(colName);
+  const clean = { ...data };
+  delete clean._id;
+  await db.collection(colName).doc(String(id)).set({ data: clean });
+  return { _id: String(id), ...clean };
+}
+
+function getTenantStatusInfo(tenant) {
+  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0 };
+  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0 };
+  const today = new Date(formatDate(new Date()).replace(/-/g, '/'));
+  const expire = new Date(String(tenant.expireTime || '2026-12-31').replace(/-/g, '/'));
+  const daysLeft = Math.ceil((expire - today) / 86400000);
+  if (daysLeft < 0) return { ok: false, label: '已到期', daysLeft: 0 };
+  return { ok: true, label: `${tenant.plan || '标准版'} · 剩余 ${daysLeft} 天`, daysLeft };
+}
+
+function defaultPasswordFromPhone(phone) {
+  const clean = String(phone || '').replace(/\s+/g, '');
+  return clean.length >= 6 ? clean.slice(-6) : '123456';
+}
+
+function spacedTitle(name) {
+  const s = String(name || '').trim();
+  return s.length > 0 && s.length <= 8 ? s.split('').join(' ') : s;
+}
+
+function buildDefaultBrandForTenant(tenant) {
+  const name = (tenant && tenant.studioName) || '臻言咨询入驻工作室';
+  const mentor = (tenant && tenant.mentorName) || '首席导师';
+  return {
+    presetKey: (tenant && tenant.presetKey) || 'yanjie',
+    navTitle: name,
+    brandName: spacedTitle(name),
+    brandSubtitle: 'PRIVATE CONSULTING STUDIO',
+    mission: '让高价值品牌与知识IP打造可持续增长的商业闭环',
+    vision: '让每一份专业经验都实现高溢价精准变现',
+    philosophy: '所有行业都值得用奢侈品思维重做一遍',
+    mentorName: mentor,
+    mentorBadge: '严选入驻导师',
+    mentorTitle: `${mentor} · 商业顾问工作室主理人`,
+    mentorMotto: '“把每次咨询过程留档成确定性业绩战果。”',
+    stat1Num: '100+',
+    stat1Tag: '深度陪跑学员',
+    stat2Num: '5倍+',
+    stat2Tag: '平均客单提升',
+    stat3Num: '98%',
+    stat3Tag: '交付好评率',
+    wechat: (tenant && tenant.wechat) || 'zhenyan_advisory',
+    phone: (tenant && tenant.ownerPhone) || '400-880-6699'
+  };
+}
+
+function sanitizeTenantForPlatform(t) {
+  if (!t) return null;
+  const copy = { ...t };
+  delete copy.password;
+  delete copy._id;
+  return copy;
+}
+
+function sanitizePublicTenant(t) {
+  if (!t) return null;
+  return {
+    tenantId: t.tenantId,
+    studioName: t.studioName,
+    mentorName: t.mentorName,
+    presetKey: t.presetKey,
+    plan: t.plan,
+    status: t.status,
+    createTime: t.createTime,
+    expireTime: t.expireTime,
+    brandConfig: t.brandConfig || null,
+    brochureConfig: t.brochureConfig || null
+  };
+}
+
+function sanitizeStaff(s) {
+  if (!s) return null;
+  const copy = { ...s };
+  delete copy.password;
+  delete copy._id;
+  return copy;
+}
+
+function signPcToken(claims) {
+  const payload = {
+    ...claims,
+    exp: Date.now() + PC_TOKEN_TTL_MS
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', PC_TOKEN_SECRET).update(encoded).digest('hex');
+  return `${encoded}.${sig}`;
+}
+
+async function verifyPcToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) {
+    return { ok: false, statusCode: 401, msg: '未登录或登录凭证缺失，请先登录' };
+  }
+  const parts = token.split('.');
+  if (parts.length !== 2) {
+    return { ok: false, statusCode: 401, msg: '登录凭证格式无效' };
+  }
+  const [encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', PC_TOKEN_SECRET).update(encoded).digest('hex');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { ok: false, statusCode: 401, msg: '登录凭证签名校验失败' };
+  }
+
+  let claims = null;
+  try {
+    claims = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  } catch (e) {
+    return { ok: false, statusCode: 401, msg: '登录凭证解析失败' };
+  }
+  if (!claims || !claims.exp || claims.exp < Date.now()) {
+    return { ok: false, statusCode: 401, msg: '登录已过期，请重新登录' };
+  }
+
+  if (claims.role === 'platform') {
+    return { ok: true, auth: claims, tenant: null };
+  }
+
+  if (!claims.tenantId) {
+    return { ok: false, statusCode: 401, msg: 'Token 缺少所属工作室标识' };
+  }
+
+  const tenant = await getDoc(COL_TENANTS, claims.tenantId);
+  const st = getTenantStatusInfo(tenant);
+  if (!st.ok) {
+    return { ok: false, statusCode: 403, msg: `工作室【${(tenant && tenant.studioName) || claims.tenantId}】${st.label}，请联系平台管理员` };
+  }
+
+  if (claims.role === 'tenant_staff') {
+    const staff = await getDoc(COL_STAFF, claims.userId);
+    if (!staff || staff.tenantId !== claims.tenantId || staff.status !== 'active') {
+      return { ok: false, statusCode: 401, msg: '助教账号已停用或无权访问该工作室' };
+    }
+  }
+
+  return { ok: true, auth: claims, tenant };
+}
+
+function resolveTargetTenantId(auth, payload) {
+  if (auth.role === 'platform') {
+    return String(payload.targetTenantId || payload.tenantId || '').trim();
+  }
+  // 工作室账号强制锁定在 Token 中的 tenantId，彻底杜绝跨租户越权
+  return auth.tenantId;
+}
+
+function checkTenantMutationAllowed(auth, requestedTenantId) {
+  if (auth.role === 'platform') return true;
+  if (!requestedTenantId) return true;
+  return requestedTenantId === auth.tenantId;
+}
+
+// ==================== 默认种子（若云端为空，供 PC 端首次建库用） ====================
+
+function getSeedTenants() {
+  return [
+    {
+      tenantId: 'tenant_yanjie',
+      studioName: '岩姐咨询',
+      mentorName: '岩姐',
+      ownerPhone: '13800000001',
+      password: '8888',
+      presetKey: 'yanjie',
+      plan: '旗舰私董交付版',
+      status: 'active',
+      createTime: '2026-11-01',
+      expireTime: '2027-11-01'
+    },
+    {
+      tenantId: 'tenant_finance',
+      studioName: '卓远财税战略',
+      mentorName: '周远山',
+      ownerPhone: '13800000002',
+      password: '8888',
+      presetKey: 'finance',
+      plan: '标准独立品牌版',
+      status: 'active',
+      createTime: '2026-11-05',
+      expireTime: '2027-11-05'
+    },
+    {
+      tenantId: 'tenant_aesthetics',
+      studioName: '东方奢美增长院',
+      mentorName: '苏婉清',
+      ownerPhone: '13800000003',
+      password: '8888',
+      presetKey: 'aesthetics',
+      plan: '免费试用版',
+      status: 'active',
+      createTime: '2026-11-20',
+      expireTime: formatDate(addDays(new Date(), 7))
+    }
+  ];
+}
+
+// ==================== 小程序端会话管理与权限校验 ====================
+
+const GUEST_MP_AUTH = {
+  role: 'guest',
+  tenantId: '',
+  clientPhone: '',
+  clientName: '',
+  staffName: '',
+  isStaff: false,
+  byPlatform: false
+};
+
+async function getMpAuth(openid) {
+  if (!openid) return { ...GUEST_MP_AUTH };
+  const doc = await getDoc(COL_MP_SESSIONS, openid);
+  if (!doc || !doc.role) return { ...GUEST_MP_AUTH };
+  return {
+    role: doc.role,
+    tenantId: doc.tenantId || '',
+    clientPhone: doc.clientPhone || '',
+    clientName: doc.clientName || '',
+    staffName: doc.staffName || '',
+    staffId: doc.staffId || '',
+    isStaff: !!doc.isStaff,
+    byPlatform: !!doc.byPlatform
+  };
+}
+
+async function saveMpSession(openid, session) {
+  if (!openid) return;
+  await setDoc(COL_MP_SESSIONS, openid, {
+    openid,
+    role: session.role || 'guest',
+    tenantId: session.tenantId || '',
+    clientPhone: session.clientPhone || '',
+    clientName: session.clientName || '',
+    staffName: session.staffName || '',
+    staffId: session.staffId || '',
+    isStaff: !!session.isStaff,
+    byPlatform: !!session.byPlatform,
+    updatedAt: formatNow()
+  });
+}
+
+async function clearMpSession(openid) {
+  if (!openid) return;
+  try {
+    await ensureCollection(COL_MP_SESSIONS);
+    await db.collection(COL_MP_SESSIONS).doc(String(openid)).remove();
+  } catch (e) {}
+}
+
+function cleanDocId(doc) {
+  const copy = { ...doc };
+  delete copy._id;
+  return copy;
+}
+
+// ==================== 小程序专享内调接口（严格禁止 HTTP 公网裸调） ====================
+
+async function handleMpSyncAll(payload, openid) {
+  const defaults = (payload && payload.defaults) || {};
+  let tenants = await listAllDocs(COL_TENANTS);
+  const isInitialBootstrap = tenants.length === 0;
+  if (isInitialBootstrap && Array.isArray(defaults.tenants)) {
+    const brandMap = defaults.brandMap || {};
+    const brochureMap = defaults.brochureMap || {};
+    for (const t of defaults.tenants) {
+      const mergedTenant = {
+        ...t,
+        password: hashPassword(t.password || '8888'),
+        brandConfig: t.brandConfig || brandMap[t.tenantId] || buildDefaultBrandForTenant(t),
+        brochureConfig: t.brochureConfig || brochureMap[t.tenantId] || null
+      };
+      await setDoc(COL_TENANTS, t.tenantId, mergedTenant);
+    }
+    tenants = await listAllDocs(COL_TENANTS);
+  }
+
+  let projects = await listAllDocs(COL_PROJECTS);
+  if (isInitialBootstrap && projects.length === 0 && Array.isArray(defaults.projects)) {
+    for (const p of defaults.projects) {
+      if (p && p.id && p.tenantId) {
+        await setDoc(COL_PROJECTS, p.id, p);
+      }
+    }
+    projects = await listAllDocs(COL_PROJECTS);
+  }
+
+  let passDocs = await listAllDocs(COL_CLIENT_PASS);
+  if (isInitialBootstrap && passDocs.length === 0 && defaults.clientPasswords && typeof defaults.clientPasswords === 'object') {
+    for (const [phone, password] of Object.entries(defaults.clientPasswords)) {
+      if (phone && password) {
+        await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(password) });
+      }
+    }
+  }
+
+  const mpAuth = await getMpAuth(openid);
+  const safeTenants = tenants.map(t => (mpAuth.role === 'platform' ? sanitizeTenantForPlatform(t) : sanitizePublicTenant(t)));
+
+  let scopedProjects = [];
+  if (mpAuth.role === 'platform') {
+    scopedProjects = projects.map(cleanDocId);
+  } else if (mpAuth.role === 'admin' && mpAuth.tenantId) {
+    scopedProjects = projects.filter(p => p.tenantId === mpAuth.tenantId).map(cleanDocId);
+  } else if (mpAuth.role === 'client' && mpAuth.tenantId && mpAuth.clientPhone) {
+    scopedProjects = projects.filter(p => p.tenantId === mpAuth.tenantId && p.phone === mpAuth.clientPhone).map(cleanDocId);
+  }
+
+  return {
+    ok: true,
+    openid,
+    session: mpAuth,
+    data: {
+      tenants: safeTenants,
+      projects: scopedProjects
+    }
+  };
+}
+
+async function handleMpLogin(payload, openid) {
+  if (!openid) {
+    return { ok: false, msg: '未获取到微信用户身份，请确认已配置云开发环境' };
+  }
+  const loginType = String((payload && payload.loginType) || 'client').trim();
+  const password = String((payload && payload.password) || '').trim();
+
+  if (loginType === 'platform') {
+    if (!safeEqualString(password, PLATFORM_PASSCODE)) {
+      return { ok: false, msg: '平台管理口令不正确' };
+    }
+    const session = {
+      role: 'platform',
+      tenantId: '',
+      clientPhone: '',
+      clientName: '',
+      staffName: '平台超级管理员',
+      isStaff: false,
+      byPlatform: false
+    };
+    await saveMpSession(openid, session);
+    const [tenants, projects] = await Promise.all([
+      ensureSeedTenantsIfEmpty(),
+      listAllDocs(COL_PROJECTS)
+    ]);
+    return {
+      ok: true,
+      session,
+      tenants: tenants.map(sanitizeTenantForPlatform),
+      projects: projects.map(cleanDocId)
+    };
+  }
+
+  if (loginType === 'mentor') {
+    const account = String((payload && (payload.phone || payload.username)) || '').trim();
+    if (!account) return { ok: false, msg: '请输入工作室登录手机号或助教账号' };
+    if (!password) return { ok: false, msg: '请输入登录密码' };
+
+    const tenants = await ensureSeedTenantsIfEmpty();
+    const matchedTenant = tenants.find(t => t.ownerPhone === account);
+    if (matchedTenant) {
+      const pv = verifyPassword(password, matchedTenant.password);
+      if (!pv.ok) {
+        return { ok: false, msg: '工作室登录密码不正确' };
+      }
+      if (pv.needsUpgrade) {
+        matchedTenant.password = hashPassword(password);
+        await setDoc(COL_TENANTS, matchedTenant.tenantId, matchedTenant);
+      }
+      const st = getTenantStatusInfo(matchedTenant);
+      if (!st.ok) {
+        return { ok: false, msg: `该工作室${st.label}，请联系平台续费后再登录` };
+      }
+      const session = {
+        role: 'admin',
+        tenantId: matchedTenant.tenantId,
+        clientPhone: '',
+        clientName: '',
+        staffName: `${matchedTenant.mentorName} · ${matchedTenant.studioName}`,
+        isStaff: false,
+        byPlatform: false
+      };
+      await saveMpSession(openid, session);
+      const projects = (await listWhereDocs(COL_PROJECTS, { tenantId: matchedTenant.tenantId })).map(cleanDocId);
+      return {
+        ok: true,
+        session,
+        tenant: sanitizePublicTenant(matchedTenant),
+        projects
+      };
+    }
+
+    // 支持助教子账号在小程序登录工作室工作台
+    const staffList = await listWhereDocs(COL_STAFF, { username: account });
+    const staff = staffList.find(s => String(s.username || '').toLowerCase() === account.toLowerCase());
+    if (!staff) {
+      return { ok: false, msg: '该账号尚未开通工作室或不存在' };
+    }
+    const sv = verifyPassword(password, staff.password);
+    if (!sv.ok) {
+      return { ok: false, msg: '助教登录密码不正确' };
+    }
+    if (sv.needsUpgrade) {
+      staff.password = hashPassword(password);
+      await setDoc(COL_STAFF, staff.id, staff);
+    }
+    if (staff.status !== 'active') {
+      return { ok: false, msg: '该助教账号已被停用' };
+    }
+    const staffTenant = tenants.find(t => t.tenantId === staff.tenantId);
+    const st = getTenantStatusInfo(staffTenant);
+    if (!st.ok) {
+      return { ok: false, msg: `所属工作室${st.label}，无法登录` };
+    }
+    const session = {
+      role: 'admin',
+      tenantId: staff.tenantId,
+      clientPhone: '',
+      clientName: '',
+      staffId: staff.id,
+      staffName: `${staff.name}（助教） · ${staffTenant.studioName}`,
+      isStaff: true,
+      byPlatform: false
+    };
+    await saveMpSession(openid, session);
+    const projects = (await listWhereDocs(COL_PROJECTS, { tenantId: staff.tenantId })).map(cleanDocId);
+    return {
+      ok: true,
+      session,
+      tenant: sanitizePublicTenant(staffTenant),
+      projects
+    };
+  }
+
+  // 客户登录
+  const phone = String((payload && payload.phone) || '').trim();
+  const currentTid = String((payload && payload.tenantId) || '').trim();
+  if (!phone) return { ok: false, msg: '请输入您下单时预留的手机号' };
+  if (!password) return { ok: false, msg: '请输入专属登录密码' };
+
+  const allProjects = await listWhereDocs(COL_PROJECTS, { phone });
+  const scoped = currentTid
+    ? allProjects.filter(p => p.tenantId === currentTid)
+    : allProjects.filter(p => p.tenantId);
+
+  if (scoped.length === 0) {
+    return { ok: false, msg: '未查询到该手机号名下的咨询项目，请先在线下单或联系顾问建档' };
+  }
+
+  const passDoc = await getDoc(COL_CLIENT_PASS, phone);
+  const storedPass = (passDoc && passDoc.password) || defaultPasswordFromPhone(phone);
+  const cv = verifyPassword(password, storedPass);
+  if (!cv.ok) {
+    return { ok: false, msg: '登录密码不正确，请核对后重试或联系导师重置' };
+  }
+  if (!passDoc || cv.needsUpgrade) {
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(password) });
+  }
+
+  const targetTid = currentTid || scoped[0].tenantId;
+  const studio = await getDoc(COL_TENANTS, targetTid);
+  if (!studio) {
+    return { ok: false, msg: '所属导师工作室不存在，请联系平台客服' };
+  }
+  const tenantMatches = scoped.filter(p => p.tenantId === targetTid).map(cleanDocId);
+  const session = {
+    role: 'client',
+    tenantId: targetTid,
+    clientPhone: phone,
+    clientName: tenantMatches[0].name,
+    staffName: '',
+    isStaff: false,
+    byPlatform: false
+  };
+  await saveMpSession(openid, session);
+  return {
+    ok: true,
+    session,
+    count: tenantMatches.length,
+    autoRoutedStudio: currentTid ? '' : studio.studioName,
+    projects: tenantMatches
+  };
+}
+
+async function handleMpLogout(openid) {
+  await clearMpSession(openid);
+  return { ok: true, session: { ...GUEST_MP_AUTH } };
+}
+
+async function handleMpRegisterTenant(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const byPlatform = !!(payload && payload.byPlatform);
+  if (byPlatform && mpAuth.role !== 'platform') {
+    return { ok: false, msg: '越权拦截：仅平台超级管理员可代开正式工作室' };
+  }
+
+  const studioName = String((payload && payload.studioName) || '').trim();
+  const mentorName = String((payload && payload.mentorName) || '').trim();
+  const ownerPhone = String((payload && (payload.ownerPhone || payload.phone)) || '').trim();
+  const password = String((payload && payload.password) || '').trim();
+
+  if (!studioName) return { ok: false, msg: '请填写工作室 / 品牌名称' };
+  if (!mentorName) return { ok: false, msg: '请填写首席导师姓名' };
+  if (!/^1\d{10}$/.test(ownerPhone)) return { ok: false, msg: '请填写 11 位手机号作为登录账号' };
+  if (password.length < 4) return { ok: false, msg: '登录密码至少 4 位' };
+
+  const tenants = await ensureSeedTenantsIfEmpty();
+  if (tenants.some(t => t.ownerPhone === ownerPhone)) {
+    return { ok: false, msg: '该手机号已开通过工作室，请直接登录' };
+  }
+
+  const now = new Date();
+  const tenantId = 't_' + Date.now().toString(36);
+  const presetKey = String((payload && payload.presetKey) || 'yanjie').trim();
+  const plan = byPlatform ? String((payload && payload.plan) || '标准独立品牌版').trim() : '免费试用版';
+  const days = byPlatform ? (Number(payload && payload.days) || 365) : 14;
+
+  const newTenant = {
+    tenantId,
+    studioName,
+    mentorName,
+    ownerPhone,
+    password: hashPassword(password),
+    presetKey,
+    plan,
+    status: 'active',
+    createTime: formatDate(now),
+    expireTime: formatDate(addDays(now, days))
+  };
+  const brand = buildDefaultBrandForTenant(newTenant);
+  brand.wechat = String((payload && payload.wechat) || '').trim() || brand.wechat;
+  brand.phone = ownerPhone;
+  newTenant.brandConfig = brand;
+
+  await setDoc(COL_TENANTS, tenantId, newTenant);
+
+  let session = mpAuth;
+  if (!byPlatform && openid) {
+    session = {
+      role: 'admin',
+      tenantId,
+      clientPhone: '',
+      clientName: '',
+      staffName: `${mentorName} · ${studioName}`,
+      isStaff: false,
+      byPlatform: false
+    };
+    await saveMpSession(openid, session);
+  }
+
+  return {
+    ok: true,
+    tenant: byPlatform ? sanitizeTenantForPlatform(newTenant) : sanitizePublicTenant(newTenant),
+    session
+  };
+}
+
+async function handleMpCreateOrder(payload, openid) {
+  const project = payload && payload.project;
+  if (!project || !project.id || !project.tenantId || !project.phone) {
+    return { ok: false, msg: '订单数据缺少必要字段' };
+  }
+  const mpAuth = await getMpAuth(openid);
+  const fromAdmin = !!(payload && payload.fromAdmin);
+  if (fromAdmin && mpAuth.role !== 'platform' && !(mpAuth.role === 'admin' && mpAuth.tenantId === project.tenantId)) {
+    return { ok: false, msg: '越权拦截：无权替该工作室建档' };
+  }
+
+  const tenant = await getDoc(COL_TENANTS, project.tenantId);
+  if (!tenant) {
+    return { ok: false, msg: '目标工作室不存在' };
+  }
+
+  const cleanProj = { ...project };
+  delete cleanProj._id;
+  delete cleanProj.assignedPassword;
+  await setDoc(COL_PROJECTS, cleanProj.id, cleanProj);
+
+  const cleanPhone = String(project.phone).trim();
+  const customPass = String((payload && payload.clientPassword) || '').trim();
+  const existingPass = await getDoc(COL_CLIENT_PASS, cleanPhone);
+  let assignedPassword = '';
+  if (customPass.length >= 4) {
+    assignedPassword = customPass;
+    await setDoc(COL_CLIENT_PASS, cleanPhone, { phone: cleanPhone, password: hashPassword(customPass) });
+  } else if (!existingPass || !existingPass.password) {
+    assignedPassword = defaultPasswordFromPhone(cleanPhone);
+    await setDoc(COL_CLIENT_PASS, cleanPhone, { phone: cleanPhone, password: hashPassword(assignedPassword) });
+  } else {
+    assignedPassword = existingPass.password.startsWith('scrypt$') ? '已设加密密码（可由导师重置）' : existingPass.password;
+  }
+
+  let nextSession = mpAuth;
+  if (!fromAdmin && mpAuth.role !== 'admin' && mpAuth.role !== 'platform' && openid) {
+    nextSession = {
+      role: 'client',
+      tenantId: cleanProj.tenantId,
+      clientPhone: cleanPhone,
+      clientName: cleanProj.name,
+      staffName: '',
+      isStaff: false,
+      byPlatform: false
+    };
+    await saveMpSession(openid, nextSession);
+  }
+
+  return {
+    ok: true,
+    project: cleanProj,
+    assignedPassword,
+    session: nextSession
+  };
+}
+
+async function handleMpPlatformAction(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  if (mpAuth.role !== 'platform') {
+    return { ok: false, msg: '越权拦截：仅平台超级管理员可执行此操作' };
+  }
+  const op = String((payload && payload.op) || '').trim();
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+
+  if (op === 'renew') {
+    const res = await handlePcRenewTenant({ tenantId, days: payload.days, plan: payload.plan }, { role: 'platform' });
+    return res;
+  }
+  if (op === 'toggleFreeze') {
+    const res = await handlePcToggleFreezeTenant({ tenantId }, { role: 'platform' });
+    return res;
+  }
+  if (op === 'enterTenant') {
+    const tenant = await getDoc(COL_TENANTS, tenantId);
+    if (!tenant) return { ok: false, msg: '工作室不存在' };
+    const session = {
+      role: 'admin',
+      tenantId,
+      clientPhone: '',
+      clientName: '',
+      staffName: `平台代管 · ${tenant.studioName}`,
+      isStaff: false,
+      byPlatform: true
+    };
+    await saveMpSession(openid, session);
+    const projects = (await listWhereDocs(COL_PROJECTS, { tenantId })).map(cleanDocId);
+    return { ok: true, session, tenant: sanitizeTenantForPlatform(tenant), projects };
+  }
+  return { ok: false, msg: `未知平台操作: ${op}` };
+}
+
+async function handleMpSaveTenant(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const tenant = payload && payload.tenant;
+  if (!tenant || !tenant.tenantId) {
+    return { ok: false, msg: '缺少 tenant.tenantId' };
+  }
+  if (mpAuth.role !== 'platform' && !(mpAuth.role === 'admin' && !mpAuth.isStaff && mpAuth.tenantId === tenant.tenantId)) {
+    return { ok: false, msg: '越权拦截：无权修改该工作室配置' };
+  }
+
+  const existing = await getDoc(COL_TENANTS, tenant.tenantId);
+  if (!existing) {
+    return { ok: false, msg: '工作室不存在' };
+  }
+
+  const merged = { ...existing };
+  if (tenant.studioName) merged.studioName = tenant.studioName;
+  if (tenant.mentorName) merged.mentorName = tenant.mentorName;
+  if (tenant.presetKey) merged.presetKey = tenant.presetKey;
+  if (mpAuth.role === 'platform') {
+    if (tenant.plan) merged.plan = tenant.plan;
+    if (tenant.status) merged.status = tenant.status;
+    if (tenant.expireTime) merged.expireTime = tenant.expireTime;
+  }
+  if (payload.brandConfig) merged.brandConfig = payload.brandConfig;
+  if (payload.brochureConfig) merged.brochureConfig = payload.brochureConfig;
+  await setDoc(COL_TENANTS, tenant.tenantId, merged);
+  return { ok: true, tenantId: tenant.tenantId };
+}
+
+async function handleMpSaveProject(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const project = payload && payload.project;
+  if (!project || !project.id || !project.tenantId) {
+    return { ok: false, msg: 'project 缺少 id 或 tenantId' };
+  }
+
+  const existing = await getDoc(COL_PROJECTS, project.id);
+  const targetTid = existing ? existing.tenantId : project.tenantId;
+
+  if (mpAuth.role === 'platform' || (mpAuth.role === 'admin' && mpAuth.tenantId === targetTid)) {
+    const safeProject = { ...project, tenantId: targetTid };
+    delete safeProject._id;
+    await setDoc(COL_PROJECTS, project.id, safeProject);
+    return { ok: true, projectId: project.id };
+  }
+
+  if (mpAuth.role === 'client' && existing && existing.tenantId === mpAuth.tenantId && existing.phone === mpAuth.clientPhone) {
+    // 客户仅能更新自身行动项打卡/评价/交付确认，不可篡改价格、阶段与归属工作室
+    const updated = {
+      ...existing,
+      sessions: Array.isArray(project.sessions) ? project.sessions : existing.sessions,
+      deliverables: Array.isArray(project.deliverables) ? project.deliverables : existing.deliverables,
+      clientReview: project.clientReview !== undefined ? project.clientReview : existing.clientReview,
+      updateTime: formatNow()
+    };
+    delete updated._id;
+    await setDoc(COL_PROJECTS, project.id, updated);
+    return { ok: true, projectId: project.id };
+  }
+
+  return { ok: false, msg: '越权拦截：无权保存该学员项目' };
+}
+
+async function handleMpDeleteProject(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const projectId = String((payload && payload.projectId) || '').trim();
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  if (!projectId || !tenantId) {
+    return { ok: false, msg: '缺少 projectId 或 tenantId' };
+  }
+  if (mpAuth.role !== 'platform' && !(mpAuth.role === 'admin' && !mpAuth.isStaff && mpAuth.tenantId === tenantId)) {
+    return { ok: false, msg: '越权拦截：仅工作室主理人或平台管理员可删除学员档案' };
+  }
+  const proj = await getDoc(COL_PROJECTS, projectId);
+  if (!proj) {
+    return { ok: false, msg: '学员档案不存在' };
+  }
+  if (proj.tenantId !== tenantId) {
+    return { ok: false, msg: '越权拦截：禁止跨工作室删除学员档案' };
+  }
+  await db.collection(COL_PROJECTS).doc(projectId).remove();
+  if (proj.phone) {
+    const samePhoneProjects = await listWhereDocs(COL_PROJECTS, { phone: proj.phone });
+    if (samePhoneProjects.length === 0) {
+      try {
+        await db.collection(COL_CLIENT_PASS).doc(String(proj.phone)).remove();
+      } catch (e) {}
+    }
+  }
+  return { ok: true, deletedId: projectId };
+}
+
+async function handleMpSaveClientPassword(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const phone = String((payload && payload.phone) || '').trim();
+  const newPassword = String((payload && (payload.newPassword || payload.password)) || '').trim();
+  const oldPassword = String((payload && payload.oldPassword) || '').trim();
+
+  if (!phone || newPassword.length < 4) {
+    return { ok: false, msg: '手机号不能为空且新密码不少于 4 位' };
+  }
+
+  if (mpAuth.role === 'client') {
+    if (mpAuth.clientPhone !== phone) {
+      return { ok: false, msg: '越权拦截：仅可修改本人登录密码' };
+    }
+    const passDoc = await getDoc(COL_CLIENT_PASS, phone);
+    const stored = (passDoc && passDoc.password) || defaultPasswordFromPhone(phone);
+    const pv = verifyPassword(oldPassword, stored);
+    if (!pv.ok) {
+      return { ok: false, msg: '原登录密码不正确' };
+    }
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(newPassword) });
+    return { ok: true };
+  }
+
+  if (mpAuth.role === 'platform') {
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(newPassword) });
+    return { ok: true };
+  }
+
+  if (mpAuth.role === 'admin' && !mpAuth.isStaff && mpAuth.tenantId) {
+    const ownProjects = await listWhereDocs(COL_PROJECTS, { tenantId: mpAuth.tenantId, phone });
+    if (ownProjects.length === 0) {
+      return { ok: false, msg: '越权拦截：该手机号不属于当前工作室客户' };
+    }
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(newPassword) });
+    return { ok: true };
+  }
+
+  return { ok: false, msg: '越权拦截：无权修改该客户密码' };
+}
+
+async function handleMpTrackBrochure(payload, openid) {
+  const tenantId = String((payload && payload.tenantId) || 'platform').trim() || 'platform';
+  const eventType = String((payload && payload.eventType) || 'view').trim();
+  const viewerName = String((payload && payload.viewerName) || '').trim();
+  const viewerRole = String((payload && payload.viewerRole) || 'guest').trim();
+  const nowStr = formatNow();
+  const nowTs = Date.now();
+  const uid = openid || 'anon_' + nowTs.toString(36);
+  const docId = `${tenantId}_${uid}`;
+  const existing = await getDoc(COL_VISITS, docId);
+
+  if (!existing) {
+    const shortId = uid.slice(-4).toUpperCase();
+    await setDoc(COL_VISITS, docId, {
+      tenantId,
+      openid: uid,
+      shortId,
+      viewerName: viewerName || `微信访客 #${shortId}`,
+      viewerRole,
+      viewCount: eventType === 'view' ? 1 : 1,
+      shareCount: eventType === 'share' ? 1 : 0,
+      wechatClickCount: eventType === 'wechat' ? 1 : 0,
+      phoneClickCount: eventType === 'phone' ? 1 : 0,
+      firstVisitTime: nowStr,
+      lastVisitTime: nowStr,
+      lastVisitTs: nowTs
+    });
+  } else {
+    const updateData = {
+      lastVisitTime: nowStr,
+      lastVisitTs: nowTs
+    };
+    if (viewerName) updateData.viewerName = viewerName;
+    if (viewerRole && viewerRole !== 'guest') updateData.viewerRole = viewerRole;
+    if (eventType === 'view') updateData.viewCount = _.inc(1);
+    if (eventType === 'share') updateData.shareCount = _.inc(1);
+    if (eventType === 'wechat') updateData.wechatClickCount = _.inc(1);
+    if (eventType === 'phone') updateData.phoneClickCount = _.inc(1);
+    await db.collection(COL_VISITS).doc(docId).update({ data: updateData });
+  }
+  return { ok: true };
+}
+
+// ==================== PC 端登录与平台治理 / 工作室交付接口 ====================
+
+async function ensureSeedTenantsIfEmpty() {
+  let tenants = await listAllDocs(COL_TENANTS);
+  if (tenants.length === 0) {
+    for (const t of getSeedTenants()) {
+      await setDoc(COL_TENANTS, t.tenantId, {
+        ...t,
+        password: hashPassword(t.password || '8888'),
+        brandConfig: buildDefaultBrandForTenant(t)
+      });
+    }
+    tenants = await listAllDocs(COL_TENANTS);
+  }
+  return tenants;
+}
+
+async function handlePcLogin(payload) {
+  const loginType = String(payload.loginType || 'studio').trim();
+  const username = String(payload.username || '').trim();
+  const password = String(payload.password || '').trim();
+
+  if (!password) {
+    return { ok: false, statusCode: 400, msg: '请输入登录密码' };
+  }
+
+  if (loginType === 'platform') {
+    if (username && username.toLowerCase() !== 'platform') {
+      return { ok: false, statusCode: 401, msg: '平台管理员账号应为 platform' };
+    }
+    if (!safeEqualString(password, PLATFORM_PASSCODE)) {
+      return { ok: false, statusCode: 401, msg: '平台超级口令不正确' };
+    }
+    const user = {
+      userId: 'PLATFORM-ROOT',
+      username: 'platform',
+      name: '臻言平台总控官',
+      title: 'SaaS 平台超级管理员',
+      role: 'platform',
+      tenantId: ''
+    };
+    return {
+      ok: true,
+      token: signPcToken(user),
+      user,
+      tenant: null
+    };
+  }
+
+  if (!username) {
+    return { ok: false, statusCode: 400, msg: '请输入导师手机号或助教账号' };
+  }
+
+  const tenants = await ensureSeedTenantsIfEmpty();
+  // 1. 先按导师主账号（ownerPhone + password）匹配
+  const matchedTenant = tenants.find(t => t.ownerPhone === username);
+  if (matchedTenant) {
+    const pv = verifyPassword(password, matchedTenant.password);
+    if (!pv.ok) {
+      return { ok: false, statusCode: 401, msg: '工作室登录密码不正确' };
+    }
+    if (pv.needsUpgrade) {
+      matchedTenant.password = hashPassword(password);
+      await setDoc(COL_TENANTS, matchedTenant.tenantId, matchedTenant);
+    }
+    const st = getTenantStatusInfo(matchedTenant);
+    if (!st.ok) {
+      return { ok: false, statusCode: 403, msg: `工作室【${matchedTenant.studioName}】${st.label}，请联系平台续费` };
+    }
+    const user = {
+      userId: `OWNER-${matchedTenant.tenantId}`,
+      username: matchedTenant.ownerPhone,
+      name: matchedTenant.mentorName,
+      title: `${matchedTenant.studioName} · 首席主理人`,
+      role: 'tenant_owner',
+      tenantId: matchedTenant.tenantId
+    };
+    return {
+      ok: true,
+      token: signPcToken(user),
+      user,
+      tenant: sanitizeTenantForPlatform(matchedTenant)
+    };
+  }
+
+  // 2. 再按工作室助教子账号匹配
+  const staffList = await listWhereDocs(COL_STAFF, { username });
+  const staff = staffList.find(s => String(s.username || '').toLowerCase() === username.toLowerCase());
+  if (!staff) {
+    return { ok: false, statusCode: 401, msg: '未找到该工作室账号或密码不正确' };
+  }
+  const sv = verifyPassword(password, staff.password);
+  if (!sv.ok) {
+    return { ok: false, statusCode: 401, msg: '未找到该工作室账号或密码不正确' };
+  }
+  if (sv.needsUpgrade) {
+    staff.password = hashPassword(password);
+    await setDoc(COL_STAFF, staff.id, staff);
+  }
+  if (staff.status !== 'active') {
+    return { ok: false, statusCode: 403, msg: '该助教账号已被停用' };
+  }
+  const staffTenant = tenants.find(t => t.tenantId === staff.tenantId);
+  const st = getTenantStatusInfo(staffTenant);
+  if (!st.ok) {
+    return { ok: false, statusCode: 403, msg: `所属工作室${st.label}，无法登录` };
+  }
+  const user = {
+    userId: staff.id,
+    username: staff.username,
+    name: staff.name,
+    title: staff.title || `${staffTenant.studioName} · 交付助教`,
+    role: 'tenant_staff',
+    tenantId: staff.tenantId
+  };
+  return {
+    ok: true,
+    token: signPcToken(user),
+    user,
+    tenant: sanitizeTenantForPlatform(staffTenant)
+  };
+}
+
+async function handlePcPlatformOverview(auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可访问总控台大盘' };
+  }
+  const [tenants, projects] = await Promise.all([
+    ensureSeedTenantsIfEmpty(),
+    listAllDocs(COL_PROJECTS)
+  ]);
+
+  const enrichedTenants = tenants.map(t => {
+    const own = projects.filter(p => p.tenantId === t.tenantId);
+    const statusInfo = getTenantStatusInfo(t);
+    return {
+      ...sanitizeTenantForPlatform(t),
+      statusInfo,
+      projectCount: own.length,
+      paidTotal: own.reduce((sum, p) => sum + (Number(p.paidAmount) || 0), 0),
+      pendingReplies: own.reduce(
+        (sum, p) => sum + (p.sessions || []).filter(s => (s.clientFeedback || s.clientRating > 0) && !s.consultantReply).length,
+        0
+      )
+    };
+  });
+
+  return {
+    ok: true,
+    user: auth,
+    tenants: enrichedTenants,
+    totalProjects: projects.length,
+    totalPaid: projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0)
+  };
+}
+
+async function handlePcCreateTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可代开新工作室' };
+  }
+  const studioName = String(payload.studioName || '').trim();
+  const mentorName = String(payload.mentorName || '').trim();
+  const ownerPhone = String(payload.ownerPhone || payload.phone || '').trim();
+  const password = String(payload.password || '8888').trim();
+  const presetKey = String(payload.presetKey || 'yanjie').trim();
+  const plan = String(payload.plan || '标准独立品牌版').trim();
+  const days = Number(payload.days) || 365;
+
+  if (!studioName || !mentorName || !/^1\d{10}$/.test(ownerPhone) || password.length < 4) {
+    return { ok: false, statusCode: 400, msg: '请填写工作室名、导师姓名、11位手机号及至少4位密码' };
+  }
+
+  const tenants = await ensureSeedTenantsIfEmpty();
+  if (tenants.some(t => t.ownerPhone === ownerPhone)) {
+    return { ok: false, statusCode: 409, msg: '该手机号已注册过工作室' };
+  }
+
+  const now = new Date();
+  const tenantId = 't_' + Date.now().toString(36);
+  const newTenant = {
+    tenantId,
+    studioName,
+    mentorName,
+    ownerPhone,
+    password: hashPassword(password),
+    presetKey,
+    plan,
+    status: 'active',
+    createTime: formatDate(now),
+    expireTime: formatDate(addDays(now, days))
+  };
+  newTenant.brandConfig = buildDefaultBrandForTenant(newTenant);
+  await setDoc(COL_TENANTS, tenantId, newTenant);
+
+  return {
+    ok: true,
+    tenant: {
+      ...sanitizeTenantForPlatform(newTenant),
+      statusInfo: getTenantStatusInfo(newTenant),
+      projectCount: 0,
+      paidTotal: 0
+    }
+  };
+}
+
+async function handlePcRenewTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可执行续费操作' };
+  }
+  const tenantId = String(payload.tenantId || '').trim();
+  const days = Number(payload.days) || 365;
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  const today = new Date();
+  const curExp = new Date(String(tenant.expireTime || formatDate(today)).replace(/-/g, '/'));
+  const base = curExp > today ? curExp : today;
+  tenant.expireTime = formatDate(addDays(base, days));
+  if (payload.plan) tenant.plan = String(payload.plan).trim();
+  tenant.status = 'active';
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+async function handlePcToggleFreezeTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可执行冻结/解冻操作' };
+  }
+  const tenantId = String(payload.tenantId || '').trim();
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  tenant.status = tenant.status === 'frozen' ? 'active' : 'frozen';
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+async function handlePcStudioDashboard(payload, auth) {
+  if (!checkTenantMutationAllowed(auth, payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：工作室账号无权访问其他导师工作室' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload);
+  if (!tenantId) {
+    return { ok: false, statusCode: 400, msg: '请指定要访问的工作室 tenantId' };
+  }
+
+  const [tenant, projects, staffList, passDocs, visits] = await Promise.all([
+    getDoc(COL_TENANTS, tenantId),
+    listWhereDocs(COL_PROJECTS, { tenantId }),
+    listWhereDocs(COL_STAFF, { tenantId }),
+    listAllDocs(COL_CLIENT_PASS),
+    listWhereDocs(COL_VISITS, { tenantId })
+  ]);
+
+  if (!tenant) {
+    return { ok: false, statusCode: 404, msg: '目标工作室不存在' };
+  }
+
+  const clientPasswords = {};
+  const ownPhones = new Set(projects.map(p => p.phone));
+  passDocs.forEach(d => {
+    const phone = d.phone || d._id;
+    if (phone && ownPhones.has(phone) && d.password) {
+      clientPasswords[phone] = '🔒 已加密保护（支持重置）';
+    }
+  });
+
+  let totalViews = 0;
+  let totalShares = 0;
+  let totalLeads = 0;
+  visits.forEach(v => {
+    totalViews += Number(v.viewCount) || 0;
+    totalShares += Number(v.shareCount) || 0;
+    if ((Number(v.wechatClickCount) || 0) > 0 || (Number(v.phoneClickCount) || 0) > 0) totalLeads += 1;
+  });
+
+  const cleanProjects = projects.map(p => {
+    const copy = { ...p };
+    delete copy._id;
+    return copy;
+  });
+
+  return {
+    ok: true,
+    user: auth,
+    tenant: sanitizeTenantForPlatform(tenant),
+    brandConfig: tenant.brandConfig || buildDefaultBrandForTenant(tenant),
+    brochureConfig: tenant.brochureConfig || null,
+    projects: cleanProjects,
+    staffUsers: staffList.map(sanitizeStaff),
+    clientPasswords,
+    visitorStats: {
+      totalVisitors: visits.length,
+      totalViews,
+      totalShares,
+      totalLeads
+    },
+    visitors: visits
+  };
+}
+
+async function handlePcCreateProject(payload, auth) {
+  if (!checkTenantMutationAllowed(auth, payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止跨工作室建档' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload);
+  if (!tenantId) return { ok: false, statusCode: 400, msg: '缺少工作室 tenantId' };
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  const name = String(payload.name || '').trim();
+  const phone = String(payload.phone || '').trim();
+  const industry = String(payload.industry || '').trim();
+  if (!name || !phone || !industry) {
+    return { ok: false, statusCode: 400, msg: '请填写客户姓名、手机号与所属行业' };
+  }
+
+  const nowStr = formatNow();
+  const totalPrice = Number(payload.totalPrice) || 128000;
+  const stepNum = Number(payload.currentStep) || 2;
+  const stepObj = DELIVERY_STEPS.find(s => s.step === stepNum) || DELIVERY_STEPS[1];
+  const mentorName = (tenant.brandConfig && tenant.brandConfig.mentorName) || tenant.mentorName || auth.name;
+  const projId = 'YY' + Date.now().toString().slice(-8);
+
+  const newProj = {
+    id: projId,
+    tenantId,
+    name,
+    phone,
+    industry,
+    problem: String(payload.problem || '期待突破低客单瓶颈，搭建个人品牌与爆品发售闭环').trim(),
+    type: String(payload.type || 'IP实战陪跑营 · 年度顾问全案').trim(),
+    planId: 's2',
+    totalPrice,
+    paidAmount: totalPrice,
+    payMode: `已付全款 ¥${totalPrice.toLocaleString()}`,
+    status: stepObj.step === 5 ? '已交付结案' : '服务进行中',
+    currentStep: stepObj.step,
+    stepName: `${stepObj.code} ${stepObj.title}`,
+    consultant: `${mentorName} · ${tenant.studioName}`,
+    createTime: nowStr,
+    updateTime: nowStr,
+    metrics: payload.metrics || {
+      ticketBefore: String(payload.ticketBefore || '待首次梳理'),
+      ticketAfter: '陪跑推进中',
+      marginBefore: '待调研',
+      marginAfter: '陪跑推进中',
+      revenueBefore: String(payload.revenueBefore || '待首次梳理'),
+      revenueAfter: '陪跑推进中',
+      conversionBefore: '待调研',
+      conversionAfter: '陪跑推进中',
+      highlightSummary: `${tenant.studioName}已在 PC 交付台为【${name}】完成建档并启动 12 板块陪跑流程。`
+    },
+    campPipeline: Array.isArray(payload.campPipeline) ? payload.campPipeline : [],
+    cockpitProgress: (payload.cockpitProgress && typeof payload.cockpitProgress === 'object') ? payload.cockpitProgress : {},
+    sessions: [
+      {
+        sessionId: 'SES-' + Date.now().toString().slice(-5),
+        sessionNo: 1,
+        title: 'IP实战陪跑营入营审定与商业梳理排期',
+        date: nowStr,
+        mode: '线上预沟通 + 1V1 闭门问诊',
+        participants: `${mentorName}、${name}`,
+        diagnosis: `学员核心诉求：${String(payload.problem || '梳理高价值定位并打造爆品体系').trim()}`,
+        solution: '首先完成【入学准备】及《个人品牌商业梳理》表，随后安排 1V1 定位梳理会议。',
+        consultantNote: '已在 PC 端交付台同步建档，请引导学员在小程序查看进度。',
+        clientRating: 0,
+        clientFeedback: '',
+        clientFeedbackTime: '',
+        consultantReply: '',
+        consultantReplyTime: '',
+        actionItems: [
+          { id: 'ACT-' + Date.now().toString().slice(-4) + '1', text: '完善学籍档案并完成学员群自我介绍', done: false, feedback: '' },
+          { id: 'ACT-' + Date.now().toString().slice(-4) + '2', text: '填写上传《个人品牌商业梳理（学员版）》表格', done: false, feedback: '' }
+        ]
+      }
+    ],
+    deliverables: [
+      {
+        delivId: 'DEL-' + Date.now().toString().slice(-5),
+        stage: '01 资质初筛',
+        title: `《${industry} · ${tenant.studioName}入营与 12 板块陪跑说明书》`,
+        fileType: 'PDF / 立项清单',
+        deliverTime: nowStr,
+        status: '待客户验收',
+        summary: '包含入营准备指南、商业梳理采集模板与双线陪跑节奏计划。'
+      }
+    ],
+    clientReview: ''
+  };
+
+  await setDoc(COL_PROJECTS, projId, newProj);
+
+  const customPass = String(payload.clientPassword || '').trim();
+  const existingPass = await getDoc(COL_CLIENT_PASS, phone);
+  let assignedPassword = '';
+  if (customPass.length >= 4) {
+    assignedPassword = customPass;
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(customPass) });
+  } else if (!existingPass || !existingPass.password) {
+    assignedPassword = defaultPasswordFromPhone(phone);
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(assignedPassword) });
+  } else {
+    assignedPassword = existingPass.password.startsWith('scrypt$') ? '已设加密密码（如需更换请点击重置密码）' : existingPass.password;
+  }
+
+  return { ok: true, project: newProj, assignedPassword };
+}
+
+async function getAuthorizedProject(projectId, auth, payload) {
+  if (!checkTenantMutationAllowed(auth, payload && payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室档案' };
+  }
+  const proj = await getDoc(COL_PROJECTS, projectId);
+  if (!proj) {
+    return { ok: false, statusCode: 404, msg: '未找到指定学员项目' };
+  }
+  if (auth.role !== 'platform' && proj.tenantId !== auth.tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：该项目不属于您当前工作室' };
+  }
+  return { ok: true, proj };
+}
+
+async function handlePcUpdateProject(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const patch = (payload.patch && typeof payload.patch === 'object') ? payload.patch : payload;
+  const current = { ...check.proj };
+  delete current._id;
+
+  const allowedFields = [
+    'name', 'phone', 'industry', 'problem', 'type', 'status',
+    'currentStep', 'stepName', 'totalPrice', 'paidAmount', 'payMode',
+    'metrics', 'campPipeline', 'cockpitProgress', 'clientReview',
+    'deliverables', 'sessions'
+  ];
+  allowedFields.forEach(k => {
+    if (patch[k] !== undefined) current[k] = patch[k];
+  });
+
+  if (patch.currentStep !== undefined) {
+    const stepObj = DELIVERY_STEPS.find(s => s.step === Number(patch.currentStep));
+    if (stepObj) {
+      current.currentStep = stepObj.step;
+      current.stepName = `${stepObj.code} ${stepObj.title}`;
+      if (!patch.status) {
+        current.status = stepObj.step === 5 ? '已交付结案' : '服务进行中';
+      }
+    }
+  }
+  current.updateTime = formatNow();
+  await setDoc(COL_PROJECTS, projectId, current);
+  return { ok: true, project: current };
+}
+
+async function handlePcDeleteProject(payload, auth) {
+  if (auth.role !== 'platform' && auth.role !== 'tenant_owner') {
+    return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台管理员可删除学员档案' };
+  }
+  const projectId = String((payload && payload.projectId) || '').trim();
+  if (!projectId) {
+    return { ok: false, statusCode: 400, msg: '缺少学员档案 projectId' };
+  }
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const proj = check.proj;
+  await db.collection(COL_PROJECTS).doc(projectId).remove();
+
+  if (proj.phone) {
+    const samePhoneProjects = await listWhereDocs(COL_PROJECTS, { phone: proj.phone });
+    if (samePhoneProjects.length === 0) {
+      try {
+        await db.collection(COL_CLIENT_PASS).doc(String(proj.phone)).remove();
+      } catch (e) {}
+    }
+  }
+  return { ok: true, deletedId: projectId, tenantId: proj.tenantId };
+}
+
+async function handlePcAddSession(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const sesData = payload.session || payload;
+  if (!sesData.title || !sesData.diagnosis || !sesData.solution) {
+    return { ok: false, statusCode: 400, msg: '请填写咨询主题、痛点诊断与破局解法' };
+  }
+
+  const proj = { ...check.proj };
+  delete proj._id;
+  if (!Array.isArray(proj.sessions)) proj.sessions = [];
+  const nextNo = proj.sessions.length + 1;
+  const nowStr = formatNow();
+  const rawActions = String(sesData.actionsText || '').split(/[\n；;]/).map(s => s.trim()).filter(Boolean);
+  const actionItems = (rawActions.length ? rawActions : ['按本次推演完成首轮团队对齐落地']).map((text, i) => ({
+    id: 'ACT-' + Date.now().toString().slice(-5) + i,
+    text,
+    done: false,
+    feedback: ''
+  }));
+
+  proj.sessions.unshift({
+    sessionId: 'SES-' + Date.now().toString().slice(-6),
+    sessionNo: nextNo,
+    title: String(sesData.title).trim(),
+    date: String(sesData.date || '').trim() || nowStr,
+    mode: String(sesData.mode || '腾讯会议 1V1 深度梳理').trim(),
+    participants: String(sesData.participants || `${auth.name}、${proj.name}`).trim(),
+    diagnosis: String(sesData.diagnosis).trim(),
+    solution: String(sesData.solution).trim(),
+    consultantNote: String(sesData.consultantNote || '请按课后行动清单推进落地。').trim(),
+    clientRating: 0,
+    clientFeedback: '',
+    clientFeedbackTime: '',
+    consultantReply: '',
+    consultantReplyTime: '',
+    actionItems
+  });
+  proj.updateTime = nowStr;
+  await setDoc(COL_PROJECTS, projectId, proj);
+  return { ok: true, project: proj };
+}
+
+async function handlePcUpdateSession(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const sessionId = String(payload.sessionId || '').trim();
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const proj = { ...check.proj };
+  delete proj._id;
+  const ses = (proj.sessions || []).find(s => s.sessionId === sessionId);
+  if (!ses) return { ok: false, statusCode: 404, msg: '未找到指定咨询场次' };
+
+  const sesData = payload.session || payload;
+  ['title', 'date', 'mode', 'participants', 'diagnosis', 'solution', 'consultantNote'].forEach(k => {
+    if (typeof sesData[k] === 'string' && (k === 'consultantNote' || sesData[k].trim())) {
+      ses[k] = sesData[k].trim();
+    }
+  });
+  if (typeof sesData.actionsText === 'string') {
+    const rawActions = sesData.actionsText.split(/[\n；;]/).map(s => s.trim()).filter(Boolean);
+    if (rawActions.length > 0) {
+      const existing = ses.actionItems || [];
+      ses.actionItems = rawActions.map((txt, i) => {
+        const hit = existing.find(a => a.text === txt);
+        return hit || { id: 'ACT-' + Date.now().toString().slice(-5) + i, text: txt, done: false, feedback: '' };
+      });
+    }
+  }
+  proj.updateTime = formatNow();
+  await setDoc(COL_PROJECTS, projectId, proj);
+  return { ok: true, project: proj };
+}
+
+async function handlePcReplySession(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const sessionId = String(payload.sessionId || '').trim();
+  const replyText = String(payload.replyText || '').trim();
+  if (!replyText) return { ok: false, statusCode: 400, msg: '请输入回复内容' };
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const proj = { ...check.proj };
+  delete proj._id;
+  const ses = (proj.sessions || []).find(s => s.sessionId === sessionId);
+  if (!ses) return { ok: false, statusCode: 404, msg: '未找到指定咨询场次' };
+
+  const nowStr = formatNow();
+  ses.consultantReply = replyText;
+  ses.consultantReplyTime = nowStr;
+  proj.updateTime = nowStr;
+  await setDoc(COL_PROJECTS, projectId, proj);
+  return { ok: true, project: proj };
+}
+
+async function handlePcAddDeliverable(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const deliv = payload.deliverable || payload;
+  if (!deliv.title) return { ok: false, statusCode: 400, msg: '请填写交付文档标题' };
+
+  const proj = { ...check.proj };
+  delete proj._id;
+  if (!Array.isArray(proj.deliverables)) proj.deliverables = [];
+  const rawTitle = String(deliv.title).trim();
+  const nowStr = formatNow();
+  proj.deliverables.unshift({
+    delivId: 'DEL-' + Date.now().toString().slice(-6),
+    stage: String(deliv.stage || proj.stepName || '03 全案输出').trim(),
+    title: rawTitle.startsWith('《') ? rawTitle : `《${rawTitle}》`,
+    fileType: String(deliv.fileType || 'PDF / 全案交付文档').trim(),
+    fileName: String(deliv.fileName || '').trim(),
+    fileId: String(deliv.fileId || '').trim(),
+    fileSize: Number(deliv.fileSize) || 0,
+    fileUrl: String(deliv.fileUrl || '').trim(),
+    deliverTime: nowStr,
+    status: String(deliv.status || '待客户验收').trim(),
+    summary: String(deliv.summary || '定制化高客单商业操盘交付成果').trim()
+  });
+  proj.updateTime = nowStr;
+  await setDoc(COL_PROJECTS, projectId, proj);
+  return { ok: true, project: proj };
+}
+
+async function handlePcUpdateDeliverable(payload, auth) {
+  const projectId = String(payload.projectId || '').trim();
+  const delivId = String(payload.delivId || '').trim();
+  const check = await getAuthorizedProject(projectId, auth, payload);
+  if (!check.ok) return check;
+
+  const proj = { ...check.proj };
+  delete proj._id;
+  const target = (proj.deliverables || []).find(d => d.delivId === delivId);
+  if (!target) return { ok: false, statusCode: 404, msg: '交付文档不存在' };
+
+  const patch = payload.patch || payload;
+  ['stage', 'title', 'fileType', 'fileName', 'fileId', 'fileSize', 'fileUrl', 'status', 'summary'].forEach(k => {
+    if (patch[k] !== undefined) target[k] = patch[k];
+  });
+  proj.updateTime = formatNow();
+  await setDoc(COL_PROJECTS, projectId, proj);
+  return { ok: true, project: proj };
+}
+
+async function handlePcSaveStudioBrand(payload, auth) {
+  if (!checkTenantMutationAllowed(auth, payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室品牌配置' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload);
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  const curBrand = tenant.brandConfig || buildDefaultBrandForTenant(tenant);
+  const nextBrand = {
+    ...curBrand,
+    ...(payload.brandPatch || {})
+  };
+  if (nextBrand.navTitle) tenant.studioName = nextBrand.navTitle;
+  if (nextBrand.mentorName) tenant.mentorName = nextBrand.mentorName;
+  tenant.brandConfig = nextBrand;
+
+  if (payload.brochurePatch) {
+    tenant.brochureConfig = {
+      ...(tenant.brochureConfig || {}),
+      ...payload.brochurePatch
+    };
+  }
+
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return {
+    ok: true,
+    tenant: sanitizeTenantForPlatform(tenant),
+    brandConfig: tenant.brandConfig,
+    brochureConfig: tenant.brochureConfig || null
+  };
+}
+
+async function handlePcManageStudioStaff(payload, auth) {
+  if (auth.role !== 'platform' && auth.role !== 'tenant_owner') {
+    return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可管理助教账号与客户密码' };
+  }
+  if (!checkTenantMutationAllowed(auth, payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止跨工作室管理账号' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload);
+  const op = String(payload.op || '').trim();
+
+  if (op === 'addStaff') {
+    const username = String(payload.username || '').trim();
+    const name = String(payload.name || '').trim();
+    const title = String(payload.title || '交付助教').trim();
+    const password = String(payload.password || '').trim();
+    if (username.length < 3 || !/^[a-zA-Z0-9_-]+$/.test(username)) {
+      return { ok: false, statusCode: 400, msg: '账号至少 3 位，仅支持字母/数字/下划线/短横线' };
+    }
+    if (!name || password.length < 4) {
+      return { ok: false, statusCode: 400, msg: '请填写助教姓名与至少4位密码' };
+    }
+    const existing = await listWhereDocs(COL_STAFF, { username });
+    if (existing.length > 0) {
+      return { ok: false, statusCode: 409, msg: `账号 ${username} 已被占用` };
+    }
+    const staffId = 'STF-' + Date.now().toString(36);
+    await setDoc(COL_STAFF, staffId, {
+      id: staffId,
+      tenantId,
+      username,
+      name,
+      title,
+      password: hashPassword(password),
+      status: 'active',
+      createTime: formatNow()
+    });
+    const list = await listWhereDocs(COL_STAFF, { tenantId });
+    return { ok: true, staffUsers: list.map(sanitizeStaff) };
+  }
+
+  if (op === 'toggleStaff') {
+    const id = String(payload.id || '').trim();
+    const doc = await getDoc(COL_STAFF, id);
+    if (!doc || doc.tenantId !== tenantId) return { ok: false, statusCode: 404, msg: '助教账号不存在' };
+    doc.status = doc.status === 'active' ? 'disabled' : 'active';
+    await setDoc(COL_STAFF, id, doc);
+    const list = await listWhereDocs(COL_STAFF, { tenantId });
+    return { ok: true, staffUsers: list.map(sanitizeStaff) };
+  }
+
+  if (op === 'deleteStaff') {
+    const id = String(payload.id || '').trim();
+    const doc = await getDoc(COL_STAFF, id);
+    if (!doc || doc.tenantId !== tenantId) return { ok: false, statusCode: 404, msg: '助教账号不存在' };
+    await db.collection(COL_STAFF).doc(id).remove();
+    const list = await listWhereDocs(COL_STAFF, { tenantId });
+    return { ok: true, staffUsers: list.map(sanitizeStaff) };
+  }
+
+  if (op === 'resetClientPassword') {
+    const phone = String(payload.phone || '').trim();
+    const tenantProjects = await listWhereDocs(COL_PROJECTS, { tenantId });
+    if (!tenantProjects.some(p => p.phone === phone)) {
+      return { ok: false, statusCode: 403, msg: '越权拦截：该手机号不属于当前工作室客户' };
+    }
+    const newPass = String(payload.newPassword || '').trim() || String(Math.floor(100000 + Math.random() * 900000));
+    if (newPass.length < 4) return { ok: false, statusCode: 400, msg: '新密码不能少于 4 位' };
+    await setDoc(COL_CLIENT_PASS, phone, { phone, password: hashPassword(newPass) });
+    return { ok: true, phone, password: newPass };
+  }
+
+  return { ok: false, statusCode: 400, msg: `不支持的账号操作: ${op}` };
+}
+
+// ==================== 专属太阳码生成 & 云存储临时链接 ====================
+
+function formatWxacodeError(err, envVersion) {
+  const code = err && (err.errCode || err.errcode);
+  const msg = (err && (err.errMsg || err.errmsg || err.message)) || '生成太阳码失败';
+  if (code === 41030 || msg.includes('41030') || msg.includes('invalid page')) {
+    return `当前「${envVersion}」版本尚未发布该页面，请切换「体验版(trial)」或「开发版(develop)」后重试`;
+  }
+  if (code === -604101 || msg.includes('-604101') || msg.includes('permission')) {
+    return '云函数缺少 wxacode.getUnlimited 权限，请在开发者工具右键 cloudfunctions/consultApi 重新「上传并部署」以生效 config.json';
+  }
+  return `生成太阳码失败 (${code || 'ERR'}): ${msg}`;
+}
+
+async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
+  const cleanTid = String(tenantId || '').trim();
+  if (!cleanTid) {
+    return { ok: false, statusCode: 400, msg: '缺少工作室 tenantId' };
+  }
+  const scene = cleanTid.slice(0, 32);
+  const cleanPage = String(page || 'pages/index/index').replace(/^\/+/, '').split('?')[0];
+  const validEnv = ['release', 'trial', 'develop'].includes(envVersion) ? envVersion : 'trial';
+  const cleanWidth = Math.min(1280, Math.max(280, Number(width) || 430));
+
+  try {
+    const result = await cloud.openapi.wxacode.getUnlimited({
+      scene,
+      page: cleanPage,
+      checkPath: false,
+      envVersion: validEnv,
+      width: cleanWidth
+    });
+    if (!result || !result.buffer) {
+      return { ok: false, statusCode: 500, msg: (result && result.errMsg) || '微信未返回小程序码图片流' };
+    }
+    const buf = Buffer.isBuffer(result.buffer) ? result.buffer : Buffer.from(result.buffer);
+    let fileId = '';
+    try {
+      const cloudPath = `wxacodes/${scene}_${cleanPage.replace(/\//g, '_')}_${validEnv}.png`;
+      const upRes = await cloud.uploadFile({ cloudPath, fileContent: buf });
+      if (upRes && upRes.fileID) fileId = upRes.fileID;
+    } catch (uploadErr) {
+      // 上传缓存失败不影响直接返回 base64
+    }
+    return {
+      ok: true,
+      scene,
+      page: cleanPage,
+      envVersion: validEnv,
+      contentType: result.contentType || 'image/png',
+      fileId,
+      base64: `data:image/png;base64,${buf.toString('base64')}`
+    };
+  } catch (err) {
+    return { ok: false, statusCode: 400, msg: formatWxacodeError(err, validEnv) };
+  }
+}
+
+async function handleMpGenerateWxacode(payload) {
+  return await generateWxacodeBuffer({
+    tenantId: payload && payload.tenantId,
+    page: payload && payload.page,
+    envVersion: payload && payload.envVersion,
+    width: payload && payload.width
+  });
+}
+
+async function handlePcGenerateWxacode(payload, auth) {
+  if (!checkTenantMutationAllowed(auth, payload && payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止生成其他工作室太阳码' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload) || String((payload && payload.tenantId) || '').trim();
+  return await generateWxacodeBuffer({
+    tenantId,
+    page: payload && payload.page,
+    envVersion: payload && payload.envVersion,
+    width: payload && payload.width
+  });
+}
+
+async function handlePcGetFileTempUrl(payload, auth) {
+  const fileId = String((payload && payload.fileId) || '').trim();
+  if (!fileId || !fileId.startsWith('cloud://')) {
+    return { ok: false, statusCode: 400, msg: '无效的云存储 fileId' };
+  }
+  if (auth.role !== 'platform') {
+    const marker = `/deliverables/${auth.tenantId}/`;
+    if (fileId.includes('/deliverables/') && !fileId.includes(marker)) {
+      return { ok: false, statusCode: 403, msg: '越权拦截：无权读取其他工作室交付文档' };
+    }
+  }
+  const res = await cloud.getTempFileURL({ fileList: [fileId] });
+  const item = res && Array.isArray(res.fileList) ? res.fileList[0] : null;
+  if (!item || !item.tempFileURL) {
+    return { ok: false, statusCode: 404, msg: (item && item.errMsg) || '获取文件下载链接失败' };
+  }
+  return { ok: true, fileId, url: item.tempFileURL };
+}
+
+exports.main = async (event, context) => {
+  const { isHttp, method, payload } = parseIncomingEvent(event);
+
+  if (isHttp && method === 'OPTIONS') {
+    return {
+      isBase64Encoded: false,
+      statusCode: 204,
+      headers: CORS_HEADERS,
+      body: ''
+    };
+  }
+
+  const wxContext = cloud.getWXContext();
+  const openid = (wxContext && wxContext.OPENID) || '';
+  const action = payload && payload.action;
+
+  try {
+    // 小程序内部调用（严禁通过公网 HTTP 裸调）
+    if (action && action.startsWith('mp')) {
+      if (isHttp) {
+        return wrapResponse(isHttp, { ok: false, msg: '拒绝访问：小程序内部接口禁止公网 HTTP 直接调用' }, 403);
+      }
+      if (action === 'mpSyncAll') return await handleMpSyncAll(payload, openid);
+      if (action === 'mpLogin') return await handleMpLogin(payload, openid);
+      if (action === 'mpLogout') return await handleMpLogout(openid);
+      if (action === 'mpRegisterTenant') return await handleMpRegisterTenant(payload, openid);
+      if (action === 'mpCreateOrder') return await handleMpCreateOrder(payload, openid);
+      if (action === 'mpPlatformAction') return await handleMpPlatformAction(payload, openid);
+      if (action === 'mpSaveTenant') return await handleMpSaveTenant(payload, openid);
+      if (action === 'mpSaveProject') return await handleMpSaveProject(payload, openid);
+      if (action === 'mpDeleteProject') return await handleMpDeleteProject(payload, openid);
+      if (action === 'mpSaveClientPassword') return await handleMpSaveClientPassword(payload, openid);
+      if (action === 'mpTrackBrochure') return await handleMpTrackBrochure(payload, openid);
+      if (action === 'mpGenerateWxacode') return await handleMpGenerateWxacode(payload);
+      return { ok: false, msg: `未知 mp action: ${action}` };
+    }
+
+    // PC 端公开接口
+    if (action === 'pcHealth') {
+      return wrapResponse(isHttp, {
+        ok: true,
+        service: 'consultApi-saas',
+        time: formatNow(),
+        securityWarnings: {
+          usingDefaultSecret: USING_DEFAULT_SECRET,
+          usingDefaultPasscode: USING_DEFAULT_PASSCODE
+        }
+      });
+    }
+    if (action === 'pcLogin') {
+      const res = await handlePcLogin(payload);
+      return wrapResponse(isHttp, res, res.statusCode || 200);
+    }
+
+    // PC 端受保护接口
+    if (action && action.startsWith('pc')) {
+      const verified = await verifyPcToken(payload._token);
+      if (!verified.ok) {
+        return wrapResponse(isHttp, { ok: false, msg: verified.msg }, verified.statusCode || 401);
+      }
+      const auth = verified.auth;
+      let res = null;
+      if (action === 'pcVerifyToken') res = { ok: true, auth };
+      else if (action === 'pcPlatformOverview') res = await handlePcPlatformOverview(auth);
+      else if (action === 'pcCreateTenant') res = await handlePcCreateTenant(payload, auth);
+      else if (action === 'pcRenewTenant') res = await handlePcRenewTenant(payload, auth);
+      else if (action === 'pcToggleFreezeTenant') res = await handlePcToggleFreezeTenant(payload, auth);
+      else if (action === 'pcStudioDashboard') res = await handlePcStudioDashboard(payload, auth);
+      else if (action === 'pcCreateProject') res = await handlePcCreateProject(payload, auth);
+      else if (action === 'pcUpdateProject') res = await handlePcUpdateProject(payload, auth);
+      else if (action === 'pcDeleteProject') res = await handlePcDeleteProject(payload, auth);
+      else if (action === 'pcAddSession') res = await handlePcAddSession(payload, auth);
+      else if (action === 'pcUpdateSession') res = await handlePcUpdateSession(payload, auth);
+      else if (action === 'pcReplySession') res = await handlePcReplySession(payload, auth);
+      else if (action === 'pcAddDeliverable') res = await handlePcAddDeliverable(payload, auth);
+      else if (action === 'pcUpdateDeliverable') res = await handlePcUpdateDeliverable(payload, auth);
+      else if (action === 'pcSaveStudioBrand') res = await handlePcSaveStudioBrand(payload, auth);
+      else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
+      else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
+      else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
+      else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
+
+      return wrapResponse(isHttp, res, res.statusCode || 200);
+    }
+
+    return wrapResponse(isHttp, { ok: false, msg: `未知 action: ${action}` }, 400);
+  } catch (err) {
+    console.error('consultApi saas error:', err);
+    return wrapResponse(isHttp, { ok: false, msg: err.message || '云函数执行失败' }, 500);
+  }
+};

@@ -215,11 +215,95 @@ Page({
 
     wx.showModal({
       title: item.title,
-      content: `【所属阶段】${item.stage}\n【文件类型】${item.fileType}\n【交付时间】${item.deliverTime}\n\n【核心方案内容摘要】\n${item.summary}\n\n（注：接入云存储后可直接调用 wx.openDocument 在线打开完整 PDF 方案）`,
+      content: `【所属阶段】${item.stage}\n【文件类型】${item.fileType}\n【交付时间】${item.deliverTime}\n\n【核心方案内容摘要】\n${item.summary}`,
       showCancel: false,
       confirmText: '我已查阅',
       confirmColor: '#8D6238'
     });
+  },
+
+  openDeliverableFile(e) {
+    const delivId = e.currentTarget.dataset.id;
+    const item = this.data.project.deliverables.find(d => d.delivId === delivId);
+    if (!item) return;
+
+    const rawName = (item.fileName || item.fileUrl || '').toLowerCase();
+    const extMatch = rawName.match(/\.([a-z0-9]+)(?:\?|#|$)/);
+    const ext = extMatch ? extMatch[1] : '';
+    const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+    const supportedDocTypes = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf'];
+
+    const openLocalFile = (localPath) => {
+      if (isImage) {
+        wx.previewImage({ current: localPath, urls: [localPath] });
+        return;
+      }
+      const openOpts = {
+        filePath: localPath,
+        showMenu: true,
+        fail: () => {
+          wx.showModal({
+            title: item.title,
+            content: `当前格式暂不支持小程序内直接打开，请点击「摘要详情」或联系顾问转发。\n\n${item.summary}`,
+            showCancel: false,
+            confirmColor: '#8D6238'
+          });
+        }
+      };
+      if (supportedDocTypes.includes(ext)) {
+        openOpts.fileType = ext;
+      }
+      wx.openDocument(openOpts);
+    };
+
+    if (item.fileId && item.fileId.startsWith('cloud://')) {
+      if (!wx.cloud || typeof wx.cloud.downloadFile !== 'function') {
+        wx.showToast({ title: '当前环境不支持云文件下载', icon: 'none' });
+        return;
+      }
+      wx.showLoading({ title: '正在下载交付文档...' });
+      wx.cloud.downloadFile({
+        fileID: item.fileId,
+        success: (res) => {
+          wx.hideLoading();
+          if (res && res.tempFilePath) openLocalFile(res.tempFilePath);
+          else wx.showToast({ title: '获取文件失败', icon: 'none' });
+        },
+        fail: () => {
+          wx.hideLoading();
+          wx.showToast({ title: '云存储文档下载失败', icon: 'none' });
+        }
+      });
+      return;
+    }
+
+    if (item.fileUrl) {
+      if (item.fileUrl.startsWith('http://') || item.fileUrl.startsWith('https://')) {
+        wx.showLoading({ title: '正在加载附件...' });
+        wx.downloadFile({
+          url: item.fileUrl,
+          success: (res) => {
+            wx.hideLoading();
+            if (res.statusCode === 200 && res.tempFilePath) openLocalFile(res.tempFilePath);
+            else wx.showToast({ title: '下载附件失败', icon: 'none' });
+          },
+          fail: () => {
+            wx.hideLoading();
+            wx.showModal({
+              title: '请用浏览器打开或查看摘要',
+              content: `附件链接（可能需配置 downloadFile 合法域名）：\n${item.fileUrl}\n\n方案摘要：\n${item.summary}`,
+              confirmText: '复制链接',
+              confirmColor: '#8D6238',
+              success: (r) => {
+                if (r.confirm) wx.setClipboardData({ data: item.fileUrl });
+              }
+            });
+          }
+        });
+      } else {
+        openLocalFile(item.fileUrl);
+      }
+    }
   },
 
   onAcceptDeliverable(e) {

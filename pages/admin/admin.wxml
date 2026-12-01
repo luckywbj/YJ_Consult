@@ -44,15 +44,19 @@
       </view>
       <button class="share-portal-btn" open-type="share">📤 分享我的门户</button>
     </view>
-    <view class="portal-path-row" bindtap="copyPortalPath">
-      <text class="pp-label">专属门户路径：</text>
-      <text class="pp-val">{{portalPath}}</text>
-      <text class="pp-copy">复制</text>
+    <view class="portal-path-row">
+      <text class="pp-label" bindtap="copyPortalPath">专属门户路径：</text>
+      <text class="pp-val" bindtap="copyPortalPath">{{portalPath}}</text>
+      <text class="pp-copy" bindtap="copyPortalPath">复制</text>
+      <text class="pp-qr-btn" bindtap="openWxacodeModal">📱 生成太阳码</text>
     </view>
 
     <!-- 选择当前操作的客户订单 -->
     <view class="client-selector-box">
-      <text class="cs-label">我的客户项目（{{allProjects.length}} 个，点击切换）：</text>
+      <view class="cs-head-row">
+        <text class="cs-label">我的客户项目（{{allProjects.length}} 个，点击切换）：</text>
+        <text class="cs-del-btn" wx:if="{{project}}" bindtap="onDeleteCurrentProject">🗑️ 删除当前学员</text>
+      </view>
       <scroll-view class="client-pills-scroll" scroll-x="true" enable-flex="true" wx:if="{{allProjects.length > 0}}">
         <view 
           class="client-pill {{item.id === project.id ? 'active' : ''}}" 
@@ -241,6 +245,24 @@
       </view>
 
       <view class="f-group">
+        <text class="f-label">交付附件上传（PDF / Word / PPT / Excel / 图片）</text>
+        <view class="upload-file-box" bindtap="chooseAndUploadDeliverable">
+          <text class="uf-icon">📎</text>
+          <view class="uf-info">
+            <text class="uf-main">{{delivForm.fileName ? delivForm.fileName : '点击选择微信聊天文档或相册图片上传云存储'}}</text>
+            <text class="uf-sub" wx:if="{{delivForm.fileId}}">已上传微信云存储 · 客户可直接在线打开</text>
+            <text class="uf-sub" wx:else>支持在线预览 PDF / Word / PPT / Excel 与图片方案</text>
+          </view>
+          <text class="uf-clear" wx:if="{{delivForm.fileName}}" catchtap="clearDeliverableFile">移除</text>
+        </view>
+      </view>
+
+      <view class="f-group">
+        <text class="f-label">或填写文档下载链接（选填）</text>
+        <input class="f-input" placeholder="https://...（上传附件后可留空）" value="{{delivForm.fileUrl}}" bindinput="onDelivUrl" />
+      </view>
+
+      <view class="f-group">
         <text class="f-label">交付方案核心内容与执行要点摘要 *</text>
         <textarea class="f-textarea tall" placeholder="详细描述该份交付物包含的核心模块、定价表、发售剧本或SOP执行标准..." value="{{delivForm.summary}}" bindinput="onDelivSummary"></textarea>
       </view>
@@ -257,6 +279,7 @@
           <text class="his-status">{{item.status}}</text>
         </view>
         <text class="his-name">{{item.title}}</text>
+        <text class="his-sub" wx:if="{{item.fileName || item.fileId || item.fileUrl}}">📎 附件：{{item.fileName || item.fileType}}</text>
       </view>
     </view>
   </view>
@@ -627,6 +650,37 @@
       <view class="modal-btns">
         <view class="m-btn cancel" bindtap="closeReplyModal">取消</view>
         <view class="m-btn confirm" bindtap="submitReplyFeedback">发送回复</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 弹窗：工作室专属太阳码生成 -->
+  <view class="modal-mask" wx:if="{{wxacodeModal.visible}}" bindtap="closeWxacodeModal">
+    <view class="modal-box qr-modal-box" catchtap="preventBubble">
+      <text class="modal-title">{{brandForm.navTitle}} · 专属太阳码</text>
+      <text class="modal-sub">微信扫码直达本工作室（scene={{wxacodeModal.scene}}）</text>
+
+      <view class="qr-switch-row">
+        <text class="qr-chip {{wxacodeModal.page === 'pages/index/index' ? 'active' : ''}}" bindtap="switchWxacodePage" data-page="pages/index/index">门户首页</text>
+        <text class="qr-chip {{wxacodeModal.page === 'pages/brochure/brochure' ? 'active' : ''}}" bindtap="switchWxacodePage" data-page="pages/brochure/brochure">电子宣传单</text>
+      </view>
+
+      <view class="qr-switch-row env">
+        <text class="qr-chip sm {{wxacodeModal.envVersion === 'trial' ? 'active' : ''}}" bindtap="switchWxacodeEnv" data-env="trial">体验版</text>
+        <text class="qr-chip sm {{wxacodeModal.envVersion === 'release' ? 'active' : ''}}" bindtap="switchWxacodeEnv" data-env="release">正式版</text>
+        <text class="qr-chip sm {{wxacodeModal.envVersion === 'develop' ? 'active' : ''}}" bindtap="switchWxacodeEnv" data-env="develop">开发版</text>
+      </view>
+
+      <view class="qr-preview-wrap">
+        <text class="qr-loading" wx:if="{{wxacodeModal.loading}}">正在生成太阳码...</text>
+        <image class="qr-image" wx:elif="{{wxacodeModal.imageSrc}}" src="{{wxacodeModal.imageSrc}}" mode="aspectFit"></image>
+        <text class="qr-error" wx:else>{{wxacodeModal.errorMsg}}</text>
+      </view>
+
+      <view class="modal-btns">
+        <view class="m-btn cancel" bindtap="closeWxacodeModal">关闭</view>
+        <view class="m-btn confirm" wx:if="{{wxacodeModal.imageSrc}}" bindtap="saveWxacodeImage">保存到相册</view>
+        <view class="m-btn confirm" wx:else bindtap="loadStudioWxacode">重新生成</view>
       </view>
     </view>
   </view>

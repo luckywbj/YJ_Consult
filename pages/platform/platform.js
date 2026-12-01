@@ -1,5 +1,6 @@
 // pages/platform/platform.js
 const consultStore = require('../../utils/consultStore');
+const wxacodeHelper = require('../../utils/wxacodeHelper');
 
 const PRESET_KEYS = ['yanjie', 'finance', 'aesthetics'];
 
@@ -14,7 +15,17 @@ Page({
     presetIndex: 0,
     planNames: ['标准独立品牌版（¥4,980/年）', '旗舰私董交付版（¥9,800/年）', '机构合伙人版（¥19,800/年）'],
     planIndex: 0,
-    form: { studioName: '', mentorName: '', phone: '', password: '8888' }
+    form: { studioName: '', mentorName: '', phone: '', password: '8888' },
+    wxacodeModal: {
+      visible: false,
+      loading: false,
+      tenantId: '',
+      studioName: '',
+      page: 'pages/index/index',
+      envVersion: 'trial',
+      imageSrc: '',
+      errorMsg: ''
+    }
   },
 
   onShow() {
@@ -97,6 +108,58 @@ Page({
 
   copyPath(e) {
     wx.setClipboardData({ data: consultStore.getPortalPath(e.currentTarget.dataset.id) });
+  },
+
+  openTenantWxacode(e) {
+    const { id, name } = e.currentTarget.dataset;
+    this.setData({
+      'wxacodeModal.visible': true,
+      'wxacodeModal.tenantId': id,
+      'wxacodeModal.studioName': name || id
+    });
+    this.loadTenantWxacode();
+  },
+
+  closeTenantWxacode() {
+    this.setData({ 'wxacodeModal.visible': false });
+  },
+
+  preventBubble() {},
+
+  switchTenantQrPage(e) {
+    this.setData({ 'wxacodeModal.page': e.currentTarget.dataset.page });
+    this.loadTenantWxacode();
+  },
+
+  switchTenantQrEnv(e) {
+    this.setData({ 'wxacodeModal.envVersion': e.currentTarget.dataset.env });
+    this.loadTenantWxacode();
+  },
+
+  loadTenantWxacode() {
+    const { tenantId, page, envVersion } = this.data.wxacodeModal;
+    this.setData({
+      'wxacodeModal.loading': true,
+      'wxacodeModal.imageSrc': '',
+      'wxacodeModal.errorMsg': ''
+    });
+    wxacodeHelper.fetchStudioWxacode(tenantId, page, envVersion).then(res => {
+      if (res && res.ok && res.base64) {
+        this.setData({ 'wxacodeModal.loading': false, 'wxacodeModal.imageSrc': res.base64 });
+      } else {
+        this.setData({
+          'wxacodeModal.loading': false,
+          'wxacodeModal.errorMsg': (res && res.msg) || '生成失败，请先上传部署 consultApi 云函数'
+        });
+      }
+    });
+  },
+
+  saveTenantWxacode() {
+    wxacodeHelper.saveBase64WxacodeToAlbum(this.data.wxacodeModal.imageSrc).then(res => {
+      if (res.ok) wx.showToast({ title: '已保存到手机相册', icon: 'success' });
+      else wx.showToast({ title: res.msg || '保存失败', icon: 'none' });
+    });
   },
 
   onField(e) {

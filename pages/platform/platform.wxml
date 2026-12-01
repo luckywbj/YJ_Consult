@@ -53,7 +53,10 @@
           {{item.status === 'frozen' ? '解冻' : '冻结'}}
         </view>
       </view>
-      <view class="tc-copy" bindtap="copyPath" data-id="{{item.tenantId}}">复制门户路径（用于生成该工作室小程序码）</view>
+      <view class="tc-footer-links">
+        <view class="tc-copy" bindtap="copyPath" data-id="{{item.tenantId}}">复制门户路径</view>
+        <view class="tc-qr-link" bindtap="openTenantWxacode" data-id="{{item.tenantId}}" data-name="{{item.studioName}}">📱 生成专属太阳码</view>
+      </view>
     </view>
   </view>
 
@@ -92,6 +95,33 @@
         </picker>
       </view>
       <button class="gold-btn full-btn" bindtap="createTenant">确认开通工作室</button>
+    </view>
+  </view>
+
+  <!-- 弹窗：工作室专属太阳码 -->
+  <view class="pf-modal-mask" wx:if="{{wxacodeModal.visible}}" bindtap="closeTenantWxacode">
+    <view class="pf-modal-box" catchtap="preventBubble">
+      <text class="pf-modal-title">{{wxacodeModal.studioName}} · 专属太阳码</text>
+      <text class="pf-modal-sub">scene={{wxacodeModal.tenantId}}</text>
+      <view class="pf-qr-chips">
+        <text class="pf-chip {{wxacodeModal.page === 'pages/index/index' ? 'active' : ''}}" bindtap="switchTenantQrPage" data-page="pages/index/index">门户首页</text>
+        <text class="pf-chip {{wxacodeModal.page === 'pages/brochure/brochure' ? 'active' : ''}}" bindtap="switchTenantQrPage" data-page="pages/brochure/brochure">电子宣传单</text>
+      </view>
+      <view class="pf-qr-chips">
+        <text class="pf-chip sm {{wxacodeModal.envVersion === 'trial' ? 'active' : ''}}" bindtap="switchTenantQrEnv" data-env="trial">体验版</text>
+        <text class="pf-chip sm {{wxacodeModal.envVersion === 'release' ? 'active' : ''}}" bindtap="switchTenantQrEnv" data-env="release">正式版</text>
+        <text class="pf-chip sm {{wxacodeModal.envVersion === 'develop' ? 'active' : ''}}" bindtap="switchTenantQrEnv" data-env="develop">开发版</text>
+      </view>
+      <view class="pf-qr-wrap">
+        <text class="pf-qr-tip" wx:if="{{wxacodeModal.loading}}">正在生成太阳码...</text>
+        <image class="pf-qr-img" wx:elif="{{wxacodeModal.imageSrc}}" src="{{wxacodeModal.imageSrc}}" mode="aspectFit"></image>
+        <text class="pf-qr-err" wx:else>{{wxacodeModal.errorMsg}}</text>
+      </view>
+      <view class="pf-modal-btns">
+        <view class="pm-btn cancel" bindtap="closeTenantWxacode">关闭</view>
+        <view class="pm-btn confirm" wx:if="{{wxacodeModal.imageSrc}}" bindtap="saveTenantWxacode">保存到相册</view>
+        <view class="pm-btn confirm" wx:else bindtap="loadTenantWxacode">重新生成</view>
+      </view>
     </view>
   </view>
 </view>

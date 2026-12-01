@@ -1,5 +1,6 @@
 // pages/admin/admin.js
 const consultStore = require('../../utils/consultStore');
+const wxacodeHelper = require('../../utils/wxacodeHelper');
 
 function getTodayDateStr() {
   const d = new Date();
@@ -40,6 +41,11 @@ Page({
       title: '',
       stageIndex: 2,
       fileType: 'PDF / 操盘全案',
+      fileName: '',
+      fileId: '',
+      fileSize: 0,
+      fileUrl: '',
+      uploading: false,
       summary: ''
     },
     metricsForm: {
@@ -72,6 +78,15 @@ Page({
       replyText: ''
     },
     brandForm: {},
+    wxacodeModal: {
+      visible: false,
+      loading: false,
+      page: 'pages/index/index',
+      envVersion: 'trial',
+      imageSrc: '',
+      errorMsg: '',
+      scene: ''
+    },
     newCaseForm: {
       category: '',
       badge: '',
@@ -155,8 +170,64 @@ Page({
     wx.setClipboardData({
       data: this.data.portalPath,
       success: () => {
-        wx.showToast({ title: '已复制，可在公众平台生成小程序码', icon: 'none' });
+        wx.showToast({ title: '已复制门户路径', icon: 'none' });
       }
+    });
+  },
+
+  openWxacodeModal() {
+    const tid = (this.data.tenant && this.data.tenant.tenantId) || '';
+    this.setData({
+      'wxacodeModal.visible': true,
+      'wxacodeModal.scene': tid
+    });
+    this.loadStudioWxacode();
+  },
+
+  closeWxacodeModal() {
+    this.setData({ 'wxacodeModal.visible': false });
+  },
+
+  switchWxacodePage(e) {
+    const page = e.currentTarget.dataset.page;
+    this.setData({ 'wxacodeModal.page': page });
+    this.loadStudioWxacode();
+  },
+
+  switchWxacodeEnv(e) {
+    const env = e.currentTarget.dataset.env;
+    this.setData({ 'wxacodeModal.envVersion': env });
+    this.loadStudioWxacode();
+  },
+
+  loadStudioWxacode() {
+    const tid = (this.data.tenant && this.data.tenant.tenantId) || '';
+    const { page, envVersion } = this.data.wxacodeModal;
+    this.setData({
+      'wxacodeModal.loading': true,
+      'wxacodeModal.errorMsg': '',
+      'wxacodeModal.imageSrc': ''
+    });
+    wxacodeHelper.fetchStudioWxacode(tid, page, envVersion).then(res => {
+      if (res && res.ok && res.base64) {
+        this.setData({
+          'wxacodeModal.loading': false,
+          'wxacodeModal.imageSrc': res.base64,
+          'wxacodeModal.scene': res.scene || tid
+        });
+      } else {
+        this.setData({
+          'wxacodeModal.loading': false,
+          'wxacodeModal.errorMsg': (res && res.msg) || '请先上传部署 consultApi 云函数后重试'
+        });
+      }
+    });
+  },
+
+  saveWxacodeImage() {
+    wxacodeHelper.saveBase64WxacodeToAlbum(this.data.wxacodeModal.imageSrc).then(res => {
+      if (res.ok) wx.showToast({ title: '已保存到手机相册', icon: 'success' });
+      else wx.showToast({ title: res.msg || '保存失败', icon: 'none' });
     });
   },
 
@@ -194,6 +265,29 @@ Page({
     this.targetId = id;
     this.setData({ editingSessionId: '', editingSessionNo: 0 });
     this.loadAdminData();
+  },
+
+  onDeleteCurrentProject() {
+    const proj = this.data.project;
+    if (!proj) return;
+    wx.showModal({
+      title: '确认删除学员档案',
+      content: `确定永久删除【${proj.name}】（${proj.phone}）的全部档案与交付记录吗？此操作不可撤销。`,
+      confirmColor: '#C94038',
+      confirmText: '确认删除',
+      success: (res) => {
+        if (!res.confirm) return;
+        const ret = consultStore.deleteProject(proj.id);
+        if (!ret || !ret.ok) {
+          wx.showToast({ title: (ret && ret.msg) || '删除失败', icon: 'none' });
+          return;
+        }
+        this.targetId = '';
+        this.setData({ editingSessionId: '', editingSessionNo: 0 });
+        this.loadAdminData();
+        wx.showToast({ title: '已删除学员档案', icon: 'success' });
+      }
+    });
   },
 
   switchAdminTab(e) {
@@ -384,10 +478,92 @@ Page({
   onDelivTitle(e) { this.setData({ 'delivForm.title': e.detail.value }); },
   onDelivStageChange(e) { this.setData({ 'delivForm.stageIndex': Number(e.detail.value) }); },
   onDelivType(e) { this.setData({ 'delivForm.fileType': e.detail.value }); },
+  onDelivUrl(e) { this.setData({ 'delivForm.fileUrl': e.detail.value }); },
   onDelivSummary(e) { this.setData({ 'delivForm.summary': e.detail.value }); },
 
+  clearDeliverableFile() {
+    this.setData({
+      'delivForm.fileName': '',
+      'delivForm.fileId': '',
+      'delivForm.fileSize': 0,
+      'delivForm.fileUrl': ''
+    });
+  },
+
+  chooseAndUploadDeliverable() {
+    if (this.data.delivForm.uploading) return;
+    wx.showActionSheet({
+      itemList: ['从微信聊天选择文档 (PDF/Word/PPT/Excel)', '从手机相册选择图片方案'],
+      success: (res) => {
+        if (res.tapIndex === 0) {
+          wx.chooseMessageFile({
+            count: 1,
+            type: 'file',
+            extension: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt'],
+            success: (pick) => {
+              const f = pick.tempFiles && pick.tempFiles[0];
+              if (f) this.uploadSelectedDeliverable(f.path, f.name, f.size || 0);
+            },
+            fail: (err) => {
+              if (err && err.errMsg && err.errMsg.includes('cancel')) return;
+              wx.showToast({ title: '选择聊天文件失败', icon: 'none' });
+            }
+          });
+        } else if (res.tapIndex === 1) {
+          wx.chooseMedia({
+            count: 1,
+            mediaType: ['image'],
+            sourceType: ['album', 'camera'],
+            success: (pick) => {
+              const f = pick.tempFiles && pick.tempFiles[0];
+              if (f) {
+                const name = `方案图_${Date.now()}.jpg`;
+                this.uploadSelectedDeliverable(f.tempFilePath, name, f.size || 0);
+              }
+            }
+          });
+        }
+      }
+    });
+  },
+
+  uploadSelectedDeliverable(filePath, fileName, fileSize) {
+    const { tenant, project } = this.data;
+    this.setData({ 'delivForm.uploading': true });
+    wx.showLoading({ title: '上传至云存储...' });
+    consultStore
+      .uploadDeliverableFileToCloud(filePath, fileName, tenant.tenantId, project && project.id)
+      .then(upRes => {
+        wx.hideLoading();
+        this.setData({ 'delivForm.uploading': false });
+        if (!upRes || !upRes.ok) {
+          wx.showToast({ title: (upRes && upRes.msg) || '上传失败', icon: 'none' });
+          return;
+        }
+        const finalName = upRes.fileName || fileName;
+        const ext = (finalName.split('.').pop() || '').toUpperCase();
+        const updates = {
+          'delivForm.fileName': finalName,
+          'delivForm.fileId': upRes.fileId || '',
+          'delivForm.fileSize': Number(fileSize) || 0,
+          'delivForm.fileUrl': upRes.fileUrl || ''
+        };
+        if (!this.data.delivForm.title.trim()) {
+          updates['delivForm.title'] = finalName.replace(/\.[^.]+$/, '');
+        }
+        if (ext) {
+          updates['delivForm.fileType'] = `${ext} / 全案交付`;
+        }
+        this.setData(updates);
+        wx.showToast({
+          title: upRes.localFallback ? '已暂存本地临时路径' : '文件已上传云存储',
+          icon: 'success'
+        });
+      });
+  },
+
   submitNewDeliverable() {
-    const { title, stageIndex, fileType, summary } = this.data.delivForm;
+    const { title, stageIndex, fileType, fileName, fileId, fileSize, fileUrl, summary } = this.data.delivForm;
     if (!title.trim() || !summary.trim()) {
       wx.showToast({ title: '请填写交付方案标题与摘要', icon: 'none' });
       return;
@@ -397,11 +573,19 @@ Page({
       title: title.trim(),
       stage: this.data.stageOptions[stageIndex],
       fileType: fileType.trim(),
+      fileName: (fileName || '').trim(),
+      fileId: (fileId || '').trim(),
+      fileSize: Number(fileSize) || 0,
+      fileUrl: (fileUrl || '').trim(),
       summary: summary.trim()
     });
 
     this.setData({
       'delivForm.title': '',
+      'delivForm.fileName': '',
+      'delivForm.fileId': '',
+      'delivForm.fileSize': 0,
+      'delivForm.fileUrl': '',
       'delivForm.summary': ''
     });
     this.loadAdminData();

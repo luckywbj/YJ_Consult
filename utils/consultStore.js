@@ -15,6 +15,118 @@ const BROCHURE_KEY_PREFIX = 'yj_saas_brochure_';
 const PLATFORM_PASSCODE = '9999'; // 平台方（您本人）超级管理员口令
 const DEFAULT_TENANT_ID = 'tenant_yanjie';
 const TRIAL_DAYS = 14;
+const CLOUD_ENV_ID = 'cloud1-d7gf2c2g59cc2a156';
+const CLOUD_FUNCTION_NAME = 'consultApi';
+
+// ==================== 多租户微信云开发通信辅助 ====================
+
+function callCloudApi(action, payload = {}) {
+  if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') {
+    return Promise.resolve({ ok: false, fallback: true });
+  }
+  return wx.cloud
+    .callFunction({
+      name: CLOUD_FUNCTION_NAME,
+      data: { action, ...payload }
+    })
+    .then(res => (res && res.result ? res.result : { ok: false, fallback: true }))
+    .catch(() => ({ ok: false, fallback: true }));
+}
+
+function pushTenantToCloud(tenantId) {
+  if (!tenantId) return Promise.resolve({ ok: false });
+  const tenant = getTenantById(tenantId);
+  if (!tenant) return Promise.resolve({ ok: false });
+  const brandConfig = wx.getStorageSync(brandKey(tenantId)) || getBrandConfig(tenantId);
+  const brochureConfig = wx.getStorageSync(brochureKey(tenantId)) || null;
+  return callCloudApi('mpSaveTenant', {
+    tenant,
+    brandConfig,
+    brochureConfig
+  });
+}
+
+function pushProjectToCloud(proj) {
+  if (!proj || !proj.id || !proj.tenantId) return Promise.resolve({ ok: false });
+  return callCloudApi('mpSaveProject', { project: proj });
+}
+
+function deleteProjectFromCloud(projectId, tenantId) {
+  if (!projectId || !tenantId) return Promise.resolve({ ok: false });
+  return callCloudApi('mpDeleteProject', { projectId, tenantId });
+}
+
+function pushClientPasswordToCloud(phone, password, oldPassword = '') {
+  if (!phone || !password) return Promise.resolve({ ok: false });
+  return callCloudApi('mpSaveClientPassword', { phone, newPassword: password, oldPassword });
+}
+
+function trackBrochureToCloud(eventType, tenantId) {
+  const session = getAuthSession();
+  const viewerName = session.clientName || session.staffName || '';
+  return callCloudApi('mpTrackBrochure', {
+    tenantId: tenantId || 'platform',
+    eventType,
+    viewerName,
+    viewerRole: session.role || 'guest'
+  });
+}
+
+function mergeScopedProjects(cloudProjects) {
+  if (!Array.isArray(cloudProjects)) return;
+  wx.setStorageSync(STORAGE_KEY, cloudProjects);
+}
+
+function syncFromCloud() {
+  const tenants = getTenants();
+  const brandMap = {};
+  const brochureMap = {};
+  tenants.forEach(t => {
+    brandMap[t.tenantId] = wx.getStorageSync(brandKey(t.tenantId)) || getBrandConfig(t.tenantId);
+    const b = wx.getStorageSync(brochureKey(t.tenantId));
+    if (b) brochureMap[t.tenantId] = b;
+  });
+
+  const defaults = {
+    tenants,
+    projects: getProjects(),
+    clientPasswords: getClientPasswordMap(),
+    brandMap,
+    brochureMap
+  };
+
+  return callCloudApi('mpSyncAll', { defaults }).then(res => {
+    if (!res || !res.ok || !res.data) {
+      return { ok: false, source: 'local' };
+    }
+    const { tenants: cloudTenants, projects: cloudProjects } = res.data;
+    if (Array.isArray(cloudTenants) && cloudTenants.length > 0) {
+      const cleanTenants = cloudTenants.map(t => {
+        if (t.brandConfig && t.brandConfig.brandName) {
+          wx.setStorageSync(brandKey(t.tenantId), t.brandConfig);
+        }
+        if (t.brochureConfig && t.brochureConfig.title) {
+          wx.setStorageSync(brochureKey(t.tenantId), t.brochureConfig);
+        }
+        const copy = { ...t };
+        delete copy.brandConfig;
+        delete copy.brochureConfig;
+        delete copy.password;
+        return copy;
+      });
+      wx.setStorageSync(TENANTS_KEY, cleanTenants);
+    }
+    if (res.session && res.session.role) {
+      wx.setStorageSync(AUTH_KEY, res.session);
+    }
+    if (Array.isArray(cloudProjects)) {
+      mergeScopedProjects(cloudProjects);
+    }
+    // 云端鉴权生效后，清理本地残留的明文客户密码映射表
+    wx.removeStorageSync(CLIENT_PASSWORDS_KEY);
+    return { ok: true, source: 'cloud', session: res.session || null };
+  });
+}
 
 // 5步全闭环交付标准流程
 const DELIVERY_STEPS = [
@@ -467,6 +579,7 @@ function saveBrandConfig(newConfig) {
   };
   wx.setStorageSync(brandKey(id), merged);
   syncTenantFromBrand(id, merged);
+  if (id) pushTenantToCloud(id);
   return merged;
 }
 
@@ -477,6 +590,7 @@ function applyIndustryPreset(presetKey) {
   const copy = JSON.parse(JSON.stringify(preset));
   wx.setStorageSync(brandKey(id), copy);
   syncTenantFromBrand(id, copy);
+  if (id) pushTenantToCloud(id);
   return copy;
 }
 
@@ -502,7 +616,9 @@ function addBrandCase(caseItem) {
     clientFeedback: (caseItem.clientFeedback || '体系落地性极强，团队第二天就能上手拿到大单结果！').trim()
   };
   cfg.cases.unshift(newCase);
-  wx.setStorageSync(brandKey(getCurrentTenantId()), cfg);
+  const id = getCurrentTenantId();
+  wx.setStorageSync(brandKey(id), cfg);
+  if (id) pushTenantToCloud(id);
   return cfg;
 }
 
@@ -1009,6 +1125,7 @@ function registerTenant(payload, options = {}) {
       staffName: `${mentorName} · ${studioName}`
     });
   }
+  pushTenantToCloud(tenant.tenantId);
   return { ok: true, tenant };
 }
 
@@ -1025,6 +1142,7 @@ function renewTenant(tenantId, days = 365, plan = '标准独立品牌版') {
   t.plan = plan;
   t.status = 'active';
   saveTenants(tenants);
+  pushTenantToCloud(tenantId);
   return t;
 }
 
@@ -1034,6 +1152,7 @@ function toggleFreezeTenant(tenantId) {
   if (!t) return null;
   t.status = t.status === 'frozen' ? 'active' : 'frozen';
   saveTenants(tenants);
+  pushTenantToCloud(tenantId);
   return t;
 }
 
@@ -1181,6 +1300,7 @@ function setClientPassword(phone, password) {
   const map = getClientPasswordMap();
   map[cleanPhone] = cleanPass;
   saveClientPasswordMap(map);
+  pushClientPasswordToCloud(cleanPhone, cleanPass);
   return { ok: true, password: cleanPass };
 }
 
@@ -1328,6 +1448,210 @@ function loginAsPlatform(passcode) {
   return { ok: true, session };
 }
 
+// ==================== 云端鉴权异步方法（优先走云函数，仅离线演示兜底本地） ====================
+
+function upsertTenantLocal(tenant) {
+  if (!tenant || !tenant.tenantId) return;
+  const copy = { ...tenant };
+  if (copy.brandConfig && copy.brandConfig.brandName) {
+    wx.setStorageSync(brandKey(copy.tenantId), copy.brandConfig);
+  }
+  if (copy.brochureConfig && copy.brochureConfig.title) {
+    wx.setStorageSync(brochureKey(copy.tenantId), copy.brochureConfig);
+  }
+  delete copy.brandConfig;
+  delete copy.brochureConfig;
+  delete copy.password;
+  const list = getTenants();
+  const idx = list.findIndex(x => x.tenantId === copy.tenantId);
+  if (idx === -1) list.push(copy);
+  else list[idx] = { ...list[idx], ...copy };
+  saveTenants(list);
+}
+
+function loginAsClientAsync(phone, password) {
+  const cleanPhone = (phone || '').trim();
+  const cleanPass = (password || '').trim();
+  if (!cleanPhone) return Promise.resolve({ ok: false, msg: '请输入您下单时预留的手机号' });
+  if (!cleanPass) return Promise.resolve({ ok: false, msg: '请输入专属登录密码' });
+
+  const currentTid = getCurrentTenantId();
+  return callCloudApi('mpLogin', {
+    loginType: 'client',
+    phone: cleanPhone,
+    password: cleanPass,
+    tenantId: currentTid
+  }).then(res => {
+    if (res && res.fallback) {
+      return loginAsClient(cleanPhone, cleanPass);
+    }
+    if (!res || !res.ok) {
+      return { ok: false, msg: (res && res.msg) || '登录失败' };
+    }
+    if (res.session && res.session.tenantId) {
+      setCurrentTenant(res.session.tenantId);
+    }
+    wx.setStorageSync(AUTH_KEY, res.session);
+    if (Array.isArray(res.projects)) {
+      mergeScopedProjects(res.projects);
+    }
+    return res;
+  });
+}
+
+function loginAsMentorAsync(account, password) {
+  const cleanAccount = (account || '').trim();
+  const cleanPass = (password || '').trim();
+  if (!cleanAccount) return Promise.resolve({ ok: false, msg: '请输入工作室手机号或助教账号' });
+  if (!cleanPass) return Promise.resolve({ ok: false, msg: '请输入登录密码' });
+
+  return callCloudApi('mpLogin', {
+    loginType: 'mentor',
+    phone: cleanAccount,
+    username: cleanAccount,
+    password: cleanPass
+  }).then(res => {
+    if (res && res.fallback) {
+      return loginAsMentor(cleanAccount, cleanPass);
+    }
+    if (!res || !res.ok) {
+      return { ok: false, msg: (res && res.msg) || '登录失败' };
+    }
+    if (res.tenant) upsertTenantLocal(res.tenant);
+    if (res.session && res.session.tenantId) {
+      setCurrentTenant(res.session.tenantId);
+    }
+    wx.setStorageSync(AUTH_KEY, res.session);
+    if (Array.isArray(res.projects)) {
+      mergeScopedProjects(res.projects);
+    }
+    return res;
+  });
+}
+
+function loginAsPlatformAsync(passcode) {
+  const cleanPass = (passcode || '').trim();
+  if (!cleanPass) return Promise.resolve({ ok: false, msg: '请输入平台管理口令' });
+
+  return callCloudApi('mpLogin', {
+    loginType: 'platform',
+    password: cleanPass
+  }).then(res => {
+    if (res && res.fallback) {
+      return loginAsPlatform(cleanPass);
+    }
+    if (!res || !res.ok) {
+      return { ok: false, msg: (res && res.msg) || '口令验证失败' };
+    }
+    if (Array.isArray(res.tenants)) {
+      res.tenants.forEach(upsertTenantLocal);
+    }
+    if (Array.isArray(res.projects)) {
+      mergeScopedProjects(res.projects);
+    }
+    wx.setStorageSync(AUTH_KEY, res.session);
+    return res;
+  });
+}
+
+function logoutAsync(options = {}) {
+  const localSess = logout(options);
+  return callCloudApi('mpLogout', {}).then(res => {
+    if (res && res.ok) {
+      wx.setStorageSync(STORAGE_KEY, []);
+    }
+    return localSess;
+  });
+}
+
+function registerTenantAsync(payload, options = {}) {
+  const studioName = (payload.studioName || '').trim();
+  const mentorName = (payload.mentorName || '').trim();
+  const phone = (payload.phone || '').trim();
+  const password = (payload.password || '').trim();
+  if (!studioName) return Promise.resolve({ ok: false, msg: '请填写工作室 / 品牌名称' });
+  if (!mentorName) return Promise.resolve({ ok: false, msg: '请填写首席导师姓名' });
+  if (!/^1\d{10}$/.test(phone)) return Promise.resolve({ ok: false, msg: '请填写 11 位手机号作为登录账号' });
+  if (password.length < 4) return Promise.resolve({ ok: false, msg: '登录密码至少 4 位' });
+
+  return callCloudApi('mpRegisterTenant', {
+    ...payload,
+    byPlatform: !!options.byPlatform
+  }).then(res => {
+    if (res && res.fallback) {
+      return registerTenant(payload, options);
+    }
+    if (!res || !res.ok) {
+      return { ok: false, msg: (res && res.msg) || '开通失败' };
+    }
+    if (res.tenant) upsertTenantLocal(res.tenant);
+    if (!options.byPlatform && res.session && res.session.role === 'admin') {
+      setCurrentTenant(res.tenant.tenantId);
+      wx.setStorageSync(AUTH_KEY, res.session);
+      wx.setStorageSync(STORAGE_KEY, []);
+    }
+    return res;
+  });
+}
+
+function changeClientPasswordAsync(phone, oldPass, newPass) {
+  const cleanPhone = (phone || '').trim();
+  const cleanOld = (oldPass || '').trim();
+  const cleanNew = (newPass || '').trim();
+  if (!cleanPhone) return Promise.resolve({ ok: false, msg: '未检测到登录手机号' });
+  if (!cleanOld) return Promise.resolve({ ok: false, msg: '请输入原登录密码' });
+  if (cleanNew.length < 4) return Promise.resolve({ ok: false, msg: '新密码不能少于 4 位' });
+
+  return callCloudApi('mpSaveClientPassword', {
+    phone: cleanPhone,
+    oldPassword: cleanOld,
+    newPassword: cleanNew
+  }).then(res => {
+    if (res && res.fallback) {
+      return changeClientPassword(cleanPhone, cleanOld, cleanNew);
+    }
+    return res && res.ok ? { ok: true } : { ok: false, msg: (res && res.msg) || '修改失败' };
+  });
+}
+
+function platformActionAsync(op, payload = {}) {
+  return callCloudApi('mpPlatformAction', { op, ...payload }).then(res => {
+    if (res && res.fallback) {
+      if (op === 'renew') return { ok: true, tenant: renewTenant(payload.tenantId, payload.days, payload.plan) };
+      if (op === 'toggleFreeze') return { ok: true, tenant: toggleFreezeTenant(payload.tenantId) };
+      if (op === 'enterTenant') return { ok: true, tenant: platformEnterTenant(payload.tenantId) };
+      return { ok: false, msg: '未知操作' };
+    }
+    if (!res || !res.ok) return { ok: false, msg: (res && res.msg) || '操作失败' };
+    if (res.tenant) upsertTenantLocal(res.tenant);
+    if (op === 'enterTenant' && res.session) {
+      setCurrentTenant(payload.tenantId);
+      wx.setStorageSync(AUTH_KEY, res.session);
+      if (Array.isArray(res.projects)) mergeScopedProjects(res.projects);
+    }
+    return res;
+  });
+}
+
+function deleteProjectAsync(projectId) {
+  const session = getAuthSession();
+  if (session.role !== 'admin' || session.isStaff) {
+    return Promise.resolve({ ok: false, msg: '仅工作室主理人可删除学员档案' });
+  }
+  const currentTid = getCurrentTenantId();
+  return callCloudApi('mpDeleteProject', { projectId, tenantId: currentTid }).then(res => {
+    if (res && res.fallback) {
+      return deleteProject(projectId);
+    }
+    if (!res || !res.ok) {
+      return { ok: false, msg: (res && res.msg) || '删除失败' };
+    }
+    const remaining = getProjects().filter(p => p.id !== projectId);
+    saveProjects(remaining);
+    return { ok: true };
+  });
+}
+
 // 退出登录：
 // 导师/平台管理员退出时，同时退出当前工作室，回到平台中性通用门户（不再残留上一位导师的品牌）
 function logout(options = {}) {
@@ -1374,7 +1698,7 @@ function canAccessProject(project) {
 
 function getProjects() {
   let list = wx.getStorageSync(STORAGE_KEY);
-  if (!list || !Array.isArray(list) || list.length === 0) {
+  if (!Array.isArray(list)) {
     list = getDefaultProjects();
     wx.setStorageSync(STORAGE_KEY, list);
   }
@@ -1395,8 +1719,7 @@ function getProjectById(id) {
   return visible[0];
 }
 
-function createOrder(payload) {
-  const list = getProjects();
+function buildOrderObject(payload) {
   const targetTenantId = (payload.tenantId && getTenantById(payload.tenantId))
     ? payload.tenantId
     : getCurrentTenantId();
@@ -1424,87 +1747,98 @@ function createOrder(payload) {
   const cleanPhone = (payload.phone || '').trim();
   const nowStr = formatTime(new Date());
 
-  const newOrder = {
-    id: 'YY' + Date.now().toString().slice(-8),
-    tenantId: targetTenantId,
-    name: cleanName,
-    phone: cleanPhone,
-    industry: (payload.industry || '未注明行业').trim(),
-    problem: (payload.problem || '希望突破客单价瓶颈，重塑高溢价商业模型').trim(),
-    type: plan.name,
-    planId: plan.id,
-    totalPrice: Number(plan.price),
-    paidAmount: paidAmount,
-    payMode: payMode,
-    status: status,
-    currentStep: currentStep,
-    stepName: stepName,
-    consultant: `${cfg.mentorName} · 首席操盘顾问团队`,
-    createTime: nowStr,
-    updateTime: nowStr,
-    metrics: {
-      ticketBefore: payload.ticketBefore || '待首次问诊录入',
-      ticketAfter: '操盘推进中',
-      marginBefore: '待调研',
-      marginAfter: '操盘推进中',
-      revenueBefore: payload.revenueBefore || '待首次问诊录入',
-      revenueAfter: '操盘推进中',
-      conversionBefore: '待调研',
-      conversionAfter: '操盘推进中',
-      highlightSummary: isPaid
-        ? `项目已正式立项！${cfg.mentorName}顾问团队已为您开通专属咨询空间，正在为您准备首次 1V1 深度问诊推演清单。`
-        : '您的商业咨询申请已提交，顾问团队将在 24 小时内完成资质初筛并与您对接。'
-    },
-    sessions: [
-      {
-        sessionId: 'SES-' + Date.now().toString().slice(-5),
-        sessionNo: 1,
-        title: '首次 1V1 商业诊断与底层问题盘点（排期筹备中）',
-        date: nowStr + '（预约排期）',
-        mode: '线上预沟通 + 1V1 闭门深度问诊',
-        participants: `${cfg.mentorName}首席顾问、${cleanName}`,
-        diagnosis: `客户核心诉求：${(payload.problem || '期待突破低客单内卷，打造高溢价商业闭环').trim()}`,
-        solution: '首次问诊将重点拆解现有产品线利润结构、目标高净值客群画像，并制定第一阶段高客单破局切入点。',
-        consultantNote: isPaid ? '客户已支付立项，优先安排本周核心排期。' : '待顾问与客户确认具体问诊时间。',
-        clientRating: 0,
-        clientFeedback: '',
-        clientFeedbackTime: '',
-        consultantReply: '',
-        consultantReplyTime: '',
-        actionItems: [
-          {
-            id: 'ACT-' + Date.now().toString().slice(-4) + '1',
-            text: '梳理企业近半年主营产品/服务客单价与毛利率现状表',
-            done: false,
-            feedback: ''
-          },
-          {
-            id: 'ACT-' + Date.now().toString().slice(-4) + '2',
-            text: '准备 3 个过往最成功的高客单客户成交案例供问诊拆解',
-            done: false,
-            feedback: ''
-          }
-        ]
-      }
-    ],
-    deliverables: [
-      {
-        delivId: 'DEL-' + Date.now().toString().slice(-5),
-        stage: '01 资质初筛',
-        title: `《${(payload.industry || '企业').trim()} · ${cfg.navTitle}诊前调研与立项说明书》`,
-        fileType: 'PDF / 立项清单',
-        deliverTime: nowStr,
-        status: isPaid ? '待客户验收' : '已生成预案',
-        summary: `针对【${plan.name}】定制的诊前准备指南、核心经营数据采集表及 5 步全闭环交付排期计划。`
-      }
-    ],
-    clientReview: ''
+  return {
+    targetTenantId,
+    cleanName,
+    cleanPhone,
+    order: {
+      id: 'YY' + Date.now().toString().slice(-8),
+      tenantId: targetTenantId,
+      name: cleanName,
+      phone: cleanPhone,
+      industry: (payload.industry || '未注明行业').trim(),
+      problem: (payload.problem || '希望突破客单价瓶颈，重塑高溢价商业模型').trim(),
+      type: plan.name,
+      planId: plan.id,
+      totalPrice: Number(plan.price),
+      paidAmount: paidAmount,
+      payMode: payMode,
+      status: status,
+      currentStep: currentStep,
+      stepName: stepName,
+      consultant: `${cfg.mentorName} · 首席操盘顾问团队`,
+      createTime: nowStr,
+      updateTime: nowStr,
+      metrics: {
+        ticketBefore: payload.ticketBefore || '待首次问诊录入',
+        ticketAfter: '操盘推进中',
+        marginBefore: '待调研',
+        marginAfter: '操盘推进中',
+        revenueBefore: payload.revenueBefore || '待首次问诊录入',
+        revenueAfter: '操盘推进中',
+        conversionBefore: '待调研',
+        conversionAfter: '操盘推进中',
+        highlightSummary: isPaid
+          ? `项目已正式立项！${cfg.mentorName}顾问团队已为您开通专属咨询空间，正在为您准备首次 1V1 深度问诊推演清单。`
+          : '您的商业咨询申请已提交，顾问团队将在 24 小时内完成资质初筛并与您对接。'
+      },
+      sessions: [
+        {
+          sessionId: 'SES-' + Date.now().toString().slice(-5),
+          sessionNo: 1,
+          title: '首次 1V1 商业诊断与底层问题盘点（排期筹备中）',
+          date: nowStr + '（预约排期）',
+          mode: '线上预沟通 + 1V1 闭门深度问诊',
+          participants: `${cfg.mentorName}首席顾问、${cleanName}`,
+          diagnosis: `客户核心诉求：${(payload.problem || '期待突破低客单内卷，打造高溢价商业闭环').trim()}`,
+          solution: '首次问诊将重点拆解现有产品线利润结构、目标高净值客群画像，并制定第一阶段高客单破局切入点。',
+          consultantNote: isPaid ? '客户已支付立项，优先安排本周核心排期。' : '待顾问与客户确认具体问诊时间。',
+          clientRating: 0,
+          clientFeedback: '',
+          clientFeedbackTime: '',
+          consultantReply: '',
+          consultantReplyTime: '',
+          actionItems: [
+            {
+              id: 'ACT-' + Date.now().toString().slice(-4) + '1',
+              text: '梳理企业近半年主营产品/服务客单价与毛利率现状表',
+              done: false,
+              feedback: ''
+            },
+            {
+              id: 'ACT-' + Date.now().toString().slice(-4) + '2',
+              text: '准备 3 个过往最成功的高客单客户成交案例供问诊拆解',
+              done: false,
+              feedback: ''
+            }
+          ]
+        }
+      ],
+      deliverables: [
+        {
+          delivId: 'DEL-' + Date.now().toString().slice(-5),
+          stage: '01 资质初筛',
+          title: `《${(payload.industry || '企业').trim()} · ${cfg.navTitle}诊前调研与立项说明书》`,
+          fileType: 'PDF / 立项清单',
+          deliverTime: nowStr,
+          status: isPaid ? '待客户验收' : '已生成预案',
+          summary: `针对【${plan.name}】定制的诊前准备指南、核心经营数据采集表及 5 步全闭环交付排期计划。`
+        }
+      ],
+      clientReview: ''
+    }
   };
+}
+
+function createOrder(payload) {
+  const list = getProjects();
+  const { targetTenantId, cleanName, cleanPhone, order: newOrder } = buildOrderObject(payload);
 
   list.unshift(newOrder);
   saveProjects(list);
+  pushProjectToCloud(newOrder);
 
-  // 为该客户手机号初始化或更新专属登录密码
+  // 为该客户手机号初始化或更新专属登录密码（仅离线演示兜底）
   const passMap = getClientPasswordMap();
   const customPass = (payload.clientPassword || '').trim();
   if (customPass.length >= 4) {
@@ -1515,6 +1849,7 @@ function createOrder(payload) {
     saveClientPasswordMap(passMap);
   }
   newOrder.assignedPassword = getClientPassword(cleanPhone);
+  pushClientPasswordToCloud(cleanPhone, newOrder.assignedPassword);
 
   const currentSession = getAuthSession();
   if (!payload.fromAdmin && currentSession.role !== 'admin') {
@@ -1531,6 +1866,33 @@ function createOrder(payload) {
   }
 
   return newOrder;
+}
+
+function createOrderAsync(payload) {
+  const { targetTenantId, order: newOrder } = buildOrderObject(payload);
+  return callCloudApi('mpCreateOrder', {
+    project: newOrder,
+    clientPassword: (payload.clientPassword || '').trim(),
+    fromAdmin: !!payload.fromAdmin
+  }).then(res => {
+    if (res && res.fallback) {
+      const created = createOrder(payload);
+      return { ok: true, project: created, assignedPassword: created.assignedPassword };
+    }
+    if (!res || !res.ok || !res.project) {
+      return { ok: false, msg: (res && res.msg) || '创建订单失败' };
+    }
+    const saved = res.project;
+    saved.assignedPassword = res.assignedPassword || '';
+    const list = getProjects().filter(p => p.id !== saved.id);
+    list.unshift(saved);
+    saveProjects(list);
+    if (!payload.fromAdmin && res.session && res.session.role === 'client') {
+      if (targetTenantId) setCurrentTenant(targetTenantId);
+      wx.setStorageSync(AUTH_KEY, res.session);
+    }
+    return { ok: true, project: saved, assignedPassword: saved.assignedPassword };
+  });
 }
 
 function payForProject(projectId, payType = 'deposit') {
@@ -1552,6 +1914,7 @@ function payForProject(projectId, payType = 'deposit') {
   proj.updateTime = formatTime(new Date());
   proj.metrics.highlightSummary = '已完成在线支付立项，专属顾问团队已介入并开启 1V1 深度问诊阶段。';
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1573,6 +1936,7 @@ function toggleActionItem(projectId, sessionId, actionId, feedbackText) {
     }
     proj.updateTime = formatTime(new Date());
     saveProjects(list);
+    pushProjectToCloud(proj);
   }
   return proj;
 }
@@ -1587,6 +1951,7 @@ function acceptDeliverable(projectId, delivId) {
     deliv.status = '已确认验收';
     proj.updateTime = formatTime(new Date());
     saveProjects(list);
+    pushProjectToCloud(proj);
   }
   return proj;
 }
@@ -1599,6 +1964,7 @@ function saveClientReview(projectId, reviewText) {
   proj.clientReview = reviewText.trim();
   proj.updateTime = formatTime(new Date());
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1617,6 +1983,7 @@ function updateProjectStep(projectId, stepNum) {
   }
   proj.updateTime = formatTime(new Date());
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1665,6 +2032,7 @@ function addConsultSession(projectId, sessionData) {
     proj.status = '服务进行中';
   }
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1721,6 +2089,7 @@ function updateConsultSession(projectId, sessionId, sessionData) {
 
   proj.updateTime = nowStr;
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1744,6 +2113,7 @@ function saveSessionClientFeedback(projectId, sessionId, payload) {
 
   proj.updateTime = nowStr;
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1761,6 +2131,7 @@ function replySessionFeedback(projectId, sessionId, replyText) {
 
   proj.updateTime = nowStr;
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1775,6 +2146,10 @@ function addDeliverable(projectId, delivData) {
     stage: delivData.stage || proj.stepName || '03 全案输出',
     title: delivData.title.startsWith('《') ? delivData.title : `《${delivData.title}》`,
     fileType: delivData.fileType || 'PDF / 核心交付方案',
+    fileName: (delivData.fileName || '').trim(),
+    fileId: (delivData.fileId || '').trim(),
+    fileSize: Number(delivData.fileSize) || 0,
+    fileUrl: (delivData.fileUrl || '').trim(),
     deliverTime: nowStr,
     status: '待客户验收',
     summary: delivData.summary || '独家定制输出的高客单商业操盘交付文档。'
@@ -1783,6 +2158,7 @@ function addDeliverable(projectId, delivData) {
   proj.deliverables.unshift(newDeliv);
   proj.updateTime = nowStr;
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
 }
 
@@ -1797,7 +2173,34 @@ function updateProjectMetrics(projectId, metricsData) {
   };
   proj.updateTime = formatTime(new Date());
   saveProjects(list);
+  pushProjectToCloud(proj);
   return proj;
+}
+
+function deleteProject(projectId) {
+  const session = getAuthSession();
+  if (session.role !== 'admin' || session.isStaff) {
+    return { ok: false, msg: '仅工作室主理人可删除学员档案' };
+  }
+  const currentTid = getCurrentTenantId();
+  const list = getProjects();
+  const target = list.find(p => p.id === projectId && p.tenantId === currentTid);
+  if (!target) {
+    return { ok: false, msg: '学员档案不存在或不属于当前工作室' };
+  }
+  const remaining = list.filter(p => p.id !== projectId);
+  saveProjects(remaining);
+
+  if (target.phone && !remaining.some(p => p.phone === target.phone)) {
+    const passMap = getClientPasswordMap();
+    if (passMap[target.phone] !== undefined) {
+      delete passMap[target.phone];
+      wx.setStorageSync(CLIENT_PASSWORDS_KEY, passMap);
+    }
+  }
+
+  deleteProjectFromCloud(projectId, target.tenantId);
+  return { ok: true, deleted: target };
 }
 
 // ==================== 多租户电子宣传单与获客名片配置 ====================
@@ -1905,6 +2308,7 @@ function saveBrochureConfig(patch, tenantId) {
     ...patch
   };
   wx.setStorageSync(brochureKey(tid), merged);
+  if (tid) pushTenantToCloud(tid);
   return merged;
 }
 
@@ -1913,6 +2317,8 @@ function recordBrochureView(tenantId) {
   const current = getBrochureConfig(tid);
   current.views = (Number(current.views) || 0) + 1;
   wx.setStorageSync(brochureKey(tid), current);
+  trackBrochureToCloud('view', tid);
+  if (tid) pushTenantToCloud(tid);
   return current;
 }
 
@@ -1921,6 +2327,8 @@ function recordBrochureShare(tenantId) {
   const current = getBrochureConfig(tid);
   current.shares = (Number(current.shares) || 0) + 1;
   wx.setStorageSync(brochureKey(tid), current);
+  trackBrochureToCloud('share', tid);
+  if (tid) pushTenantToCloud(tid);
   return current;
 }
 
@@ -1935,6 +2343,37 @@ function resetDemoData() {
     applyIndustryPreset(seeded.presetKey);
   }
   return own;
+}
+
+function uploadDeliverableFileToCloud(filePath, fileName, tenantId, projectId) {
+  if (!filePath) return Promise.resolve({ ok: false, msg: '缺少文件路径' });
+  const tid = (tenantId || getCurrentTenantId() || 'studio').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const pid = (projectId || 'proj').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeName = String(fileName || 'deliverable').replace(/[^\w.\-\u4e00-\u9fa5]/g, '_');
+  if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.uploadFile !== 'function') {
+    return Promise.resolve({ ok: true, localFallback: true, fileId: '', fileUrl: filePath, fileName: safeName });
+  }
+  const cloudPath = `deliverables/${tid}/${pid}/${Date.now()}_${safeName}`;
+  return wx.cloud
+    .uploadFile({ cloudPath, filePath })
+    .then(res => {
+      if (res && res.fileID) {
+        return { ok: true, fileId: res.fileID, fileName: safeName, fileUrl: '' };
+      }
+      return { ok: false, msg: '云存储未返回 fileID' };
+    })
+    .catch(err => ({ ok: false, msg: (err && err.errMsg) || '云存储上传失败' }));
+}
+
+function generateStudioWxacode(tenantId, options = {}) {
+  const tid = (tenantId || getCurrentTenantId() || '').trim();
+  if (!tid) return Promise.resolve({ ok: false, msg: '缺少工作室 tenantId' });
+  return callCloudApi('mpGenerateWxacode', {
+    tenantId: tid,
+    page: options.page || 'pages/index/index',
+    envVersion: options.envVersion || 'trial',
+    width: options.width || 430
+  });
 }
 
 function formatTime(date) {
@@ -1952,6 +2391,8 @@ module.exports = {
   DELIVERY_STEPS,
   PLATFORM_PASSCODE,
   TRIAL_DAYS,
+  CLOUD_ENV_ID,
+  syncFromCloud,
   generateRandomPassword,
   getClientPassword,
   setClientPassword,
@@ -1998,7 +2439,10 @@ module.exports = {
   saveSessionClientFeedback,
   replySessionFeedback,
   addDeliverable,
+  uploadDeliverableFileToCloud,
+  generateStudioWxacode,
   updateProjectMetrics,
+  deleteProject,
   getBrochureConfig,
   saveBrochureConfig,
   recordBrochureView,

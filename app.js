@@ -13,12 +13,31 @@ function resolveTenantId(options) {
 
 App({
   onLaunch(options) {
+    if (wx.cloud) {
+      wx.cloud.init({
+        env: consultStore.CLOUD_ENV_ID,
+        traceUser: true
+      });
+    }
     consultStore.getTenants();
     consultStore.getProjects();
     this.applyTenantFromOptions(options);
+    consultStore.syncFromCloud().then(res => {
+      if (res && res.ok) {
+        const pendingTid = this.globalData && this.globalData.pendingTenantId;
+        if (pendingTid) {
+          consultStore.setCurrentTenant(pendingTid);
+        }
+        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+        const top = pages[pages.length - 1];
+        if (top && typeof top.onShow === 'function') {
+          top.onShow();
+        }
+      }
+    });
   },
 
-  // 热启动（从分享卡片再次进入）时也要切换到对应工作室
+  // 热启动（从分享卡片或太阳码再次进入）时也要切换到对应工作室
   onShow(options) {
     this.applyTenantFromOptions(options);
   },
@@ -26,12 +45,14 @@ App({
   applyTenantFromOptions(options) {
     const tenantId = resolveTenantId(options);
     if (tenantId) {
+      this.globalData.pendingTenantId = tenantId;
       consultStore.setCurrentTenant(tenantId);
     }
   },
 
   globalData: {
     platformName: '臻言咨询',
-    platformSubtitle: 'ZHENYAN ADVISORY PLATFORM'
+    platformSubtitle: 'ZHENYAN ADVISORY PLATFORM',
+    pendingTenantId: ''
   }
 });

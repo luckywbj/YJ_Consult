@@ -24,8 +24,9 @@
     }
   },
   "compileType": "miniprogram",
+  "cloudfunctionRoot": "cloudfunctions/",
   "libVersion": "3.3.4",
-  "appid": "wx79292bd386fd65f9",
+  "appid": "wx3aa3136395317b1f",
   "projectname": "zhenyan-consulting",
   "simulatorPluginLibVersion": {},
   "packOptions": {
@@ -37,6 +38,10 @@
       {
         "type": "folder",
         "value": ".codebase-memory"
+      },
+      {
+        "type": "folder",
+        "value": "pc-web"
       }
     ],
     "include": []
