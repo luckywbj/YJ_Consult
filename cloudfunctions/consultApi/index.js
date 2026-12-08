@@ -18,7 +18,13 @@ const COL_CLIENT_PASS = 'zy_client_passwords';
 const COL_VISITS = 'zy_brochure_visits';
 const COL_MP_SESSIONS = 'zy_mp_sessions';
 const COL_INVITES = 'zy_invites';
+const COL_PRODUCTS = 'zy_products';
+const COL_CIRCLES = 'zy_circles';
+const COL_LEAD_MAGNETS = 'zy_lead_magnets';
+const COL_DISPATCH_LINKS = 'zy_dispatch_links';
+const COL_CASES = 'zy_cases';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
 const PC_TOKEN_SECRET = process.env.PC_TOKEN_SECRET || 'zhenyan_saas_pc_secret_2026';
 const PLATFORM_PASSCODE = process.env.PLATFORM_PASSCODE || '9999';
@@ -264,6 +270,44 @@ function buildDefaultBrandForTenant(tenant) {
     wechat: (tenant && tenant.wechat) || 'zhenyan_advisory',
     phone: (tenant && tenant.ownerPhone) || '400-880-6699'
   };
+}
+
+function buildDefaultSiteConfig(tenant) {
+  const brand = (tenant && tenant.brandConfig) || buildDefaultBrandForTenant(tenant);
+  return {
+    enabled: true,
+    navTitle: brand.navTitle || (tenant && tenant.studioName) || '咨询工作室',
+    activeTheme: 'gold_luxury',
+    shareCoverTitle: `${brand.navTitle || '工作室'} · 商业咨询与交付主页`,
+    shareCoverDesc: brand.philosophy || '用奢侈品思维重做高客单咨询交付',
+    homeModules: {
+      companyIntro: true,
+      featuredProducts: true,
+      brandHonors: true,
+      serviceCompare: true
+    },
+    honors: [
+      '高客单商业操盘认证导师机构',
+      '年度行业实战陪跑标杆案例库',
+      '12大驾驶舱标准化交付体系认证'
+    ],
+    compareRows: [
+      { dim: '服务模式', normal: '纯录播听课，缺乏落地监督', ours: '1V1 深度问诊 + 12大板块陪跑交付' },
+      { dim: '成果留档', normal: '聊天记录零散，无法复盘', ours: '专属交付驾驶舱 + 战果指标量化对比' },
+      { dim: '客单提升', normal: '依赖低价内卷获客', ours: '高定产品重构 + 私享发售脚本落地' }
+    ],
+    tabConfig: { home: true, cases: true, learn: true, mine: true }
+  };
+}
+
+function stripIdList(arr) {
+  return (Array.isArray(arr) ? arr : [])
+    .map(doc => {
+      const copy = { ...doc };
+      delete copy._id;
+      return copy;
+    })
+    .sort((a, b) => String(b.updateTime || b.createTime || '').localeCompare(String(a.updateTime || a.createTime || '')));
 }
 
 function sanitizeTenantForPlatform(t) {
@@ -1287,12 +1331,17 @@ async function handlePcStudioDashboard(payload, auth) {
     return { ok: false, statusCode: 400, msg: '请指定要访问的工作室 tenantId' };
   }
 
-  const [tenant, projects, staffList, passDocs, visits] = await Promise.all([
+  const [tenant, projects, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases] = await Promise.all([
     getDoc(COL_TENANTS, tenantId),
     listWhereDocs(COL_PROJECTS, { tenantId }),
     listWhereDocs(COL_STAFF, { tenantId }),
     listAllDocs(COL_CLIENT_PASS),
-    listWhereDocs(COL_VISITS, { tenantId })
+    listWhereDocs(COL_VISITS, { tenantId }),
+    listWhereDocs(COL_PRODUCTS, { tenantId }),
+    listWhereDocs(COL_CIRCLES, { tenantId }),
+    listWhereDocs(COL_LEAD_MAGNETS, { tenantId }),
+    listWhereDocs(COL_DISPATCH_LINKS, { tenantId }),
+    listWhereDocs(COL_CASES, { tenantId })
   ]);
 
   if (!tenant) {
@@ -1323,12 +1372,22 @@ async function handlePcStudioDashboard(payload, auth) {
     return copy;
   });
 
+  const defaultSite = buildDefaultSiteConfig(tenant);
+  const siteConfig = tenant.siteConfig ? {
+    ...defaultSite,
+    ...tenant.siteConfig,
+    homeModules: { ...defaultSite.homeModules, ...(tenant.siteConfig.homeModules || {}) },
+    tabConfig: { ...defaultSite.tabConfig, ...(tenant.siteConfig.tabConfig || {}) }
+  } : defaultSite;
+
   return {
     ok: true,
     user: auth,
     tenant: sanitizeTenantForPlatform(tenant),
     brandConfig: tenant.brandConfig || buildDefaultBrandForTenant(tenant),
     brochureConfig: tenant.brochureConfig || null,
+    siteConfig,
+    caseTags: Array.isArray(tenant.caseTags) && tenant.caseTags.length ? tenant.caseTags : DEFAULT_CASE_TAGS.slice(),
     projects: cleanProjects,
     staffUsers: staffList.map(sanitizeStaff),
     clientPasswords,
@@ -1338,7 +1397,12 @@ async function handlePcStudioDashboard(payload, auth) {
       totalShares,
       totalLeads
     },
-    visitors: visits
+    visitors: visits,
+    products: stripIdList(products),
+    circles: stripIdList(circles),
+    leadMagnets: stripIdList(leadMagnets),
+    dispatchLinks: stripIdList(dispatchLinks),
+    cases: stripIdList(cases)
   };
 }
 
@@ -1372,7 +1436,12 @@ async function handlePcCreateProject(payload, auth) {
     phone,
     industry,
     problem: String(payload.problem || '期待突破低客单瓶颈，搭建个人品牌与爆品发售闭环').trim(),
-    type: String(payload.type || 'IP实战陪跑营 · 年度顾问全案').trim(),
+    type: String(payload.productName || payload.type || 'IP实战陪跑营 · 年度顾问全案').trim(),
+    productId: String(payload.productId || '').trim(),
+    productName: String(payload.productName || payload.type || '高客单商业操盘全案').trim(),
+    ownerName: String(payload.ownerName || mentorName).trim(),
+    starLevel: Math.min(5, Math.max(1, Number(payload.starLevel) || 5)),
+    serviceStatus: stepObj.step === 5 ? 'completed' : 'active',
     planId: 's2',
     totalPrice,
     paidAmount: totalPrice,
@@ -1477,7 +1546,8 @@ async function handlePcUpdateProject(payload, auth) {
     'name', 'phone', 'industry', 'problem', 'type', 'status',
     'currentStep', 'stepName', 'totalPrice', 'paidAmount', 'payMode',
     'metrics', 'campPipeline', 'cockpitProgress', 'clientReview',
-    'deliverables', 'sessions'
+    'deliverables', 'sessions',
+    'productId', 'productName', 'ownerName', 'starLevel', 'serviceStatus'
   ];
   allowedFields.forEach(k => {
     if (patch[k] !== undefined) current[k] = patch[k];
@@ -1490,6 +1560,9 @@ async function handlePcUpdateProject(payload, auth) {
       current.stepName = `${stepObj.code} ${stepObj.title}`;
       if (!patch.status) {
         current.status = stepObj.step === 5 ? '已交付结案' : '服务进行中';
+      }
+      if (patch.serviceStatus === undefined) {
+        current.serviceStatus = stepObj.step === 5 ? 'completed' : 'active';
       }
     }
   }
@@ -1703,6 +1776,476 @@ async function handlePcSaveStudioBrand(payload, auth) {
     brandConfig: tenant.brandConfig,
     brochureConfig: tenant.brochureConfig || null
   };
+}
+
+function makeShortId(prefix) {
+  return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+}
+
+function makeShortAlnum(prefix, len = 6) {
+  let out = prefix;
+  for (let i = 0; i < len; i++) {
+    out += INVITE_CODE_CHARS[Math.floor(Math.random() * INVITE_CODE_CHARS.length)];
+  }
+  return out;
+}
+
+function authorizeTenantAction(payload, auth) {
+  if (!checkTenantMutationAllowed(auth, payload && payload.targetTenantId)) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室数据' };
+  }
+  const tenantId = resolveTargetTenantId(auth, payload);
+  if (!tenantId) {
+    return { ok: false, statusCode: 400, msg: '缺少工作室 tenantId' };
+  }
+  return { ok: true, tenantId };
+}
+
+function canDeleteTenantResource(auth) {
+  return auth && (auth.role === 'platform' || auth.role === 'tenant_owner');
+}
+
+async function handlePcSaveSiteConfig(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  if (payload.brandPatch && typeof payload.brandPatch === 'object') {
+    const curBrand = tenant.brandConfig || buildDefaultBrandForTenant(tenant);
+    tenant.brandConfig = { ...curBrand, ...payload.brandPatch };
+    if (tenant.brandConfig.navTitle) tenant.studioName = tenant.brandConfig.navTitle;
+    if (tenant.brandConfig.mentorName) tenant.mentorName = tenant.brandConfig.mentorName;
+  }
+  if (payload.brochurePatch && typeof payload.brochurePatch === 'object') {
+    tenant.brochureConfig = { ...(tenant.brochureConfig || {}), ...payload.brochurePatch };
+  }
+  const defaultSite = buildDefaultSiteConfig(tenant);
+  const incomingSite = (payload.siteConfig && typeof payload.siteConfig === 'object') ? payload.siteConfig : {};
+  const prevSite = tenant.siteConfig || defaultSite;
+  tenant.siteConfig = {
+    ...defaultSite,
+    ...prevSite,
+    ...incomingSite,
+    homeModules: {
+      ...defaultSite.homeModules,
+      ...(prevSite.homeModules || {}),
+      ...(incomingSite.homeModules || {})
+    },
+    tabConfig: {
+      ...defaultSite.tabConfig,
+      ...(prevSite.tabConfig || {}),
+      ...(incomingSite.tabConfig || {})
+    }
+  };
+  if (Array.isArray(payload.caseTags)) {
+    tenant.caseTags = Array.from(new Set(payload.caseTags.map(s => String(s || '').trim()).filter(Boolean)));
+  }
+
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return {
+    ok: true,
+    tenant: sanitizeTenantForPlatform(tenant),
+    siteConfig: tenant.siteConfig,
+    brandConfig: tenant.brandConfig || buildDefaultBrandForTenant(tenant),
+    brochureConfig: tenant.brochureConfig || null,
+    caseTags: Array.isArray(tenant.caseTags) && tenant.caseTags.length ? tenant.caseTags : DEFAULT_CASE_TAGS.slice()
+  };
+}
+
+async function handlePcManageProduct(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String(payload.op || 'save').trim();
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除产品' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_PRODUCTS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '产品不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室产品' };
+    await ensureCollection(COL_PRODUCTS);
+    await db.collection(COL_PRODUCTS).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'toggleStatus' || op === 'toggleLeadMagnet') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_PRODUCTS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '产品不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室产品' };
+    if (op === 'toggleStatus') {
+      existing.status = existing.status === 'online' ? 'offline' : 'online';
+    } else {
+      existing.isLeadMagnet = !existing.isLeadMagnet;
+    }
+    existing.updateTime = formatNow();
+    await setDoc(COL_PRODUCTS, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, product: clean };
+  }
+
+  if (op === 'saveDesign') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_PRODUCTS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '产品不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止设计其他工作室产品' };
+    const unlockMode = ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : (existing.unlockMode || 'free');
+    const rawStages = Array.isArray(payload.stages) ? payload.stages : [];
+    const stages = rawStages.map((st, sIdx) => ({
+      id: String((st && st.id) || makeShortId('STG')),
+      title: String((st && st.title) || `阶段 ${sIdx + 1}`).trim(),
+      nodes: (Array.isArray(st && st.nodes) ? st.nodes : []).map((nd, nIdx) => ({
+        id: String((nd && nd.id) || makeShortId('NOD')),
+        title: String((nd && nd.title) || `目标 ${nIdx + 1}`).trim(),
+        type: String((nd && nd.type) || '图文SOP').trim(),
+        duration: String((nd && nd.duration) || '30分钟').trim(),
+        content: String((nd && nd.content) || ''),
+        homeworkPrompt: String((nd && nd.homeworkPrompt) || ''),
+        attachmentHint: String((nd && nd.attachmentHint) || '')
+      }))
+    }));
+    existing.unlockMode = unlockMode;
+    existing.stages = stages;
+    existing.updateTime = formatNow();
+    await setDoc(COL_PRODUCTS, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, product: clean };
+  }
+
+  // op === 'save'
+  const id = String(payload.id || '').trim() || makeShortId('PROD');
+  const existing = payload.id ? await getDoc(COL_PRODUCTS, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室产品' };
+  }
+  const name = String(payload.name || '').trim();
+  if (!name) return { ok: false, statusCode: 400, msg: '请填写产品名称' };
+  const nowStr = formatNow();
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    name,
+    price: Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0),
+    originalPrice: Math.max(0, Number(payload.originalPrice !== undefined ? payload.originalPrice : (existing ? existing.originalPrice : 0)) || 0),
+    category: String(payload.category || (existing && existing.category) || '陪跑全案').trim(),
+    isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+    allowTrial: payload.allowTrial !== undefined ? !!payload.allowTrial : (existing ? !!existing.allowTrial : false),
+    status: ['online', 'offline'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'online'),
+    isLeadMagnet: payload.isLeadMagnet !== undefined ? !!payload.isLeadMagnet : (existing ? !!existing.isLeadMagnet : false),
+    summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim(),
+    unlockMode: ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : ((existing && existing.unlockMode) || 'free'),
+    stages: Array.isArray(payload.stages) ? payload.stages : ((existing && existing.stages) || []),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_PRODUCTS, id, doc);
+  return { ok: true, product: doc };
+}
+
+async function handlePcManageCircle(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String(payload.op || 'save').trim();
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除圈子' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_CIRCLES, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '圈子不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室圈子' };
+    await ensureCollection(COL_CIRCLES);
+    await db.collection(COL_CIRCLES).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'toggleStatus' || op === 'addPost' || op === 'deletePost') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_CIRCLES, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '圈子不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室圈子' };
+    if (op === 'toggleStatus') {
+      existing.status = existing.status === 'active' ? 'stopped' : 'active';
+    } else if (op === 'addPost') {
+      const content = String(payload.content || '').trim();
+      if (!content) return { ok: false, statusCode: 400, msg: '请填写动态内容' };
+      const posts = Array.isArray(existing.posts) ? existing.posts.slice() : [];
+      posts.unshift({
+        id: makeShortId('PST'),
+        author: String(payload.author || auth.name || '主理人').trim(),
+        content,
+        pinned: !!payload.pinned,
+        createTime: formatNow()
+      });
+      existing.posts = posts;
+      existing.postCount = posts.length;
+    } else if (op === 'deletePost') {
+      const postId = String(payload.postId || '').trim();
+      const posts = (Array.isArray(existing.posts) ? existing.posts : []).filter(p => p.id !== postId);
+      existing.posts = posts;
+      existing.postCount = posts.length;
+    }
+    existing.updateTime = formatNow();
+    await setDoc(COL_CIRCLES, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, circle: clean };
+  }
+
+  const id = String(payload.id || '').trim() || makeShortId('CIR');
+  const existing = payload.id ? await getDoc(COL_CIRCLES, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室圈子' };
+  }
+  const name = String(payload.name || '').trim();
+  if (!name) return { ok: false, statusCode: 400, msg: '请填写圈子名称' };
+  const nowStr = formatNow();
+  const posts = Array.isArray(payload.posts) ? payload.posts : ((existing && existing.posts) || []);
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    name,
+    status: ['active', 'stopped'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'active'),
+    joinMode: ['product', 'invite', 'public'].includes(payload.joinMode) ? payload.joinMode : ((existing && existing.joinMode) || 'product'),
+    productId: String(payload.productId !== undefined ? payload.productId : ((existing && existing.productId) || '')).trim(),
+    productName: String(payload.productName !== undefined ? payload.productName : ((existing && existing.productName) || '')).trim(),
+    ownerName: String(payload.ownerName !== undefined ? payload.ownerName : ((existing && existing.ownerName) || auth.name || '主理人')).trim(),
+    isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+    memberCount: Math.max(0, Number(payload.memberCount !== undefined ? payload.memberCount : (existing ? existing.memberCount : 1)) || 0),
+    posts,
+    postCount: posts.length,
+    description: String(payload.description !== undefined ? payload.description : ((existing && existing.description) || '')).trim(),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_CIRCLES, id, doc);
+  return { ok: true, circle: doc };
+}
+
+async function handlePcManageLeadMagnet(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String(payload.op || 'save').trim();
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除问卷/测评' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_LEAD_MAGNETS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '记录不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室数据' };
+    await ensureCollection(COL_LEAD_MAGNETS);
+    await db.collection(COL_LEAD_MAGNETS).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'toggleStatus') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_LEAD_MAGNETS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '记录不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室数据' };
+    existing.status = existing.status === 'published' ? 'draft' : 'published';
+    existing.updateTime = formatNow();
+    await setDoc(COL_LEAD_MAGNETS, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, item: clean };
+  }
+
+  const id = String(payload.id || '').trim() || makeShortId('LM');
+  const existing = payload.id ? await getDoc(COL_LEAD_MAGNETS, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室数据' };
+  }
+  const title = String(payload.title || '').trim();
+  if (!title) return { ok: false, statusCode: 400, msg: '请填写标题' };
+  const kind = payload.kind === 'evaluation' || (existing && existing.kind === 'evaluation') ? 'evaluation' : 'survey';
+  const nowStr = formatNow();
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    kind,
+    title,
+    subType: String(payload.subType !== undefined ? payload.subType : ((existing && existing.subType) || (kind === 'survey' ? '线索采集问卷' : '诊断测评'))).trim(),
+    folder: String(payload.folder !== undefined ? payload.folder : ((existing && existing.folder) || '默认分组')).trim(),
+    status: ['published', 'draft'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'published'),
+    description: String(payload.description !== undefined ? payload.description : ((existing && existing.description) || '')).trim(),
+    questions: Array.isArray(payload.questions) ? payload.questions : ((existing && existing.questions) || []),
+    scoringRule: String(payload.scoringRule !== undefined ? payload.scoringRule : ((existing && existing.scoringRule) || '')).trim(),
+    submitCount: Math.max(0, Number(payload.submitCount !== undefined ? payload.submitCount : (existing ? existing.submitCount : 0)) || 0),
+    leadCount: Math.max(0, Number(payload.leadCount !== undefined ? payload.leadCount : (existing ? existing.leadCount : 0)) || 0),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_LEAD_MAGNETS, id, doc);
+  return { ok: true, item: doc };
+}
+
+async function handlePcManageDispatchLink(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String(payload.op || 'save').trim();
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除投放链接' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_DISPATCH_LINKS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '投放链接不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室链接' };
+    await ensureCollection(COL_DISPATCH_LINKS);
+    await db.collection(COL_DISPATCH_LINKS).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'toggleEnabled') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_DISPATCH_LINKS, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '投放链接不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室链接' };
+    existing.enabled = !existing.enabled;
+    existing.updateTime = formatNow();
+    await setDoc(COL_DISPATCH_LINKS, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, link: clean };
+  }
+
+  const id = String(payload.id || '').trim() || makeShortId('DL');
+  const existing = payload.id ? await getDoc(COL_DISPATCH_LINKS, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室链接' };
+  }
+  const name = String(payload.name || '').trim();
+  if (!name) return { ok: false, statusCode: 400, msg: '请填写链接名称' };
+  const targetType = ['survey', 'evaluation', 'course', 'site'].includes(payload.targetType)
+    ? payload.targetType
+    : ((existing && existing.targetType) || 'course');
+  const nowStr = formatNow();
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    code: String(payload.code || (existing && existing.code) || makeShortAlnum('LNK', 5)).trim(),
+    name,
+    targetType,
+    targetId: String(payload.targetId !== undefined ? payload.targetId : ((existing && existing.targetId) || '')).trim(),
+    targetTitle: String(payload.targetTitle !== undefined ? payload.targetTitle : ((existing && existing.targetTitle) || '')).trim(),
+    platform: String(payload.platform !== undefined ? payload.platform : ((existing && existing.platform) || '视频号')).trim(),
+    ipName: String(payload.ipName !== undefined ? payload.ipName : ((existing && existing.ipName) || '')).trim(),
+    matrixAccount: String(payload.matrixAccount !== undefined ? payload.matrixAccount : ((existing && existing.matrixAccount) || '')).trim(),
+    operatorName: String(payload.operatorName !== undefined ? payload.operatorName : ((existing && existing.operatorName) || auth.name || '')).trim(),
+    enabled: payload.enabled !== undefined ? !!payload.enabled : (existing ? !!existing.enabled : true),
+    clickCount: Math.max(0, Number(payload.clickCount !== undefined ? payload.clickCount : (existing ? existing.clickCount : 0)) || 0),
+    leadCount: Math.max(0, Number(payload.leadCount !== undefined ? payload.leadCount : (existing ? existing.leadCount : 0)) || 0),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_DISPATCH_LINKS, id, doc);
+  return { ok: true, link: doc };
+}
+
+async function handlePcManageCase(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String(payload.op || 'save').trim();
+
+  if (op === 'saveTags') {
+    const tenant = await getDoc(COL_TENANTS, tenantId);
+    if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+    const cleanTags = Array.from(new Set(
+      (Array.isArray(payload.tags) ? payload.tags : []).map(t => String(t || '').trim()).filter(Boolean)
+    ));
+    tenant.caseTags = cleanTags;
+    await setDoc(COL_TENANTS, tenantId, tenant);
+    return { ok: true, caseTags: cleanTags };
+  }
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除案例' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_CASES, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '案例不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室案例' };
+    await ensureCollection(COL_CASES);
+    await db.collection(COL_CASES).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'audit' || op === 'toggleFeatured') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_CASES, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '案例不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室案例' };
+    if (op === 'audit') {
+      existing.status = ['approved', 'rejected', 'pending'].includes(payload.status) ? payload.status : 'approved';
+      if (payload.featuredOnSite !== undefined) existing.featuredOnSite = !!payload.featuredOnSite;
+      else if (existing.status === 'approved') existing.featuredOnSite = true;
+    } else {
+      existing.featuredOnSite = !existing.featuredOnSite;
+    }
+    existing.updateTime = formatNow();
+    await setDoc(COL_CASES, id, existing);
+    const clean = { ...existing };
+    delete clean._id;
+    return { ok: true, caseItem: clean };
+  }
+
+  const id = String(payload.id || '').trim() || makeShortId('CASE');
+  const existing = payload.id ? await getDoc(COL_CASES, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室案例' };
+  }
+  const nickname = String(payload.nickname || (existing && existing.nickname) || '').trim();
+  const content = String(payload.content || (existing && existing.content) || '').trim();
+  if (!nickname || !content) {
+    return { ok: false, statusCode: 400, msg: '请填写客户昵称/称呼与案例内容' };
+  }
+  const nowStr = formatNow();
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    nickname,
+    industry: String(payload.industry !== undefined ? payload.industry : ((existing && existing.industry) || '')).trim(),
+    productId: String(payload.productId !== undefined ? payload.productId : ((existing && existing.productId) || '')).trim(),
+    productName: String(payload.productName !== undefined ? payload.productName : ((existing && existing.productName) || '')).trim(),
+    title: String(payload.title !== undefined ? payload.title : ((existing && existing.title) || `${nickname} · 实战成果`)).trim(),
+    content,
+    metricHighlight: String(payload.metricHighlight !== undefined ? payload.metricHighlight : ((existing && existing.metricHighlight) || '')).trim(),
+    tags: Array.isArray(payload.tags) ? payload.tags.map(t => String(t || '').trim()).filter(Boolean) : ((existing && existing.tags) || []),
+    status: ['pending', 'approved', 'rejected'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'approved'),
+    featuredOnSite: payload.featuredOnSite !== undefined ? !!payload.featuredOnSite : (existing ? !!existing.featuredOnSite : true),
+    shortVideoScript: String(payload.shortVideoScript !== undefined ? payload.shortVideoScript : ((existing && existing.shortVideoScript) || '')),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_CASES, id, doc);
+  return { ok: true, caseItem: doc };
 }
 
 async function handlePcManageStudioStaff(payload, auth) {
@@ -2149,6 +2692,12 @@ exports.main = async (event, context) => {
       else if (action === 'pcAddDeliverable') res = await handlePcAddDeliverable(payload, auth);
       else if (action === 'pcUpdateDeliverable') res = await handlePcUpdateDeliverable(payload, auth);
       else if (action === 'pcSaveStudioBrand') res = await handlePcSaveStudioBrand(payload, auth);
+      else if (action === 'pcSaveSiteConfig') res = await handlePcSaveSiteConfig(payload, auth);
+      else if (action === 'pcManageProduct') res = await handlePcManageProduct(payload, auth);
+      else if (action === 'pcManageCircle') res = await handlePcManageCircle(payload, auth);
+      else if (action === 'pcManageLeadMagnet') res = await handlePcManageLeadMagnet(payload, auth);
+      else if (action === 'pcManageDispatchLink') res = await handlePcManageDispatchLink(payload, auth);
+      else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
       else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);

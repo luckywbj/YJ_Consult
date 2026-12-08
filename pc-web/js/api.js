@@ -161,6 +161,11 @@
         industry: '高端私域美业（轻医美连锁）',
         problem: '门店依赖低价团购引流，高净值客户升单困难。',
         type: '高客单商业操盘全案',
+        productId: 'PROD-YJ-02',
+        productName: '高客单商业操盘全案',
+        ownerName: '岩姐',
+        starLevel: 5,
+        serviceStatus: 'active',
         totalPrice: 128000,
         paidAmount: 128000,
         status: '服务进行中',
@@ -222,6 +227,49 @@
         ]
       },
       {
+        id: 'YY2026110802',
+        tenantId: 'tenant_yanjie',
+        name: '周总',
+        phone: '13888880012',
+        industry: '新锐设计师女装品牌',
+        problem: '希望将 999 元爆品往 2.98 万私董年度陪跑升级。',
+        type: '引流课',
+        productId: 'PROD-YJ-01',
+        productName: '引流课',
+        ownerName: '林助教',
+        starLevel: 4,
+        serviceStatus: 'completed',
+        totalPrice: 9.9,
+        paidAmount: 9.9,
+        status: '已交付结案',
+        currentStep: 5,
+        stepName: '05 复盘迭代',
+        consultant: '林助教 · 岩姐咨询',
+        createTime: '2026-11-08 10:00',
+        updateTime: '2026-11-24 19:00',
+        metrics: {
+          ticketBefore: '¥399',
+          ticketAfter: '¥9,800',
+          marginBefore: '32%',
+          marginAfter: '65%',
+          revenueBefore: '18万/月',
+          revenueAfter: '76万/月',
+          conversionBefore: '6%',
+          conversionAfter: '29%',
+          highlightSummary: '完成引流课学习与 1 次定位诊断后直接升单私教陪跑。'
+        },
+        campPipeline: WF.createInitialCampPipeline({
+          pipe_01: { status: 'done' }, pipe_02: { status: 'done' }, pipe_03: { status: 'done' },
+          pipe_04: { status: 'done' }, pipe_05: { status: 'done' }, pipe_06: { status: 'done' },
+          pipe_07: { status: 'done' }, pipe_08: { status: 'done' }, pipe_09: { status: 'done' }, pipe_10: { status: 'done' }
+        }),
+        cockpitProgress: WF.createInitialCockpitProgress({
+          doneIds: ['t_01_01', 't_01_02', 't_01_03', 't_01_04', 't_01_05']
+        }),
+        sessions: [],
+        deliverables: []
+      },
+      {
         id: 'ZY2026111501',
         tenantId: 'tenant_finance',
         name: '刘总',
@@ -229,6 +277,11 @@
         industry: '跨境电商（年营收2亿）',
         problem: '长期个人卡收款面临金税四期补税预警，融资尽调被否。',
         type: '高管股权激励与集团税务筹划全案',
+        productId: 'PROD-FN-01',
+        productName: '高管股权激励与集团税务筹划全案',
+        ownerName: '周远山',
+        starLevel: 5,
+        serviceStatus: 'active',
         totalPrice: 168000,
         paidAmount: 168000,
         status: '服务进行中',
@@ -286,6 +339,11 @@
         industry: '高端生活美容会所',
         problem: '依赖 99 元团购引流，月流水 18 万濒临亏损。',
         type: '名媛闭门私享品鉴会驻店操盘',
+        productId: 'PROD-AE-01',
+        productName: '名媛闭门私享品鉴会驻店操盘',
+        ownerName: '苏婉清',
+        starLevel: 5,
+        serviceStatus: 'active',
         totalPrice: 98000,
         paidAmount: 98000,
         status: '服务进行中',
@@ -324,6 +382,7 @@
 
     const clientPasswords = {
       '13888888899': '888899',
+      '13888880012': '880012',
       '13700000001': '000001',
       '13700000002': '000002'
     };
@@ -333,7 +392,371 @@
       { tenantId: 'tenant_finance', openid: 'oDemo_2', shortId: '4B8C', viewerName: '孙总 · 外贸创始人', viewerRole: 'guest', viewCount: 3, shareCount: 1, wechatClickCount: 1, phoneClickCount: 1, lastVisitTime: '2026-11-29 10:15' }
     ];
 
-    return { tenants, projects, staffUsers, clientPasswords, visitors, invites: buildSeedInvites() };
+    tenants.forEach(t => {
+      t.siteConfig = buildDefaultSiteConfig(t);
+      t.caseTags = DEFAULT_CASE_TAGS.slice();
+    });
+
+    return {
+      tenants,
+      projects,
+      staffUsers,
+      clientPasswords,
+      visitors,
+      invites: buildSeedInvites(),
+      products: buildSeedProducts(),
+      circles: buildSeedCircles(),
+      leadMagnets: buildSeedLeadMagnets(),
+      dispatchLinks: buildSeedDispatchLinks(),
+      cases: buildSeedCases()
+    };
+  }
+
+  const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
+
+  function buildDefaultSiteConfig(tenant) {
+    const b = (tenant && tenant.brandConfig) || {};
+    const title = b.navTitle || (tenant && tenant.studioName) || '咨询工作室';
+    return {
+      enabled: true,
+      navTitle: title,
+      activeTheme: 'gold_luxury',
+      shareCoverTitle: `${title} · 商业咨询与交付主页`,
+      shareCoverDesc: b.philosophy || '所有行业都值得用奢侈品思维重做一遍',
+      homeModules: {
+        companyIntro: true,
+        featuredProducts: true,
+        brandHonors: true,
+        serviceCompare: true
+      },
+      honors: [
+        '高客单商业操盘认证导师机构',
+        '年度行业实战陪跑标杆案例库',
+        '12大驾驶舱标准化交付体系认证'
+      ],
+      compareRows: [
+        { dim: '服务模式', normal: '纯录播听课，缺乏落地监督', ours: '1V1 深度问诊 + 12大板块陪跑交付' },
+        { dim: '成果留档', normal: '聊天记录零散，无法复盘', ours: '专属交付驾驶舱 + 战果指标量化对比' },
+        { dim: '客单提升', normal: '依赖低价内卷获客', ours: '高定产品重构 + 私享发售脚本落地' }
+      ],
+      tabConfig: { home: true, cases: true, learn: true, mine: true }
+    };
+  }
+
+  function buildSeedProducts() {
+    return [
+      {
+        id: 'PROD-YJ-01',
+        tenantId: 'tenant_yanjie',
+        name: '引流课',
+        price: 9.9,
+        originalPrice: 199,
+        category: '引流课',
+        isPublic: true,
+        allowTrial: false,
+        status: 'online',
+        isLeadMagnet: true,
+        summary: '3节破冰认知课，帮助实体/IP创始人跳出低价内卷，梳理高客单产品雏形。',
+        unlockMode: 'free',
+        stages: [
+          {
+            id: 'STG-YJ-1',
+            title: '阶段一：认知破局与高客单定位',
+            nodes: [
+              { id: 'NOD-YJ-1', title: '1.1 为什么所有行业都值得用奢侈品思维重做', type: '视频课', duration: '25分钟', content: '拆解低价内卷困局，对比奢品服务溢价逻辑。', homeworkPrompt: '列出当前机构最核心的 3 类高净值客户画像。', attachmentHint: '高客单溢价自检表.pdf' },
+              { id: 'NOD-YJ-2', title: '1.2 设计你的第一款 2.98 万高定核心产品', type: '图文SOP', duration: '35分钟', content: '按交付结果与稀缺权益重构产品矩阵，拉出入门-主力-黑卡三阶定价。', homeworkPrompt: '输出 1 页三阶报价单草稿。', attachmentHint: '三阶黑卡定价模板.xlsx' }
+            ]
+          },
+          {
+            id: 'STG-YJ-2',
+            title: '阶段二：私域首单成交演练',
+            nodes: [
+              { id: 'NOD-YJ-3', title: '2.1 1V1 诊断发问与不打折成交脚本', type: '作业打卡', duration: '40分钟', content: '掌握 5 个深度探需问题，避免顾问盲目报价与主动降价。', homeworkPrompt: '录制一段 3 分钟产品价值锚定语音。', attachmentHint: '' }
+            ]
+          }
+        ],
+        createTime: '2026-11-05 10:00',
+        updateTime: '2026-11-28 16:00'
+      },
+      {
+        id: 'PROD-YJ-02',
+        tenantId: 'tenant_yanjie',
+        name: '高客单商业操盘全案',
+        price: 128000,
+        originalPrice: 168000,
+        category: '陪跑全案',
+        isPublic: true,
+        allowTrial: true,
+        status: 'online',
+        isLeadMagnet: false,
+        summary: '岩姐亲自领衔 12 大板块 42 节点深度陪跑，从产品重构、剧本沙盘到私享会发售驻场落地。',
+        unlockMode: 'pass',
+        stages: [
+          {
+            id: 'STG-YJ-201',
+            title: '阶段一：商业顶层设计与产品阶梯',
+            nodes: [
+              { id: 'NOD-YJ-201', title: '01 资质初筛与业务底盘穿透审计', type: '1V1辅导', duration: '90分钟', content: '穿透核算现有客单、毛利、复购与转化漏斗，锁定利润增长卡点。', homeworkPrompt: '提交近 6 个月营收结构明细。', attachmentHint: '商业体检表.xlsx' },
+              { id: 'NOD-YJ-202', title: '02 奢侈品级高客单黑卡产品包定案', type: '资料交付', duration: '120分钟', content: '交付完整黑卡权益表、稀缺准入门槛与年度服务节奏。', homeworkPrompt: '内部管理层对齐权益清单。', attachmentHint: '黑卡权益全案.pptx' }
+            ]
+          },
+          {
+            id: 'STG-YJ-202',
+            title: '阶段二：闭门私享会与团队成交固化',
+            nodes: [
+              { id: 'NOD-YJ-203', title: '03 首场闭门私享沙龙发售彩排', type: '1V1辅导', duration: '120分钟', content: '现场剧本逐字逐句演练，把控开场破冰、痛点共振、成交逼单三个高潮。', homeworkPrompt: '完成 20 位高意向老客邀约清单。', attachmentHint: '沙龙发售逐字稿.docx' }
+            ]
+          }
+        ],
+        createTime: '2026-11-01 09:00',
+        updateTime: '2026-11-29 12:00'
+      },
+      {
+        id: 'PROD-YJ-03',
+        tenantId: 'tenant_yanjie',
+        name: '私享闭门沙龙复盘包',
+        price: 1980,
+        originalPrice: 3980,
+        category: '咨询诊断',
+        isPublic: false,
+        allowTrial: false,
+        status: 'offline',
+        isLeadMagnet: false,
+        summary: '内部老学员定向复购专题包，含 4 场真实百万沙龙复盘视频与逐字稿。',
+        unlockMode: 'manual',
+        stages: [
+          {
+            id: 'STG-YJ-301',
+            title: '专题复盘实录',
+            nodes: [
+              { id: 'NOD-YJ-301', title: '单场 186 万品鉴会复盘逐字稿', type: '图文SOP', duration: '45分钟', content: '完整还原沙龙现场座次、讲师控场节奏与收款流程。', homeworkPrompt: '', attachmentHint: '' }
+            ]
+          }
+        ],
+        createTime: '2026-11-12 11:00',
+        updateTime: '2026-11-20 15:00'
+      },
+      {
+        id: 'PROD-FN-01',
+        tenantId: 'tenant_finance',
+        name: '高管股权激励与集团税务筹划全案',
+        price: 168000,
+        originalPrice: 198000,
+        category: '陪跑全案',
+        isPublic: true,
+        allowTrial: false,
+        status: 'online',
+        isLeadMagnet: false,
+        summary: '双层控股架构搭建、金税四期合规改造与股权激励落地全案。',
+        unlockMode: 'manual',
+        stages: [],
+        createTime: '2026-11-05 10:00',
+        updateTime: '2026-11-25 10:00'
+      },
+      {
+        id: 'PROD-AE-01',
+        tenantId: 'tenant_aesthetics',
+        name: '名媛闭门私享品鉴会驻店操盘',
+        price: 98000,
+        originalPrice: 128000,
+        category: '陪跑全案',
+        isPublic: true,
+        allowTrial: false,
+        status: 'online',
+        isLeadMagnet: false,
+        summary: '高端生美/双美会所老客升单品鉴会驻店全流程陪跑。',
+        unlockMode: 'free',
+        stages: [],
+        createTime: '2026-11-20 10:00',
+        updateTime: '2026-11-27 10:00'
+      }
+    ];
+  }
+
+  function buildSeedCircles() {
+    return [
+      {
+        id: 'CIR-YJ-01',
+        tenantId: 'tenant_yanjie',
+        name: '引流课',
+        status: 'active',
+        joinMode: 'product',
+        productId: 'PROD-YJ-01',
+        productName: '引流课',
+        ownerName: '岩姐',
+        isPublic: true,
+        memberCount: 12,
+        description: '《引流课》专属学习交流圈，购买后自动进圈打卡作业与提问。',
+        posts: [
+          { id: 'PST-101', author: '岩姐', content: '欢迎加入引流课实战圈！听完第一节课的老板，记得在下方提交你的高客单三阶产品思路，我来亲自点评。', pinned: true, createTime: '2026-11-26 09:30' },
+          { id: 'PST-102', author: '周总 · 女装', content: '刚把 999 体验包重构成了 2.98 万私橱年卡，已经预约了两位老客周末试穿。', pinned: false, createTime: '2026-11-28 20:15' }
+        ],
+        postCount: 2,
+        createTime: '2026-11-06 10:00',
+        updateTime: '2026-11-28 20:15'
+      },
+      {
+        id: 'CIR-YJ-02',
+        tenantId: 'tenant_yanjie',
+        name: '岩姐高客单私董圈',
+        status: 'active',
+        joinMode: 'product',
+        productId: 'PROD-YJ-02',
+        productName: '高客单商业操盘全案',
+        ownerName: '岩姐',
+        isPublic: false,
+        memberCount: 28,
+        description: '仅限全案陪跑签约创始人入驻，每周同步高客单发售战报与跨行业资源链接。',
+        posts: [
+          { id: 'PST-201', author: '岩姐', content: '本周五晚 20:00 闭门沙龙复盘会，李总分享如何一场茶会收现 7 单 2.98 万黑卡。', pinned: true, createTime: '2026-11-29 14:00' }
+        ],
+        postCount: 1,
+        createTime: '2026-11-02 10:00',
+        updateTime: '2026-11-29 14:00'
+      },
+      {
+        id: 'CIR-FN-01',
+        tenantId: 'tenant_finance',
+        name: '卓远财税合规私董汇',
+        status: 'active',
+        joinMode: 'product',
+        productId: 'PROD-FN-01',
+        productName: '高管股权激励与集团税务筹划全案',
+        ownerName: '周远山',
+        isPublic: false,
+        memberCount: 9,
+        description: '签约企业家财税合规问答与政策速递圈。',
+        posts: [],
+        postCount: 0,
+        createTime: '2026-11-10 10:00',
+        updateTime: '2026-11-25 10:00'
+      }
+    ];
+  }
+
+  function buildSeedLeadMagnets() {
+    return [
+      {
+        id: 'LM-YJ-S1',
+        tenantId: 'tenant_yanjie',
+        kind: 'survey',
+        title: '高客单IP商业瓶颈摸底问卷',
+        subType: '线索采集问卷',
+        folder: '公域投流问卷',
+        status: 'published',
+        description: '用于视频号/小红书私信引导客户填表，自动收集行业、月营收与核心卡点。',
+        questions: [
+          { id: 'Q-S1', title: '您目前所在的行业与主营业务是？', type: '填空', options: [] },
+          { id: 'Q-S2', title: '当前主力产品的客单价区间？', type: '单选', options: ['1000元以下', '1000-5000元', '5000-29800元', '3万元以上'] },
+          { id: 'Q-S3', title: '目前最迫切想解决的增长卡点？', type: '多选', options: ['低价团购不赚钱', '顾问不敢报高价', '老客升单率低', '缺少个人IP信任背书'] }
+        ],
+        scoringRule: '',
+        submitCount: 86,
+        leadCount: 34,
+        createTime: '2026-11-10 09:00',
+        updateTime: '2026-11-28 11:00'
+      },
+      {
+        id: 'LM-YJ-E1',
+        tenantId: 'tenant_yanjie',
+        kind: 'evaluation',
+        title: '你的私域客单价溢价潜力测评',
+        subType: '商业诊断测评',
+        folder: '高转化测评',
+        status: 'published',
+        description: '4道题快速测出机构从“卖项目”升级为“卖高定黑卡”的溢价空间。',
+        questions: [
+          { id: 'Q-E1', title: '老客户年度复购占比是否超过 35%？', type: '单选', options: ['超过50%', '35%-50%', '15%-35%', '15%以下'] },
+          { id: 'Q-E2', title: '团队是否有明确的 3 阶以上产品价目表？', type: '单选', options: ['已有成熟阶梯报价', '只有1-2个主力品', '完全按项目零散报价'] },
+          { id: 'Q-E3', title: '创始人是否能稳定输出行业观点或私域内容？', type: '单选', options: ['每周稳定输出', '偶尔发朋友圈', '几乎不露面'] }
+        ],
+        scoringRule: '80-100分：极高溢价潜力，适合直接设计 6.8万+ 黑卡产品；60-79分：具备升单基础，需先补齐产品阶梯与谈单脚本；60分以下：建议先从引流课重构前端入口。',
+        submitCount: 142,
+        leadCount: 59,
+        createTime: '2026-11-14 14:00',
+        updateTime: '2026-11-29 09:20'
+      }
+    ];
+  }
+
+  function buildSeedDispatchLinks() {
+    return [
+      {
+        id: 'DL-YJ-01',
+        tenantId: 'tenant_yanjie',
+        code: 'LNK8A21',
+        name: '视频号直播间-引流课转化链',
+        targetType: 'course',
+        targetId: 'PROD-YJ-01',
+        targetTitle: '引流课',
+        platform: '视频号',
+        ipName: '岩姐本尊',
+        matrixAccount: '岩姐商业操盘主号',
+        operatorName: '林助教',
+        enabled: true,
+        clickCount: 318,
+        leadCount: 47,
+        createTime: '2026-11-18 12:00',
+        updateTime: '2026-11-29 15:00'
+      },
+      {
+        id: 'DL-YJ-02',
+        tenantId: 'tenant_yanjie',
+        code: 'LNK9B34',
+        name: '小红书置顶笔记-溢价测评',
+        targetType: 'evaluation',
+        targetId: 'LM-YJ-E1',
+        targetTitle: '你的私域客单价溢价潜力测评',
+        platform: '小红书',
+        ipName: '岩姐说奢品商业',
+        matrixAccount: '小红书官方号02',
+        operatorName: '林助教',
+        enabled: true,
+        clickCount: 204,
+        leadCount: 59,
+        createTime: '2026-11-21 16:00',
+        updateTime: '2026-11-29 10:30'
+      }
+    ];
+  }
+
+  function buildSeedCases() {
+    return [
+      {
+        id: 'CASE-YJ-01',
+        tenantId: 'tenant_yanjie',
+        nickname: '李总 · 轻医美连锁',
+        industry: '高端私域美业',
+        productId: 'PROD-YJ-02',
+        productName: '高客单商业操盘全案',
+        title: '从 ¥1,200 团购到单场沙龙成交 7 单 2.98 万黑卡',
+        content: '原本门店极度依赖低价团购引流，到店升单率不到 5%。经岩姐团队重构三阶黑卡权益体系并导入奢品成交剧本后，首场闭门私享茶会现场成交 7 单 2.98 万、2 单 9.8 万黑卡，月营收从 42 万跃升至 215 万。',
+        metricHighlight: '客单价 ¥1,200 → ¥29,800',
+        tags: ['高客单转型', '黑卡发售'],
+        status: 'approved',
+        featuredOnSite: true,
+        shortVideoScript: '【黄金3秒】还在卖几百块的引流卡？我带一家轻医美机构用1场茶会直接卖出7张2.98万黑卡！\n【痛点】之前全靠低价团购，客户来了只薅羊毛不升单。\n【解法】第一步砍掉无效低价SKU，第二步把老客拉进闭门私享会，第三步导入不打折的价值锚定话术。\n【结果】单月营收从42万做到215万。\n【引导】想拿同款三阶黑卡设计模板，评论区扣【黑卡】。',
+        createTime: '2026-11-22 15:00',
+        updateTime: '2026-11-28 18:00'
+      },
+      {
+        id: 'CASE-YJ-02',
+        tenantId: 'tenant_yanjie',
+        nickname: '陈女士 · 高定服装工作室',
+        industry: '设计师女装',
+        productId: 'PROD-YJ-01',
+        productName: '引流课',
+        title: '学完引流课重构私橱年卡，7 天回款 8.6 万',
+        content: '之前按单件卖成衣利润薄、库存重，学完引流课里的三阶定价方法后，推出限量 20 席的季度私橱定制会员，一周回款 8.6 万元。',
+        metricHighlight: '7天回款 8.6 万',
+        tags: ['IP变现', '私域成交'],
+        status: 'pending',
+        featuredOnSite: false,
+        shortVideoScript: '',
+        createTime: '2026-11-29 11:20',
+        updateTime: '2026-11-29 11:20'
+      }
+    ];
   }
 
   function buildSeedInvites() {
@@ -360,14 +783,32 @@
 
   function getDemoDb() {
     let db = storageGet(LS_DEMO_DB, null);
+    let dirty = false;
     if (!db || !Array.isArray(db.tenants) || !Array.isArray(db.projects)) {
       db = buildSeedDemoDb();
       storageSet(LS_DEMO_DB, db);
+      return db;
     }
-    if (!Array.isArray(db.invites)) {
-      db.invites = buildSeedInvites();
-      storageSet(LS_DEMO_DB, db);
-    }
+    if (!Array.isArray(db.invites)) { db.invites = buildSeedInvites(); dirty = true; }
+    if (!Array.isArray(db.products)) { db.products = buildSeedProducts(); dirty = true; }
+    if (!Array.isArray(db.circles)) { db.circles = buildSeedCircles(); dirty = true; }
+    if (!Array.isArray(db.leadMagnets)) { db.leadMagnets = buildSeedLeadMagnets(); dirty = true; }
+    if (!Array.isArray(db.dispatchLinks)) { db.dispatchLinks = buildSeedDispatchLinks(); dirty = true; }
+    if (!Array.isArray(db.cases)) { db.cases = buildSeedCases(); dirty = true; }
+    (db.tenants || []).forEach(t => {
+      if (!t.siteConfig) { t.siteConfig = buildDefaultSiteConfig(t); dirty = true; }
+      if (!Array.isArray(t.caseTags)) { t.caseTags = DEFAULT_CASE_TAGS.slice(); dirty = true; }
+    });
+    (db.projects || []).forEach(p => {
+      if (!p.serviceStatus) {
+        p.serviceStatus = Number(p.currentStep) === 5 || p.status === '已交付结案' ? 'completed' : 'active';
+        dirty = true;
+      }
+      if (!p.productName) { p.productName = p.type || '高客单商业操盘全案'; dirty = true; }
+      if (!p.ownerName) { p.ownerName = String(p.consultant || '').split('·')[0].trim() || '主理人'; dirty = true; }
+      if (!p.starLevel) { p.starLevel = 5; dirty = true; }
+    });
+    if (dirty) storageSet(LS_DEMO_DB, db);
     return db;
   }
 
@@ -737,17 +1178,36 @@
       totalShares += Number(v.shareCount) || 0;
       if ((v.wechatClickCount || 0) > 0 || (v.phoneClickCount || 0) > 0) totalLeads += 1;
     });
+    const products = (db.products || []).filter(x => x.tenantId === tid);
+    const circles = (db.circles || []).filter(x => x.tenantId === tid);
+    const leadMagnets = (db.leadMagnets || []).filter(x => x.tenantId === tid);
+    const dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId === tid);
+    const cases = (db.cases || []).filter(x => x.tenantId === tid);
+    const defaultSite = buildDefaultSiteConfig(tenant);
+    const siteConfig = tenant.siteConfig ? {
+      ...defaultSite,
+      ...tenant.siteConfig,
+      homeModules: { ...defaultSite.homeModules, ...(tenant.siteConfig.homeModules || {}) },
+      tabConfig: { ...defaultSite.tabConfig, ...(tenant.siteConfig.tabConfig || {}) }
+    } : defaultSite;
     return {
       ok: true,
       user: getSession().user,
       tenant,
       brandConfig: tenant.brandConfig || {},
       brochureConfig: tenant.brochureConfig || null,
+      siteConfig,
+      caseTags: Array.isArray(tenant.caseTags) && tenant.caseTags.length ? tenant.caseTags : DEFAULT_CASE_TAGS.slice(),
       projects,
       staffUsers,
       clientPasswords,
       visitorStats: { totalVisitors: visitors.length, totalViews, totalShares, totalLeads },
-      visitors
+      visitors,
+      products,
+      circles,
+      leadMagnets,
+      dispatchLinks,
+      cases
     };
   }
 
@@ -772,9 +1232,14 @@
       phone,
       industry,
       problem: String(payload.problem || '突破客单价瓶颈').trim(),
-      type: String(payload.type || 'IP实战陪跑营 · 年度全案').trim(),
-      totalPrice: 128000,
-      paidAmount: 128000,
+      type: String(payload.productName || payload.type || 'IP实战陪跑营 · 年度全案').trim(),
+      productId: String(payload.productId || '').trim(),
+      productName: String(payload.productName || payload.type || '高客单商业操盘全案').trim(),
+      ownerName: String(payload.ownerName || tenant.mentorName || '主理人').trim(),
+      starLevel: Math.min(5, Math.max(1, Number(payload.starLevel) || 5)),
+      serviceStatus: 'active',
+      totalPrice: Number(payload.totalPrice) || 128000,
+      paidAmount: Number(payload.totalPrice) || 128000,
       status: '服务进行中',
       currentStep: 2,
       stepName: '02 深度问诊',
@@ -819,6 +1284,7 @@
         cur.currentStep = st.step;
         cur.stepName = `${st.code} ${st.title}`;
         if (!patch.status) cur.status = st.step === 5 ? '已交付结案' : '服务进行中';
+        if (patch.serviceStatus === undefined) cur.serviceStatus = st.step === 5 ? 'completed' : 'active';
       }
     }
     db.projects[idx] = cur;
@@ -963,6 +1429,355 @@
     if (brochurePatch) t.brochureConfig = { ...(t.brochureConfig || {}), ...brochurePatch };
     saveDemoDb(db);
     return { ok: true, tenant: t, brandConfig: t.brandConfig, brochureConfig: t.brochureConfig };
+  }
+
+  function makeDemoShortId(prefix) {
+    return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+
+  function makeDemoAlnum(prefix, len = 5) {
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    let out = prefix;
+    for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function canDeleteDemoResource() {
+    const sess = getSession();
+    const role = sess && sess.user && sess.user.role;
+    return role === 'platform' || role === 'tenant_owner';
+  }
+
+  async function saveSiteConfig(targetTenantId, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcSaveSiteConfig', { targetTenantId, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    const t = db.tenants.find(x => x.tenantId === tid);
+    if (!t) throw new Error('工作室不存在');
+    if (payload.brandPatch && typeof payload.brandPatch === 'object') {
+      t.brandConfig = { ...(t.brandConfig || {}), ...payload.brandPatch };
+      if (t.brandConfig.navTitle) t.studioName = t.brandConfig.navTitle;
+      if (t.brandConfig.mentorName) t.mentorName = t.brandConfig.mentorName;
+    }
+    if (payload.brochurePatch && typeof payload.brochurePatch === 'object') {
+      t.brochureConfig = { ...(t.brochureConfig || {}), ...payload.brochurePatch };
+    }
+    const defSite = buildDefaultSiteConfig(t);
+    const prevSite = t.siteConfig || defSite;
+    const inc = payload.siteConfig || {};
+    t.siteConfig = {
+      ...defSite,
+      ...prevSite,
+      ...inc,
+      homeModules: { ...defSite.homeModules, ...(prevSite.homeModules || {}), ...(inc.homeModules || {}) },
+      tabConfig: { ...defSite.tabConfig, ...(prevSite.tabConfig || {}), ...(inc.tabConfig || {}) }
+    };
+    if (Array.isArray(payload.caseTags)) {
+      t.caseTags = Array.from(new Set(payload.caseTags.map(s => String(s || '').trim()).filter(Boolean)));
+    }
+    saveDemoDb(db);
+    return { ok: true, tenant: t, siteConfig: t.siteConfig, brandConfig: t.brandConfig, brochureConfig: t.brochureConfig, caseTags: t.caseTags };
+  }
+
+  async function manageProduct(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcManageProduct', { targetTenantId, op, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除产品');
+      const idx = db.products.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx === -1) throw new Error('产品不存在或无权删除');
+      db.products.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'toggleStatus' || op === 'toggleLeadMagnet') {
+      const p = db.products.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!p) throw new Error('产品不存在');
+      if (op === 'toggleStatus') p.status = p.status === 'online' ? 'offline' : 'online';
+      else p.isLeadMagnet = !p.isLeadMagnet;
+      p.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, product: p };
+    }
+    if (op === 'saveDesign') {
+      const p = db.products.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!p) throw new Error('产品不存在');
+      p.unlockMode = ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : (p.unlockMode || 'free');
+      p.stages = Array.isArray(payload.stages) ? payload.stages.map((st, sIdx) => ({
+        id: String((st && st.id) || makeDemoShortId('STG')),
+        title: String((st && st.title) || `阶段 ${sIdx + 1}`).trim(),
+        nodes: (Array.isArray(st && st.nodes) ? st.nodes : []).map((nd, nIdx) => ({
+          id: String((nd && nd.id) || makeDemoShortId('NOD')),
+          title: String((nd && nd.title) || `目标 ${nIdx + 1}`).trim(),
+          type: String((nd && nd.type) || '图文SOP').trim(),
+          duration: String((nd && nd.duration) || '30分钟').trim(),
+          content: String((nd && nd.content) || ''),
+          homeworkPrompt: String((nd && nd.homeworkPrompt) || ''),
+          attachmentHint: String((nd && nd.attachmentHint) || '')
+        }))
+      })) : [];
+      p.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, product: p };
+    }
+    const name = String(payload.name || '').trim();
+    if (!name) throw new Error('请填写产品名称');
+    const existing = payload.id ? db.products.find(x => x.id === payload.id && x.tenantId === tid) : null;
+    if (payload.id && !existing) throw new Error('产品不存在或无权修改');
+    const doc = {
+      ...(existing || {}),
+      id: existing ? existing.id : makeDemoShortId('PROD'),
+      tenantId: tid,
+      name,
+      price: Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0),
+      originalPrice: Math.max(0, Number(payload.originalPrice !== undefined ? payload.originalPrice : (existing ? existing.originalPrice : 0)) || 0),
+      category: String(payload.category || (existing && existing.category) || '陪跑全案').trim(),
+      isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+      allowTrial: payload.allowTrial !== undefined ? !!payload.allowTrial : (existing ? !!existing.allowTrial : false),
+      status: ['online', 'offline'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'online'),
+      isLeadMagnet: payload.isLeadMagnet !== undefined ? !!payload.isLeadMagnet : (existing ? !!existing.isLeadMagnet : false),
+      summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim(),
+      unlockMode: ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : ((existing && existing.unlockMode) || 'free'),
+      stages: Array.isArray(payload.stages) ? payload.stages : ((existing && existing.stages) || []),
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (existing) Object.assign(existing, doc);
+    else db.products.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, product: existing || doc };
+  }
+
+  async function manageCircle(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcManageCircle', { targetTenantId, op, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除圈子');
+      const idx = db.circles.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx === -1) throw new Error('圈子不存在');
+      db.circles.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'toggleStatus' || op === 'addPost' || op === 'deletePost') {
+      const c = db.circles.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!c) throw new Error('圈子不存在');
+      if (op === 'toggleStatus') {
+        c.status = c.status === 'active' ? 'stopped' : 'active';
+      } else if (op === 'addPost') {
+        const content = String(payload.content || '').trim();
+        if (!content) throw new Error('请填写动态内容');
+        if (!Array.isArray(c.posts)) c.posts = [];
+        c.posts.unshift({
+          id: makeDemoShortId('PST'),
+          author: String(payload.author || (getSession() && getSession().user && getSession().user.name) || '主理人').trim(),
+          content,
+          pinned: !!payload.pinned,
+          createTime: nowStr()
+        });
+        c.postCount = c.posts.length;
+      } else if (op === 'deletePost') {
+        c.posts = (c.posts || []).filter(p => p.id !== payload.postId);
+        c.postCount = c.posts.length;
+      }
+      c.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, circle: c };
+    }
+    const name = String(payload.name || '').trim();
+    if (!name) throw new Error('请填写圈子名称');
+    const existing = payload.id ? db.circles.find(x => x.id === payload.id && x.tenantId === tid) : null;
+    if (payload.id && !existing) throw new Error('圈子不存在');
+    const posts = Array.isArray(payload.posts) ? payload.posts : ((existing && existing.posts) || []);
+    const doc = {
+      ...(existing || {}),
+      id: existing ? existing.id : makeDemoShortId('CIR'),
+      tenantId: tid,
+      name,
+      status: ['active', 'stopped'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'active'),
+      joinMode: ['product', 'invite', 'public'].includes(payload.joinMode) ? payload.joinMode : ((existing && existing.joinMode) || 'product'),
+      productId: String(payload.productId !== undefined ? payload.productId : ((existing && existing.productId) || '')).trim(),
+      productName: String(payload.productName !== undefined ? payload.productName : ((existing && existing.productName) || '')).trim(),
+      ownerName: String(payload.ownerName !== undefined ? payload.ownerName : ((existing && existing.ownerName) || '主理人')).trim(),
+      isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+      memberCount: Math.max(0, Number(payload.memberCount !== undefined ? payload.memberCount : (existing ? existing.memberCount : 1)) || 0),
+      posts,
+      postCount: posts.length,
+      description: String(payload.description !== undefined ? payload.description : ((existing && existing.description) || '')).trim(),
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (existing) Object.assign(existing, doc);
+    else db.circles.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, circle: existing || doc };
+  }
+
+  async function manageLeadMagnet(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcManageLeadMagnet', { targetTenantId, op, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除');
+      const idx = db.leadMagnets.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx === -1) throw new Error('记录不存在');
+      db.leadMagnets.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'toggleStatus') {
+      const it = db.leadMagnets.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!it) throw new Error('记录不存在');
+      it.status = it.status === 'published' ? 'draft' : 'published';
+      it.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, item: it };
+    }
+    const title = String(payload.title || '').trim();
+    if (!title) throw new Error('请填写标题');
+    const existing = payload.id ? db.leadMagnets.find(x => x.id === payload.id && x.tenantId === tid) : null;
+    if (payload.id && !existing) throw new Error('记录不存在');
+    const kind = payload.kind === 'evaluation' || (existing && existing.kind === 'evaluation') ? 'evaluation' : 'survey';
+    const doc = {
+      ...(existing || {}),
+      id: existing ? existing.id : makeDemoShortId('LM'),
+      tenantId: tid,
+      kind,
+      title,
+      subType: String(payload.subType !== undefined ? payload.subType : ((existing && existing.subType) || (kind === 'survey' ? '线索采集问卷' : '诊断测评'))).trim(),
+      folder: String(payload.folder !== undefined ? payload.folder : ((existing && existing.folder) || '默认分组')).trim(),
+      status: ['published', 'draft'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'published'),
+      description: String(payload.description !== undefined ? payload.description : ((existing && existing.description) || '')).trim(),
+      questions: Array.isArray(payload.questions) ? payload.questions : ((existing && existing.questions) || []),
+      scoringRule: String(payload.scoringRule !== undefined ? payload.scoringRule : ((existing && existing.scoringRule) || '')).trim(),
+      submitCount: Math.max(0, Number(payload.submitCount !== undefined ? payload.submitCount : (existing ? existing.submitCount : 0)) || 0),
+      leadCount: Math.max(0, Number(payload.leadCount !== undefined ? payload.leadCount : (existing ? existing.leadCount : 0)) || 0),
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (existing) Object.assign(existing, doc);
+    else db.leadMagnets.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, item: existing || doc };
+  }
+
+  async function manageDispatchLink(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcManageDispatchLink', { targetTenantId, op, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除链接');
+      const idx = db.dispatchLinks.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx === -1) throw new Error('链接不存在');
+      db.dispatchLinks.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'toggleEnabled') {
+      const l = db.dispatchLinks.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!l) throw new Error('链接不存在');
+      l.enabled = !l.enabled;
+      l.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, link: l };
+    }
+    const name = String(payload.name || '').trim();
+    if (!name) throw new Error('请填写链接名称');
+    const existing = payload.id ? db.dispatchLinks.find(x => x.id === payload.id && x.tenantId === tid) : null;
+    if (payload.id && !existing) throw new Error('链接不存在');
+    const doc = {
+      ...(existing || {}),
+      id: existing ? existing.id : makeDemoShortId('DL'),
+      tenantId: tid,
+      code: String(payload.code || (existing && existing.code) || makeDemoAlnum('LNK', 5)).trim(),
+      name,
+      targetType: ['survey', 'evaluation', 'course', 'site'].includes(payload.targetType) ? payload.targetType : ((existing && existing.targetType) || 'course'),
+      targetId: String(payload.targetId !== undefined ? payload.targetId : ((existing && existing.targetId) || '')).trim(),
+      targetTitle: String(payload.targetTitle !== undefined ? payload.targetTitle : ((existing && existing.targetTitle) || '')).trim(),
+      platform: String(payload.platform !== undefined ? payload.platform : ((existing && existing.platform) || '视频号')).trim(),
+      ipName: String(payload.ipName !== undefined ? payload.ipName : ((existing && existing.ipName) || '')).trim(),
+      matrixAccount: String(payload.matrixAccount !== undefined ? payload.matrixAccount : ((existing && existing.matrixAccount) || '')).trim(),
+      operatorName: String(payload.operatorName !== undefined ? payload.operatorName : ((existing && existing.operatorName) || '主理人')).trim(),
+      enabled: payload.enabled !== undefined ? !!payload.enabled : (existing ? !!existing.enabled : true),
+      clickCount: Math.max(0, Number(payload.clickCount !== undefined ? payload.clickCount : (existing ? existing.clickCount : 0)) || 0),
+      leadCount: Math.max(0, Number(payload.leadCount !== undefined ? payload.leadCount : (existing ? existing.leadCount : 0)) || 0),
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (existing) Object.assign(existing, doc);
+    else db.dispatchLinks.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, link: existing || doc };
+  }
+
+  async function manageCase(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcManageCase', { targetTenantId, op, ...payload });
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (op === 'saveTags') {
+      const t = db.tenants.find(x => x.tenantId === tid);
+      if (!t) throw new Error('工作室不存在');
+      const cleanTags = Array.from(new Set((Array.isArray(payload.tags) ? payload.tags : []).map(s => String(s || '').trim()).filter(Boolean)));
+      t.caseTags = cleanTags;
+      saveDemoDb(db);
+      return { ok: true, caseTags: cleanTags };
+    }
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除案例');
+      const idx = db.cases.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx === -1) throw new Error('案例不存在');
+      db.cases.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'audit' || op === 'toggleFeatured') {
+      const c = db.cases.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!c) throw new Error('案例不存在');
+      if (op === 'audit') {
+        c.status = ['approved', 'rejected', 'pending'].includes(payload.status) ? payload.status : 'approved';
+        if (payload.featuredOnSite !== undefined) c.featuredOnSite = !!payload.featuredOnSite;
+        else if (c.status === 'approved') c.featuredOnSite = true;
+      } else {
+        c.featuredOnSite = !c.featuredOnSite;
+      }
+      c.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, caseItem: c };
+    }
+    const existing = payload.id ? db.cases.find(x => x.id === payload.id && x.tenantId === tid) : null;
+    if (payload.id && !existing) throw new Error('案例不存在');
+    const nickname = String(payload.nickname !== undefined ? payload.nickname : ((existing && existing.nickname) || '')).trim();
+    const content = String(payload.content !== undefined ? payload.content : ((existing && existing.content) || '')).trim();
+    if (!nickname || !content) throw new Error('请填写客户昵称与案例内容');
+    const doc = {
+      ...(existing || {}),
+      id: existing ? existing.id : makeDemoShortId('CASE'),
+      tenantId: tid,
+      nickname,
+      industry: String(payload.industry !== undefined ? payload.industry : ((existing && existing.industry) || '')).trim(),
+      productId: String(payload.productId !== undefined ? payload.productId : ((existing && existing.productId) || '')).trim(),
+      productName: String(payload.productName !== undefined ? payload.productName : ((existing && existing.productName) || '')).trim(),
+      title: String(payload.title !== undefined ? payload.title : ((existing && existing.title) || `${nickname} · 实战成果`)).trim(),
+      content,
+      metricHighlight: String(payload.metricHighlight !== undefined ? payload.metricHighlight : ((existing && existing.metricHighlight) || '')).trim(),
+      tags: Array.isArray(payload.tags) ? payload.tags.map(s => String(s || '').trim()).filter(Boolean) : ((existing && existing.tags) || []),
+      status: ['pending', 'approved', 'rejected'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'approved'),
+      featuredOnSite: payload.featuredOnSite !== undefined ? !!payload.featuredOnSite : (existing ? !!existing.featuredOnSite : true),
+      shortVideoScript: String(payload.shortVideoScript !== undefined ? payload.shortVideoScript : ((existing && existing.shortVideoScript) || '')),
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (existing) Object.assign(existing, doc);
+    else db.cases.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, caseItem: existing || doc };
+  }
+
+  function buildDispatchUrl(tenantId, code) {
+    const base = getPublicBaseUrl() || 'https://vip.example.com';
+    return `${base}/?t=${encodeURIComponent(String(tenantId || ''))}&l=${encodeURIComponent(String(code || ''))}`;
   }
 
   async function manageStudioStaff(targetTenantId, op, payload = {}) {
@@ -1259,7 +2074,8 @@
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
     uploadDeliverableFile, getFileTempUrl, generateWxacode, resetDemoDb,
-    getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl,
-    listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite
+    getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
+    listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
+    saveSiteConfig, manageProduct, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
   };
 });

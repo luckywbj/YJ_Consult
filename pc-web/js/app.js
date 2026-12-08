@@ -8,12 +8,14 @@
   const state = {
     loginType: 'studio', // 'studio' | 'platform'
     inspectTenantId: '', // 平台超管巡检某工作室时非空
-    view: 'board', // 平台视角：platform_overview | platform_templates | settings；工作室视角：board | cockpit | brand | scripts | radar | accounts | settings
+    studioModule: 'service', // 'acquisition' | 'service'
+    view: 'svc_management',
     platformData: { user: null, tenants: [], totalProjects: 0, totalPaid: 0 },
     studioData: {
-      user: null, tenant: null, brandConfig: {}, brochureConfig: null,
+      user: null, tenant: null, brandConfig: {}, brochureConfig: null, siteConfig: null, caseTags: [],
       projects: [], staffUsers: [], clientPasswords: {},
-      visitorStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 }, visitors: []
+      visitorStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 }, visitors: [],
+      products: [], circles: [], leadMagnets: [], dispatchLinks: [], cases: []
     },
     boardStepFilter: 0,
     boardSearch: '',
@@ -23,7 +25,45 @@
     cockpitTaskFilter: 'all',
     expandedModules: { mod_01: true, mod_02: true, mod_03: true },
     scriptSearch: '',
-    scriptStudentId: ''
+    scriptStudentId: '',
+    // 服务模块状态
+    svcMgmtTab: 'active', // 'active' | 'completed' | 'all'
+    svcMgmtProductFilter: '',
+    svcMgmtSearch: '',
+    svcMgmtOwner: '',
+    svcMgmtStar: '',
+    svcMgmtStep: 0,
+    svcProductTab: 'online', // 'online' | 'offline'
+    svcProductViewMode: 'card', // 'card' | 'table'
+    svcProductSearch: '',
+    designProductId: '',
+    designDraft: null,
+    designStageId: '',
+    designNodeId: '',
+    svcCircleTab: 'mine', // 'mine' | 'all'
+    svcCircleStatus: 'active', // 'active' | 'stopped' | 'all'
+    svcCircleSearch: '',
+    // 获客模块状态（无分销）
+    acqSiteTopTab: 'content', // 'content' | 'skin'
+    acqSiteSubTab: 'home', // 'home' | 'cases' | 'learn' | 'mine'
+    acqSiteSelectedSection: 'hero', // 'hero' | 'companyIntro' | 'featuredProducts' | 'brandHonors' | 'serviceCompare' | 'brochure'
+    acqSiteSelectedMineSection: 'mineHero', // 'mineHero' | 'mineQuick' | 'mineAdvisor' | 'mineTools'
+    acqSiteDirty: false,
+    acqSiteDraft: null,
+    acqSurveySearch: '',
+    acqSurveyStatus: '',
+    acqSurveyType: '',
+    acqEvalSearch: '',
+    acqEvalStatus: '',
+    acqCourseSearch: '',
+    acqLinkSearch: '',
+    acqLinkEnabled: '',
+    acqLinkTargetType: '',
+    acqLinkPlatform: '',
+    acqLinkOwner: '',
+    acqCaseSearch: '',
+    acqCaseTag: '',
+    acqCaseProduct: ''
   };
 
   function escapeHtml(str) {
@@ -188,6 +228,10 @@
     API.detectLocalProxy().then(updateLoginHint);
   }
 
+  const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
+  const SVC_VIEWS = ['svc_management', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_circles', 'board'];
+  const SHARED_STUDIO_VIEWS = ['accounts', 'settings'];
+
   function enterMainApp() {
     document.getElementById('loginView').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
@@ -195,8 +239,9 @@
     const sess = API.getSession();
     if (sess && sess.user && sess.user.role === 'platform' && !state.inspectTenantId) {
       state.view = 'platform_overview';
-    } else if (!['board', 'cockpit', 'brand', 'scripts', 'radar', 'accounts', 'settings'].includes(state.view)) {
-      state.view = 'board';
+    } else if (![...ACQ_VIEWS, ...SVC_VIEWS, ...SHARED_STUDIO_VIEWS].includes(state.view)) {
+      state.studioModule = 'service';
+      state.view = 'svc_management';
     }
     refreshCurrentPortal(true);
   }
@@ -209,6 +254,8 @@
         const res = await API.loadStudioDashboard(getActiveTenantId());
         res.projects = (res.projects || []).map(ensureProjectStructure);
         state.studioData = res;
+        state.acqSiteDraft = null;
+        state.acqSiteDirty = false;
         if (res.projects.length > 0 && !res.projects.some(p => p.id === state.selectedProjectId)) {
           state.selectedProjectId = res.projects[0].id;
         }
@@ -248,8 +295,10 @@
 
     const navEl = document.getElementById('sidebarNav');
     const primaryBtn = document.getElementById('btnTopbarPrimary');
+    const topModuleNav = document.getElementById('studioModuleNav');
 
     if (platformMode) {
+      if (topModuleNav) topModuleNav.classList.add('hidden');
       const tenantsCount = (state.platformData.tenants || []).length;
       navEl.innerHTML = `
         <div class="nav-item ${state.view === 'platform_overview' ? 'active' : ''}" data-view="platform_overview">
@@ -276,43 +325,159 @@
       };
       document.getElementById('topbarTitle').textContent = titleMap[state.view] || '平台总控台';
     } else {
-      const pCount = (state.studioData.projects || []).length;
-      navEl.innerHTML = `
-        <div class="nav-item ${state.view === 'board' ? 'active' : ''}" data-view="board">
-          <span>📊 工作室交付看板</span><span class="nav-count">${pCount}</span>
-        </div>
-        <div class="nav-item ${state.view === 'cockpit' ? 'active' : ''}" data-view="cockpit">
-          <span>🧭 学员陪跑驾驶舱</span>
-        </div>
-        <div class="nav-item ${state.view === 'brand' ? 'active' : ''}" data-view="brand">
-          <span>🎨 品牌装修与获客码</span>
-        </div>
-        <div class="nav-item ${state.view === 'scripts' ? 'active' : ''}" data-view="scripts">
-          <span>💬 工作室话术与SOP库</span>
-        </div>
-        <div class="nav-item ${state.view === 'radar' ? 'active' : ''}" data-view="radar">
-          <span>📡 本工作室获客雷达</span>
-        </div>
-        <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
-          <span>🔐 助教与学员账号</span>
-        </div>
-        <div class="nav-item ${state.view === 'settings' ? 'active' : ''}" data-view="settings">
-          <span>☁️ 云开发连接设置</span>
-        </div>
-      `;
-      primaryBtn.classList.remove('hidden');
-      primaryBtn.textContent = '+ 新建学员建档';
-      primaryBtn.onclick = openNewStudentModal;
+      if (ACQ_VIEWS.includes(state.view)) state.studioModule = 'acquisition';
+      else if (SVC_VIEWS.includes(state.view)) state.studioModule = 'service';
+
+      if (topModuleNav) {
+        topModuleNav.classList.remove('hidden');
+        topModuleNav.innerHTML = `
+          <button type="button" class="tm-tab ${state.studioModule === 'acquisition' ? 'active' : ''}" data-module="acquisition">🧲 获客</button>
+          <button type="button" class="tm-tab ${state.studioModule === 'service' ? 'active' : ''}" data-module="service">🎯 服务</button>
+        `;
+        topModuleNav.querySelectorAll('.tm-tab').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const mod = btn.dataset.module;
+            state.studioModule = mod;
+            if (mod === 'acquisition') {
+              if (!ACQ_VIEWS.includes(state.view)) state.view = 'acq_site';
+            } else {
+              if (!SVC_VIEWS.includes(state.view)) state.view = 'svc_management';
+            }
+            renderShell();
+          });
+        });
+      }
+
+      const projects = state.studioData.projects || [];
+      const activeSvcCount = projects.filter(p => (p.serviceStatus || (Number(p.currentStep) === 5 ? 'completed' : 'active')) !== 'completed').length;
+      const onlineProdCount = (state.studioData.products || []).filter(p => p.status === 'online').length;
+      const activeCircleCount = (state.studioData.circles || []).filter(c => c.status === 'active').length;
+      const pendingCaseCount = (state.studioData.cases || []).filter(c => c.status === 'pending').length;
+
+      if (state.studioModule === 'acquisition') {
+        navEl.innerHTML = `
+          <div class="nav-group-label">展示</div>
+          <div class="nav-item ${state.view === 'acq_site' ? 'active' : ''}" data-view="acq_site">
+            <span>🏠 官网</span>
+          </div>
+          <div class="nav-group-label">引流品</div>
+          <div class="nav-item ${state.view === 'acq_surveys' ? 'active' : ''}" data-view="acq_surveys">
+            <span>📝 问卷</span>
+          </div>
+          <div class="nav-item ${state.view === 'acq_evaluations' ? 'active' : ''}" data-view="acq_evaluations">
+            <span>🧪 测评</span>
+          </div>
+          <div class="nav-item ${state.view === 'acq_courses' ? 'active' : ''}" data-view="acq_courses">
+            <span>🎓 课程</span>
+          </div>
+          <div class="nav-group-label">分享</div>
+          <div class="nav-item ${state.view === 'acq_links' ? 'active' : ''}" data-view="acq_links">
+            <span>🔗 链接管理</span>
+          </div>
+          <div class="nav-item ${state.view === 'radar' ? 'active' : ''}" data-view="radar">
+            <span>📡 获客雷达</span>
+          </div>
+          <div class="nav-group-label">案例库</div>
+          <div class="nav-item ${state.view === 'acq_cases_pending' ? 'active' : ''}" data-view="acq_cases_pending">
+            <span>⏳ 待审核</span>${pendingCaseCount > 0 ? `<span class="nav-count">${pendingCaseCount}</span>` : ''}
+          </div>
+          <div class="nav-item ${state.view === 'acq_cases_all' ? 'active' : ''}" data-view="acq_cases_all">
+            <span>🏆 全部案例</span>
+          </div>
+          <div class="nav-item ${state.view === 'acq_case_tags' ? 'active' : ''}" data-view="acq_case_tags">
+            <span>🏷️ 标签设置</span>
+          </div>
+          <div class="nav-group-label">工作台设置</div>
+          <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
+            <span>🔐 助教与学员账号</span>
+          </div>
+          <div class="nav-item ${state.view === 'settings' ? 'active' : ''}" data-view="settings">
+            <span>☁️ 云开发连接设置</span>
+          </div>
+        `;
+      } else {
+        navEl.innerHTML = `
+          <div class="nav-group-label">业务处理</div>
+          <div class="nav-item ${state.view === 'svc_management' ? 'active' : ''}" data-view="svc_management">
+            <span>📋 服务管理</span><span class="nav-count">${activeSvcCount}</span>
+          </div>
+          <div class="nav-item ${state.view === 'cockpit' ? 'active' : ''}" data-view="cockpit">
+            <span>🧭 学员陪跑驾驶舱</span>
+          </div>
+          <div class="nav-item ${state.view === 'scripts' ? 'active' : ''}" data-view="scripts">
+            <span>💬 话术与 SOP 库</span>
+          </div>
+          <div class="nav-group-label">服务内容</div>
+          <div class="nav-item ${(state.view === 'svc_products' || state.view === 'svc_product_design') ? 'active' : ''}" data-view="svc_products">
+            <span>📦 产品管理</span><span class="nav-count">${onlineProdCount}</span>
+          </div>
+          <div class="nav-group-label">运营服务</div>
+          <div class="nav-item ${state.view === 'svc_circles' ? 'active' : ''}" data-view="svc_circles">
+            <span>🌐 圈子运营</span><span class="nav-count">${activeCircleCount}</span>
+          </div>
+          <div class="nav-group-label">工作台设置</div>
+          <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
+            <span>🔐 助教与学员账号</span>
+          </div>
+          <div class="nav-item ${state.view === 'settings' ? 'active' : ''}" data-view="settings">
+            <span>☁️ 云开发连接设置</span>
+          </div>
+        `;
+      }
+
+      const studioPrefix = tenant.studioName || '工作室';
       const titleMap = {
-        board: `${tenant.studioName || '工作室'} · 交付看板`,
-        cockpit: `${tenant.studioName || '工作室'} · 学员陪跑驾驶舱`,
-        brand: `${tenant.studioName || '工作室'} · 独立品牌与名片装修`,
-        scripts: `${tenant.studioName || '工作室'} · 话术与陪跑 SOP`,
-        radar: `${tenant.studioName || '工作室'} · 电子宣传单获客雷达`,
-        accounts: `${tenant.studioName || '工作室'} · 助教与学员账号`,
+        svc_management: `${studioPrefix} · 服务管理`,
+        cockpit: `${studioPrefix} · 学员陪跑驾驶舱`,
+        scripts: `${studioPrefix} · 话术与陪跑 SOP`,
+        svc_products: `${studioPrefix} · 产品管理`,
+        svc_product_design: `${studioPrefix} · 产品设计器`,
+        svc_circles: `${studioPrefix} · 圈子运营`,
+        acq_site: `${studioPrefix} · 官网装修`,
+        acq_surveys: `${studioPrefix} · 问卷引流`,
+        acq_evaluations: `${studioPrefix} · 测评引流`,
+        acq_courses: `${studioPrefix} · 课程引流`,
+        acq_links: `${studioPrefix} · 链接管理`,
+        radar: `${studioPrefix} · 获客雷达`,
+        acq_cases_pending: `${studioPrefix} · 待审核案例`,
+        acq_cases_all: `${studioPrefix} · 全部案例库`,
+        acq_case_tags: `${studioPrefix} · 案例标签设置`,
+        accounts: `${studioPrefix} · 助教与学员账号`,
         settings: '微信云开发连接设置'
       };
       document.getElementById('topbarTitle').textContent = titleMap[state.view] || '工作室工作台';
+
+      primaryBtn.classList.add('hidden');
+      primaryBtn.onclick = null;
+      if (['svc_management', 'cockpit', 'board'].includes(state.view)) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建学员建档';
+        primaryBtn.onclick = openNewStudentModal;
+      } else if (state.view === 'svc_products' && window.YZService) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建产品';
+        primaryBtn.onclick = () => window.YZService.openProductModal(null, moduleCtx());
+      } else if (state.view === 'svc_circles' && window.YZService) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建圈子';
+        primaryBtn.onclick = () => window.YZService.openCircleModal(null, moduleCtx());
+      } else if (state.view === 'acq_surveys' && window.YZAcquisition) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建问卷';
+        primaryBtn.onclick = () => window.YZAcquisition.openLeadMagnetModal('survey', null, moduleCtx());
+      } else if (state.view === 'acq_evaluations' && window.YZAcquisition) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建测评';
+        primaryBtn.onclick = () => window.YZAcquisition.openLeadMagnetModal('evaluation', null, moduleCtx());
+      } else if (state.view === 'acq_links' && window.YZAcquisition) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建投放链接';
+        primaryBtn.onclick = () => window.YZAcquisition.openLinkModal(null, moduleCtx());
+      } else if (state.view === 'acq_cases_all' && window.YZAcquisition) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 新建案例';
+        primaryBtn.onclick = () => window.YZAcquisition.openCaseModal(null, moduleCtx());
+      }
     }
 
     navEl.querySelectorAll('.nav-item').forEach(el => {
@@ -326,13 +491,42 @@
     if (state.view === 'platform_overview') renderPlatformOverview(container);
     else if (state.view === 'platform_invites') renderPlatformInvites(container);
     else if (state.view === 'platform_templates') renderPlatformTemplates(container);
-    else if (state.view === 'board') renderBoardView(container);
     else if (state.view === 'cockpit') renderCockpitView(container);
-    else if (state.view === 'brand') renderBrandView(container);
     else if (state.view === 'scripts') renderScriptsView(container);
     else if (state.view === 'radar') renderRadarView(container);
     else if (state.view === 'accounts') renderAccountsView(container);
     else if (state.view === 'settings') renderSettingsView(container);
+    else if (window.YZService && ['svc_management', 'svc_products', 'svc_product_design', 'svc_circles', 'board'].includes(state.view)) {
+      window.YZService.render(state.view === 'board' ? 'svc_management' : state.view, container, moduleCtx());
+    } else if (window.YZAcquisition && ACQ_VIEWS.includes(state.view)) {
+      window.YZAcquisition.render(state.view, container, moduleCtx());
+    } else if (state.view === 'brand' && window.YZAcquisition) {
+      window.YZAcquisition.render('acq_site', container, moduleCtx());
+    } else {
+      renderBoardView(container);
+    }
+  }
+
+  function moduleCtx() {
+    return {
+      state,
+      API,
+      WF,
+      escapeHtml,
+      showToast,
+      copyText,
+      openModal,
+      closeModal,
+      getActiveTenantId,
+      canManageCurrentStudio,
+      refreshCurrentPortal,
+      renderShell,
+      openNewStudentModal,
+      confirmAndDeleteProject,
+      openTenantQrModal,
+      openPromoPosterModal,
+      replaceProjectInState
+    };
   }
 
   // ==================== 平台视角 1：总控台入驻工作室总览 ====================
@@ -402,8 +596,8 @@
                 </td>
                 <td>
                   ${(t.pendingReplies || 0) > 0
-                    ? `<span class="badge badge-red">${t.pendingReplies} 条待回</span>`
-                    : '<span class="badge badge-done">已全部响应</span>'}
+        ? `<span class="badge badge-red">${t.pendingReplies} 条待回</span>`
+        : '<span class="badge badge-done">已全部响应</span>'}
                 </td>
                 <td style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button class="btn btn-primary btn-sm js-inspect-tenant" data-id="${escapeHtml(t.tenantId)}">巡检进入 ›</button>
@@ -423,7 +617,8 @@
     container.querySelectorAll('.js-inspect-tenant').forEach(btn => {
       btn.addEventListener('click', async () => {
         state.inspectTenantId = btn.dataset.id;
-        state.view = 'board';
+        state.studioModule = 'service';
+        state.view = 'svc_management';
         await refreshCurrentPortal(true);
         showToast('已切入巡检工作室视角');
       });
@@ -567,8 +762,8 @@
           </div>
           <div style="margin-top:8px;font-size:12px;line-height:1.7;color:${isLocalBase ? '#8a4f0a' : '#227447'};">
             ${isLocalBase
-              ? '⚠️ 当前是本机地址：手机微信扫码无法访问。请把 pc-web 部署到已备案的 HTTPS 公网域名后，在此填入该域名（也可在 pc-web/.env.local 里设置 PUBLIC_BASE_URL）。'
-              : '✅ 已使用公网域名生成注册链接，导师手机微信扫码即可打开。'}
+        ? '⚠️ 当前是本机地址：手机微信扫码无法访问。请把 pc-web 部署到已备案的 HTTPS 公网域名后，在此填入该域名（也可在 pc-web/.env.local 里设置 PUBLIC_BASE_URL）。'
+        : '✅ 已使用公网域名生成注册链接，导师手机微信扫码即可打开。'}
           </div>
         </div>
       </div>
@@ -580,11 +775,11 @@
           </thead>
           <tbody>
             ${invites.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;">暂无邀请码，点击右上角「生成销售邀请码」</td></tr>' : invites.map(inv => {
-              const st = inviteStateInfo(inv);
-              const used = Number(inv.usedCount) || 0;
-              const max = Number(inv.maxUses) || 1;
-              const records = inv.usedRecords || [];
-              return `
+          const st = inviteStateInfo(inv);
+          const used = Number(inv.usedCount) || 0;
+          const max = Number(inv.maxUses) || 1;
+          const records = inv.usedRecords || [];
+          return `
                 <tr>
                   <td><code style="font-size:13px;font-weight:700;">${escapeHtml(inv.code)}</code><div style="font-size:11px;color:#9a8f84;margin-top:3px;">${escapeHtml(inv.createTime || '')}</div></td>
                   <td><strong>${escapeHtml(inv.salesName)}</strong>${inv.salesPhone ? `<div style="font-size:12px;color:#7a6f64;">${escapeHtml(inv.salesPhone)}</div>` : ''}</td>
@@ -602,7 +797,7 @@
                   </td>
                 </tr>
               `;
-            }).join('')}
+        }).join('')}
           </tbody>
         </table>
       </div>
@@ -805,9 +1000,9 @@
           <div class="pill-tabs" id="boardStepPills">
             <button class="pill-tab ${state.boardStepFilter === 0 ? 'active' : ''}" data-step="0">全部 (${projects.length})</button>
             ${WF.DELIVERY_STEPS.map(s => {
-              const cnt = projects.filter(p => Number(p.currentStep) === s.step).length;
-              return `<button class="pill-tab ${state.boardStepFilter === s.step ? 'active' : ''}" data-step="${s.step}">${s.code} ${s.title} (${cnt})</button>`;
-            }).join('')}
+      const cnt = projects.filter(p => Number(p.currentStep) === s.step).length;
+      return `<button class="pill-tab ${state.boardStepFilter === s.step ? 'active' : ''}" data-step="${s.step}">${s.code} ${s.title} (${cnt})</button>`;
+    }).join('')}
           </div>
           <input id="boardSearchInput" class="form-control" style="max-width:250px;" placeholder="搜索学员姓名/手机号/行业..." value="${escapeHtml(state.boardSearch)}" />
         </div>
@@ -826,8 +1021,8 @@
           </thead>
           <tbody>
             ${filtered.length === 0 ? '<tr><td colspan="7" style="text-align:center;color:#999;padding:30px;">暂无符合条件的学员档案</td></tr>' : filtered.map(p => {
-              const st = WF.calcProjectStats(p);
-              return `
+      const st = WF.calcProjectStats(p);
+      return `
                 <tr>
                   <td>
                     <div style="font-weight:700;">${escapeHtml(p.name)} <span style="font-size:12px;color:#888;">(${escapeHtml(p.phone)})</span></div>
@@ -850,7 +1045,7 @@
                   </td>
                 </tr>
               `;
-            }).join('')}
+    }).join('')}
           </tbody>
         </table>
       </div>
@@ -891,8 +1086,8 @@
           <div style="font-weight:700;font-size:14px;margin-bottom:8px;">本工作室学员 (${projects.length})</div>
           <input id="cockpitSearchInput" class="form-control" style="padding:7px 10px;font-size:13px;" placeholder="搜索姓名/手机号..." value="${escapeHtml(state.cockpitSearch)}" />
           ${sideProjects.map(p => {
-            const st = WF.calcProjectStats(p);
-            return `
+      const st = WF.calcProjectStats(p);
+      return `
               <div class="student-card ${p.id === proj.id ? 'active' : ''} js-select-student" data-id="${escapeHtml(p.id)}">
                 <div class="sc-top">
                   <span class="sc-name">${escapeHtml(p.name)}</span>
@@ -905,7 +1100,7 @@
                 </div>
               </div>
             `;
-          }).join('')}
+    }).join('')}
         </aside>
 
         <div>
@@ -923,9 +1118,9 @@
 
             <div class="step-track">
               ${WF.DELIVERY_STEPS.map(s => {
-                const cls = Number(proj.currentStep) === s.step ? 'current' : (Number(proj.currentStep) > s.step ? 'passed' : '');
-                return `<button type="button" class="step-node-btn ${cls} js-set-step" data-step="${s.step}"><div style="font-size:11px;opacity:0.8;">STEP ${s.code}</div><div style="font-size:13px;font-weight:700;">${s.title}</div></button>`;
-              }).join('')}
+      const cls = Number(proj.currentStep) === s.step ? 'current' : (Number(proj.currentStep) > s.step ? 'passed' : '');
+      return `<button type="button" class="step-node-btn ${cls} js-set-step" data-step="${s.step}"><div style="font-size:11px;opacity:0.8;">STEP ${s.code}</div><div style="font-size:13px;font-weight:700;">${s.title}</div></button>`;
+    }).join('')}
             </div>
           </div>
 
@@ -1077,17 +1272,17 @@
       </div>
 
       ${WF.COCKPIT_MODULES.map(mod => {
-        const tasks = mod.tasks.filter(t => {
-          const st = (progressMap[t.id] && progressMap[t.id].status) || 'pending';
-          if (state.cockpitTaskFilter === 'milestone') return t.isMilestone;
-          if (state.cockpitTaskFilter === 'pending') return st !== 'done';
-          if (state.cockpitTaskFilter === 'done') return st === 'done';
-          return true;
-        });
-        if (!tasks.length) return '';
-        const modDone = mod.tasks.filter(t => (progressMap[t.id] && progressMap[t.id].status) === 'done').length;
-        const expanded = !!state.expandedModules[mod.moduleId];
-        return `
+      const tasks = mod.tasks.filter(t => {
+        const st = (progressMap[t.id] && progressMap[t.id].status) || 'pending';
+        if (state.cockpitTaskFilter === 'milestone') return t.isMilestone;
+        if (state.cockpitTaskFilter === 'pending') return st !== 'done';
+        if (state.cockpitTaskFilter === 'done') return st === 'done';
+        return true;
+      });
+      if (!tasks.length) return '';
+      const modDone = mod.tasks.filter(t => (progressMap[t.id] && progressMap[t.id].status) === 'done').length;
+      const expanded = !!state.expandedModules[mod.moduleId];
+      return `
           <div class="cockpit-mod">
             <div class="cm-header js-toggle-mod" data-mod="${mod.moduleId}">
               <div>
@@ -1098,9 +1293,9 @@
             </div>
             <div class="cm-body ${expanded ? '' : 'hidden'}">
               ${tasks.map(task => {
-                const rec = progressMap[task.id] || { status: 'pending', attachment: '', note: '', rating: null, reviewText: '' };
-                const avg = rec.rating ? ((Number(rec.rating.professional || 5) + Number(rec.rating.attitude || 5) + Number(rec.rating.response || 5) + Number(rec.rating.result || 5)) / 4).toFixed(1) : '';
-                return `
+        const rec = progressMap[task.id] || { status: 'pending', attachment: '', note: '', rating: null, reviewText: '' };
+        const avg = rec.rating ? ((Number(rec.rating.professional || 5) + Number(rec.rating.attitude || 5) + Number(rec.rating.response || 5) + Number(rec.rating.result || 5)) / 4).toFixed(1) : '';
+        return `
                   <div class="task-row">
                     <div class="tr-top">
                       <div>
@@ -1131,11 +1326,11 @@
                     ` : ''}
                   </div>
                 `;
-              }).join('')}
+      }).join('')}
             </div>
           </div>
         `;
-      }).join('')}
+    }).join('')}
     `;
 
     body.querySelectorAll('#cockpitTaskFilters .pill-tab').forEach(btn => {
@@ -1580,10 +1775,10 @@
           <thead><tr><th>学员姓名</th><th>登录手机号</th><th>小程序登录密码</th><th>当前阶段</th><th>操作</th></tr></thead>
           <tbody>
             ${projects.map(p => {
-              const rawPw = passMap[p.phone];
-              const isEncrypted = !rawPw || String(rawPw).includes('加密');
-              const pw = rawPw || (API.getMode() === 'cloud' ? '🔒 已加密保护（支持重置）' : p.phone.slice(-6));
-              return `
+      const rawPw = passMap[p.phone];
+      const isEncrypted = !rawPw || String(rawPw).includes('加密');
+      const pw = rawPw || (API.getMode() === 'cloud' ? '🔒 已加密保护（支持重置）' : p.phone.slice(-6));
+      return `
                 <tr>
                   <td><strong>${escapeHtml(p.name)}</strong></td>
                   <td>${escapeHtml(p.phone)}</td>
@@ -1595,7 +1790,7 @@
                   </td>
                 </tr>
               `;
-            }).join('')}
+    }).join('')}
           </tbody>
         </table>
       </div>
@@ -1732,7 +1927,60 @@
     });
   }
 
+  function openPromoPosterModal(opts = {}) {
+    const tenant = state.studioData.tenant || {};
+    const brandTitle = opts.brandTitle || tenant.studioName || '臻言咨询';
+    const subtitleText = opts.subtitleText || `邀请您体验【${opts.productTitle || '精选内容'}】`;
+    const url = opts.url || '';
+    const footerText = opts.footerText || '';
+    openModal(
+      opts.modalTitle || `推广海报 · ${opts.productTitle || brandTitle}`,
+      `
+        <div style="text-align:center;">
+          <canvas id="promoPosterCanvas" style="width:300px;max-width:100%;height:auto;border-radius:10px;box-shadow:0 6px 24px rgba(24,20,17,0.12);"></canvas>
+          <div id="promoPosterErr" style="display:none;color:#a93b33;font-size:13px;margin-top:10px;"></div>
+        </div>
+        <div class="form-group" style="margin-top:14px;">
+          <label class="form-label">推广短链（可直接投放到视频号 / 小红书 / 抖音 / 私域社群）</label>
+          <input class="form-control" readonly value="${escapeHtml(url)}" />
+        </div>
+      `,
+      `<button class="btn btn-outline" id="mCancel">关闭</button>
+       <button class="btn btn-outline" id="btnPromoCopy">📋 复制链接</button>
+       <button class="btn btn-primary" id="btnPromoDownload">💾 下载推广海报</button>`
+    );
+    const canvas = document.getElementById('promoPosterCanvas');
+    try {
+      window.SimpleQRCode.renderInvitePoster(canvas, {
+        brandTitle,
+        productTitle: opts.productTitle || '精选课程',
+        subtitleText,
+        inviteUrl: url,
+        footerText
+      });
+    } catch (err) {
+      canvas.style.display = 'none';
+      const errEl = document.getElementById('promoPosterErr');
+      errEl.style.display = 'block';
+      errEl.textContent = (err && err.message) || '海报生成失败';
+    }
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('btnPromoCopy').addEventListener('click', () => copyText(url, '已复制推广链接'));
+    document.getElementById('btnPromoDownload').addEventListener('click', () => {
+      if (canvas.style.display === 'none') { showToast('海报尚未生成成功'); return; }
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `推广海报-${(opts.productTitle || 'promo').replace(/[^\w\-\u4e00-\u9fa5]/g, '')}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+  }
+
   function openNewStudentModal() {
+    const products = state.studioData.products || [];
+    const tenant = state.studioData.tenant || {};
+    const defaultOwner = tenant.mentorName || '主理人';
     openModal(
       '本工作室 · 新建陪跑学员档案',
       `
@@ -1741,6 +1989,24 @@
           <div class="form-group"><label class="form-label">绑定手机号 *</label><input id="nsPhone" class="form-control" placeholder="11位手机号" /></div>
           <div class="form-group"><label class="form-label">所在行业 *</label><input id="nsInd" class="form-control" placeholder="如：轻医美 / 财税" /></div>
           <div class="form-group"><label class="form-label">初始密码（留空默认后6位）</label><input id="nsPass" class="form-control" /></div>
+          <div class="form-group"><label class="form-label">关联服务产品</label>
+            <select id="nsProduct" class="form-control">
+              <option value="">默认 · IP实战陪跑营</option>
+              ${products.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-price="${Number(p.price) || 0}">${escapeHtml(p.name)} (¥${Number(p.price) || 0})</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">负责人 / 星级</label>
+            <div style="display:flex;gap:8px;">
+              <input id="nsOwner" class="form-control" value="${escapeHtml(defaultOwner)}" style="flex:1;" />
+              <select id="nsStar" class="form-control" style="width:95px;">
+                <option value="5" selected>5 星</option>
+                <option value="4">4 星</option>
+                <option value="3">3 星</option>
+                <option value="2">2 星</option>
+                <option value="1">1 星</option>
+              </select>
+            </div>
+          </div>
         </div>
         <div class="form-group"><label class="form-label">核心痛点备注</label><textarea id="nsProb" class="form-control"></textarea></div>
       `,
@@ -1749,12 +2015,23 @@
     document.getElementById('mCancel').addEventListener('click', closeModal);
     document.getElementById('mCreateProj').addEventListener('click', async () => {
       try {
+        const prodSel = document.getElementById('nsProduct');
+        const opt = prodSel.options[prodSel.selectedIndex];
+        const prodId = prodSel.value;
+        const prodName = prodId && opt ? opt.dataset.name : 'IP实战陪跑营 · 年度全案';
+        const prodPrice = prodId && opt ? Number(opt.dataset.price) : 128000;
         const res = await API.createProject(getActiveTenantId(), {
           name: document.getElementById('nsName').value,
           phone: document.getElementById('nsPhone').value,
           industry: document.getElementById('nsInd').value,
           clientPassword: document.getElementById('nsPass').value,
-          problem: document.getElementById('nsProb').value
+          problem: document.getElementById('nsProb').value,
+          productId: prodId,
+          productName: prodName,
+          type: prodName,
+          totalPrice: prodPrice || 128000,
+          ownerName: document.getElementById('nsOwner').value.trim() || defaultOwner,
+          starLevel: Number(document.getElementById('nsStar').value) || 5
         });
         closeModal();
         state.selectedProjectId = res.project.id;

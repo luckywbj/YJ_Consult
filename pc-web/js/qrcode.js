@@ -510,7 +510,7 @@
     fitFont(ctx, brandTitle, 250, 16, '700', FONT);
     ctx.fillText(brandTitle, 104, 58);
     ctx.fillStyle = '#8b919c';
-    var sub = '邀请您加入【' + productTitle + '】';
+    var sub = opts.subtitleText || ('邀请您加入【' + productTitle + '】');
     fitFont(ctx, sub, 250, 14, '400', FONT);
     ctx.fillText(sub, 104, 82);
 
@@ -535,14 +535,18 @@
     ctx.fillText('若微信识别二维码被拦截', W / 2, tipY);
     ctx.fillText('请尝试复制链接通过浏览器打开', W / 2, tipY + 22);
 
-    // 页脚：邀请码 / 销售
-    var footer = [];
-    if (opts.inviteCode) footer.push('邀请码 ' + opts.inviteCode);
-    if (opts.salesName) footer.push('专属销售：' + opts.salesName);
-    if (footer.length) {
+    // 页脚：邀请码 / 销售或自定义页脚
+    var footerStr = opts.footerText ? String(opts.footerText) : '';
+    if (!footerStr) {
+      var footer = [];
+      if (opts.inviteCode) footer.push('邀请码 ' + opts.inviteCode);
+      if (opts.salesName) footer.push('专属销售：' + opts.salesName);
+      footerStr = footer.join('  ·  ');
+    }
+    if (footerStr) {
       ctx.fillStyle = '#c0c5cd';
       ctx.font = '400 11px ' + FONT;
-      ctx.fillText(footer.join('  ·  '), W / 2, H - 34);
+      ctx.fillText(footerStr, W / 2, H - 34);
     }
 
     return qr;
