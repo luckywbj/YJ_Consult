@@ -146,6 +146,13 @@
     state.inspectTenantId = '';
     document.getElementById('loginView').classList.remove('hidden');
     document.getElementById('appShell').classList.add('hidden');
+    const qPhone = new URLSearchParams(window.location.search).get('phone');
+    const userInput = document.getElementById('loginUsername');
+    if (qPhone && userInput && !userInput.value) {
+      const studioTab = document.querySelector('#loginRoleTabs .lr-tab[data-type="studio"]');
+      if (studioTab) studioTab.click();
+      userInput.value = qPhone;
+    }
     if (PRODUCTION_MODE) {
       document.getElementById('demoFillRow').classList.add('hidden');
     }
@@ -248,6 +255,9 @@
         <div class="nav-item ${state.view === 'platform_overview' ? 'active' : ''}" data-view="platform_overview">
           <span>🏛️ 入驻工作室总览</span><span class="nav-count">${tenantsCount}</span>
         </div>
+        <div class="nav-item ${state.view === 'platform_invites' ? 'active' : ''}" data-view="platform_invites">
+          <span>🎫 销售发码入驻</span>
+        </div>
         <div class="nav-item ${state.view === 'platform_templates' ? 'active' : ''}" data-view="platform_templates">
           <span>📚 标准交付母版库</span>
         </div>
@@ -260,6 +270,7 @@
       primaryBtn.onclick = openCreateTenantModal;
       const titleMap = {
         platform_overview: '臻言咨询 · 平台总控台大盘',
+        platform_invites: '销售邀请码与导师扫码入驻海报',
         platform_templates: '平台标准交付流程母版（10步运营 + 12大板块）',
         settings: '微信云开发连接与部署设置'
       };
@@ -313,6 +324,7 @@
 
     const container = document.getElementById('mainAppContent');
     if (state.view === 'platform_overview') renderPlatformOverview(container);
+    else if (state.view === 'platform_invites') renderPlatformInvites(container);
     else if (state.view === 'platform_templates') renderPlatformTemplates(container);
     else if (state.view === 'board') renderBoardView(container);
     else if (state.view === 'cockpit') renderCockpitView(container);
@@ -377,6 +389,7 @@
               <tr>
                 <td>
                   <div style="font-weight:700;color:#181411;">${escapeHtml(t.studioName)}</div>
+                  ${t.invitedBy && t.invitedBy.salesName ? `<div style="margin-top:3px;"><span class="badge badge-gold" style="font-size:11px;">销售：${escapeHtml(t.invitedBy.salesName)}</span></div>` : ''}
                   <div style="font-size:12px;color:#7a6f64;">首席导师：${escapeHtml(t.mentorName)} ｜ <code>${escapeHtml(t.tenantId)}</code></div>
                 </td>
                 <td>${escapeHtml(t.ownerPhone)}</td>
@@ -497,6 +510,219 @@
     document.getElementById('ptQrPage').addEventListener('change', loadQr);
     document.getElementById('ptQrEnv').addEventListener('change', loadQr);
     loadQr();
+  }
+
+  // ==================== 平台视角：销售邀请码 → 导师扫码注册 → 自动开通工作室 ====================
+  const INVITE_PLAN_OPTIONS = ['标准独立品牌版', '旗舰私董交付版', '机构合伙人版'];
+  const INVITE_PRESET_OPTIONS = [
+    { key: 'yanjie', name: '商业咨询 / 知识 IP' },
+    { key: 'finance', name: '财税 / 股权 / 法律' },
+    { key: 'aesthetics', name: '美业 / 大健康' }
+  ];
+
+  function localTodayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function inviteStateInfo(inv) {
+    if (inv.status !== 'active') return { cls: 'badge-red', label: '已停用' };
+    if (inv.expireAt && String(inv.expireAt) < localTodayStr()) return { cls: 'badge-red', label: '已过期' };
+    if ((Number(inv.usedCount) || 0) >= (Number(inv.maxUses) || 1)) return { cls: 'badge-pending', label: '已用完' };
+    return { cls: 'badge-done', label: '可使用' };
+  }
+
+  async function renderPlatformInvites(container) {
+    container.innerHTML = '<div class="card" style="text-align:center;color:#8d6238;">正在加载销售邀请码...</div>';
+    let invites = [];
+    try {
+      const res = await API.listInvites();
+      invites = res.invites || [];
+    } catch (err) {
+      container.innerHTML = `<div class="card" style="color:#a93b33;">${escapeHtml((err && err.message) || '加载邀请码失败')}</div>`;
+      return;
+    }
+    state.platformInvites = invites;
+    const baseUrl = API.getPublicBaseUrl();
+    const isLocalBase = /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(baseUrl);
+    const presetName = key => (INVITE_PRESET_OPTIONS.find(p => p.key === key) || {}).name || key || '-';
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:280px;">
+            <h3 style="font-size:16px;margin-bottom:6px;">销售发码 → 导师扫码注册 → 自动开通独立工作室</h3>
+            <div style="font-size:12px;color:#7a6f64;line-height:1.7;">
+              ① 点「生成销售邀请码」并保存海报发给买系统的导师；② 导师微信扫码进入手机注册页，填写工作室信息；
+              ③ 注册成功后自动开通独立工作室，页面直接给出 PC 交付后台地址，一键复制到电脑打开登录。
+            </div>
+          </div>
+          <button class="btn btn-primary" id="btnNewInvite">+ 生成销售邀请码</button>
+        </div>
+        <div style="margin-top:14px;padding:12px;border-radius:10px;background:#faf7f1;border:1px solid #e7dfd2;">
+          <div style="font-size:13px;font-weight:600;margin-bottom:6px;">邀请海报二维码与「驾驶舱地址」所用的公网域名</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="inviteBaseUrl" class="form-control" style="flex:1;min-width:260px;" value="${escapeHtml(baseUrl)}" placeholder="https://vip.你的域名.com" />
+            <button class="btn btn-outline btn-sm" id="btnSaveBaseUrl">保存域名</button>
+          </div>
+          <div style="margin-top:8px;font-size:12px;line-height:1.7;color:${isLocalBase ? '#8a4f0a' : '#227447'};">
+            ${isLocalBase
+              ? '⚠️ 当前是本机地址：手机微信扫码无法访问。请把 pc-web 部署到已备案的 HTTPS 公网域名后，在此填入该域名（也可在 pc-web/.env.local 里设置 PUBLIC_BASE_URL）。'
+              : '✅ 已使用公网域名生成注册链接，导师手机微信扫码即可打开。'}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table class="data-table">
+          <thead>
+            <tr><th>邀请码</th><th>归属销售</th><th>开通内容</th><th>已入驻导师</th><th>有效期 / 状态</th><th>操作</th></tr>
+          </thead>
+          <tbody>
+            ${invites.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;">暂无邀请码，点击右上角「生成销售邀请码」</td></tr>' : invites.map(inv => {
+              const st = inviteStateInfo(inv);
+              const used = Number(inv.usedCount) || 0;
+              const max = Number(inv.maxUses) || 1;
+              const records = inv.usedRecords || [];
+              return `
+                <tr>
+                  <td><code style="font-size:13px;font-weight:700;">${escapeHtml(inv.code)}</code><div style="font-size:11px;color:#9a8f84;margin-top:3px;">${escapeHtml(inv.createTime || '')}</div></td>
+                  <td><strong>${escapeHtml(inv.salesName)}</strong>${inv.salesPhone ? `<div style="font-size:12px;color:#7a6f64;">${escapeHtml(inv.salesPhone)}</div>` : ''}</td>
+                  <td style="font-size:12px;line-height:1.7;">${escapeHtml(inv.plan)} · ${Number(inv.days) || 365} 天<br/>模板：${escapeHtml(presetName(inv.presetKey))}<br/><span style="color:#9a8f84;">海报：${escapeHtml(inv.brandTitle)} · ${escapeHtml(inv.productTitle)}</span></td>
+                  <td style="font-size:12px;">
+                    <strong>${used} / ${max}</strong>
+                    ${records.length ? '<div style="margin-top:4px;color:#5c5249;line-height:1.6;">' + records.map(r => `${escapeHtml(r.studioName)}（${escapeHtml(r.ownerPhone)}）`).join('<br/>') + '</div>' : '<div style="color:#9a8f84;">暂无人注册</div>'}
+                  </td>
+                  <td style="font-size:12px;"><span class="badge ${st.cls}">${st.label}</span><div style="margin-top:4px;color:#7a6f64;">至 ${escapeHtml(inv.expireAt || '-')}</div></td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-primary btn-sm js-invite-poster" data-code="${escapeHtml(inv.code)}">🖼️ 邀请海报</button>
+                    <button class="btn btn-outline btn-sm js-invite-copy" data-code="${escapeHtml(inv.code)}">复制链接</button>
+                    <button class="btn btn-outline btn-sm js-invite-toggle" data-code="${escapeHtml(inv.code)}">${inv.status === 'active' ? '停用' : '启用'}</button>
+                    <button class="btn btn-danger btn-sm js-invite-del" data-code="${escapeHtml(inv.code)}">删除</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const reload = () => renderPlatformInvites(document.getElementById('mainAppContent'));
+    document.getElementById('btnNewInvite').addEventListener('click', openCreateInviteModal);
+    document.getElementById('btnSaveBaseUrl').addEventListener('click', () => {
+      const v = document.getElementById('inviteBaseUrl').value.trim();
+      if (v && !/^https?:\/\//i.test(v)) { showToast('域名需以 http:// 或 https:// 开头'); return; }
+      API.setPublicBaseUrl(v);
+      showToast(v ? '已保存公网域名' : '已恢复为当前访问地址');
+      reload();
+    });
+    container.querySelectorAll('.js-invite-poster').forEach(btn => btn.addEventListener('click', () => {
+      const inv = invites.find(x => x.code === btn.dataset.code);
+      if (inv) openInvitePosterModal(inv);
+    }));
+    container.querySelectorAll('.js-invite-copy').forEach(btn => btn.addEventListener('click', () => {
+      copyText(API.buildInviteUrl(btn.dataset.code), '已复制注册链接，可直接发给导师');
+    }));
+    container.querySelectorAll('.js-invite-toggle').forEach(btn => btn.addEventListener('click', async () => {
+      try { await API.toggleInviteStatus(btn.dataset.code); showToast('邀请码状态已更新'); reload(); } catch (err) { showToast(err.message); }
+    }));
+    container.querySelectorAll('.js-invite-del').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('确认删除邀请码 ' + btn.dataset.code + '？已注册的工作室不受影响，但该码将无法再使用。')) return;
+      try { await API.deleteInvite(btn.dataset.code); showToast('已删除'); reload(); } catch (err) { showToast(err.message); }
+    }));
+  }
+
+  function openCreateInviteModal() {
+    openModal(
+      '生成销售邀请码',
+      `
+        <div class="two-col-grid">
+          <div class="form-group"><label class="form-label">销售姓名 *</label><input id="ciSales" class="form-control" placeholder="如：林销售" /></div>
+          <div class="form-group"><label class="form-label">销售手机（选填）</label><input id="ciSalesPhone" class="form-control" placeholder="便于导师联系" /></div>
+          <div class="form-group"><label class="form-label">海报品牌名</label><input id="ciBrand" class="form-control" value="臻言咨询" /></div>
+          <div class="form-group"><label class="form-label">邀请加入的产品名</label><input id="ciProduct" class="form-control" value="CEO驾驶舱" /></div>
+          <div class="form-group"><label class="form-label">开通套餐</label><select id="ciPlan" class="form-control">${INVITE_PLAN_OPTIONS.map(p => `<option value="${p}">${p}</option>`).join('')}</select></div>
+          <div class="form-group"><label class="form-label">工作室有效天数</label><input id="ciDays" class="form-control" type="number" value="365" /></div>
+          <div class="form-group"><label class="form-label">默认行业模板</label><select id="ciPreset" class="form-control">${INVITE_PRESET_OPTIONS.map(p => `<option value="${p.key}">${p.name}</option>`).join('')}</select></div>
+          <div class="form-group"><label class="form-label">可注册次数（1=一人一码）</label><input id="ciMax" class="form-control" type="number" value="1" /></div>
+          <div class="form-group"><label class="form-label">邀请码有效期（天）</label><input id="ciExpire" class="form-control" type="number" value="30" /></div>
+        </div>
+      `,
+      '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mCreateInvite">生成并查看海报</button>'
+    );
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('mCreateInvite').addEventListener('click', async () => {
+      try {
+        const res = await API.createInvite({
+          salesName: document.getElementById('ciSales').value,
+          salesPhone: document.getElementById('ciSalesPhone').value,
+          brandTitle: document.getElementById('ciBrand').value,
+          productTitle: document.getElementById('ciProduct').value,
+          plan: document.getElementById('ciPlan').value,
+          days: Number(document.getElementById('ciDays').value) || 365,
+          presetKey: document.getElementById('ciPreset').value,
+          maxUses: Number(document.getElementById('ciMax').value) || 1,
+          expireDays: Number(document.getElementById('ciExpire').value) || 30
+        });
+        closeModal();
+        showToast('邀请码已生成：' + res.invite.code);
+        await renderPlatformInvites(document.getElementById('mainAppContent'));
+        openInvitePosterModal(res.invite);
+      } catch (err) { showToast(err.message); }
+    });
+  }
+
+  function openInvitePosterModal(inv) {
+    const url = API.buildInviteUrl(inv.code);
+    openModal(
+      `邀请海报 · ${inv.salesName}（${inv.code}）`,
+      `
+        <div style="text-align:center;">
+          <canvas id="invitePosterCanvas" style="width:300px;max-width:100%;height:auto;border-radius:10px;box-shadow:0 6px 24px rgba(24,20,17,0.12);"></canvas>
+          <div id="invitePosterErr" style="display:none;color:#a93b33;font-size:13px;margin-top:10px;"></div>
+        </div>
+        <div class="form-group" style="margin-top:14px;">
+          <label class="form-label">导师注册链接（销售可直接转发）</label>
+          <input id="invitePosterUrl" class="form-control" readonly value="${escapeHtml(url)}" />
+        </div>
+        <div style="font-size:12px;color:#7a6f64;line-height:1.7;">
+          导师扫码后进入手机注册页，注册完成即自动开通独立工作室并拿到 PC 交付后台地址。
+          ${/^https?:\/\/(127\.0\.0\.1|localhost)/i.test(url) ? '<br/><span style="color:#8a4f0a;">⚠️ 当前链接为本机地址，手机微信无法访问；请先在「销售发码入驻」页顶部保存公网域名。</span>' : ''}
+        </div>
+      `,
+      `<button class="btn btn-outline" id="mCancel">关闭</button>
+       <button class="btn btn-outline" id="btnPosterCopy">📋 复制注册链接</button>
+       <button class="btn btn-outline" id="btnPosterOpen">🔗 新窗口体验注册</button>
+       <button class="btn btn-primary" id="btnPosterDownload">💾 下载海报</button>`
+    );
+    const canvas = document.getElementById('invitePosterCanvas');
+    try {
+      window.SimpleQRCode.renderInvitePoster(canvas, {
+        brandTitle: inv.brandTitle,
+        productTitle: inv.productTitle,
+        inviteUrl: url,
+        inviteCode: inv.code,
+        salesName: inv.salesName
+      });
+    } catch (err) {
+      canvas.style.display = 'none';
+      const errEl = document.getElementById('invitePosterErr');
+      errEl.style.display = 'block';
+      errEl.textContent = (err && err.message) || '海报生成失败';
+    }
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('btnPosterCopy').addEventListener('click', () => copyText(url, '已复制注册链接，可直接发给导师'));
+    document.getElementById('btnPosterOpen').addEventListener('click', () => window.open(url, '_blank'));
+    document.getElementById('btnPosterDownload').addEventListener('click', () => {
+      if (canvas.style.display === 'none') { showToast('海报尚未生成成功'); return; }
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `邀请海报-${inv.salesName}-${inv.code}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
   }
 
   // ==================== 平台视角 2：平台标准交付母版库 ====================
@@ -1066,7 +1292,9 @@
   }
 
   function renderProfileTab(body, proj) {
-    const pass = (state.studioData.clientPasswords || {})[proj.phone] || proj.phone.slice(-6);
+    const rawPass = (state.studioData.clientPasswords || {})[proj.phone];
+    const isEncrypted = !rawPass || String(rawPass).includes('加密');
+    const passDisplay = rawPass || (API.getMode() === 'cloud' ? '🔒 已加密保护（支持重置）' : proj.phone.slice(-6));
     body.innerHTML = `
       <div class="card">
         <h3 style="font-size:16px;margin-bottom:14px;">学员基础档案与小程序凭据</h3>
@@ -1078,9 +1306,9 @@
         </div>
         <div class="form-group"><label class="form-label">核心痛点</label><textarea id="profProb" class="form-control">${escapeHtml(proj.problem)}</textarea></div>
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;background:#faf7f1;border-radius:8px;margin-bottom:14px;">
-          <div><strong>小程序登录密码：</strong><span style="color:#8d6238;font-weight:700;">${escapeHtml(pass)}</span></div>
+          <div><strong>小程序登录密码：</strong><span style="color:#8d6238;font-weight:700;">${escapeHtml(passDisplay)}</span></div>
           <div style="display:flex;gap:8px;">
-            <button class="btn btn-outline btn-sm" id="btnProfCopy">📋 复制账号密码</button>
+            ${!isEncrypted ? '<button class="btn btn-outline btn-sm" id="btnProfCopy">📋 复制账号密码</button>' : ''}
             <button class="btn btn-outline btn-sm" id="btnProfReset">🔑 重置密码</button>
           </div>
         </div>
@@ -1099,7 +1327,8 @@
       });
       if (res.ok) { replaceProjectInState(res.project); renderCockpitView(document.getElementById('mainAppContent')); showToast('已保存'); }
     });
-    document.getElementById('btnProfCopy').addEventListener('click', () => copyText(`账号：${proj.phone}  密码：${pass}`, '已复制'));
+    const copyProfBtn = document.getElementById('btnProfCopy');
+    if (copyProfBtn) copyProfBtn.addEventListener('click', () => copyText(`账号：${proj.phone}  密码：${passDisplay}`, '已复制'));
     document.getElementById('btnProfReset').addEventListener('click', () => openResetClientPassModal(proj.phone, proj.name));
     const delProfBtn = document.getElementById('btnDeleteProf');
     if (delProfBtn) delProfBtn.addEventListener('click', () => confirmAndDeleteProject(proj));
@@ -1351,7 +1580,9 @@
           <thead><tr><th>学员姓名</th><th>登录手机号</th><th>小程序登录密码</th><th>当前阶段</th><th>操作</th></tr></thead>
           <tbody>
             ${projects.map(p => {
-              const pw = passMap[p.phone] || p.phone.slice(-6);
+              const rawPw = passMap[p.phone];
+              const isEncrypted = !rawPw || String(rawPw).includes('加密');
+              const pw = rawPw || (API.getMode() === 'cloud' ? '🔒 已加密保护（支持重置）' : p.phone.slice(-6));
               return `
                 <tr>
                   <td><strong>${escapeHtml(p.name)}</strong></td>
@@ -1359,7 +1590,7 @@
                   <td style="color:#8d6238;font-weight:700;">${escapeHtml(pw)}</td>
                   <td><span class="badge badge-gold">${escapeHtml(p.stepName)}</span></td>
                   <td style="white-space:nowrap;">
-                    <button class="btn btn-outline btn-sm js-copy-cpw" data-phone="${escapeHtml(p.phone)}" data-pw="${escapeHtml(pw)}">复制凭据</button>
+                    ${!isEncrypted ? `<button class="btn btn-outline btn-sm js-copy-cpw" data-phone="${escapeHtml(p.phone)}" data-pw="${escapeHtml(pw)}">复制凭据</button>` : ''}
                     ${canManage ? `<button class="btn btn-outline btn-sm js-reset-cpw" data-phone="${escapeHtml(p.phone)}" data-name="${escapeHtml(p.name)}">重置密码</button> <button class="btn btn-danger btn-sm js-del-project" data-id="${escapeHtml(p.id)}">删除学员</button>` : ''}
                   </td>
                 </tr>
@@ -1386,7 +1617,17 @@
   function renderSettingsView(container) {
     const url = API.getCloudUrl();
     const proxy = API.getProxyInfo();
+    const secWarn = proxy.securityWarnings;
+    const hasDefaultSecrets = secWarn && (secWarn.usingDefaultSecret || secWarn.usingDefaultPasscode);
     container.innerHTML = `
+      ${hasDefaultSecrets ? `
+        <div class="card" style="margin-bottom:18px;background:#fdf3e3;border:1px solid #e6b87c;">
+          <strong style="color:#8a4f0a;font-size:14px;">⚠️ 生产安全加固提醒</strong>
+          <div style="font-size:12px;color:#5a4532;margin-top:6px;line-height:1.6;">
+            检测到云函数 <code>consultApi</code> 仍在使用默认${secWarn.usingDefaultSecret ? ' <code>PC_TOKEN_SECRET</code>' : ''}${secWarn.usingDefaultPasscode ? ' <code>PLATFORM_PASSCODE</code>' : ''}。正式对外上线前，请在微信云开发控制台 → 云函数环境变量中设置强随机密钥与正式平台口令，并将 <code>pc-web/js/app.js</code> 顶部的 <code>PRODUCTION_MODE</code> 设为 <code>true</code>。
+          </div>
+        </div>
+      ` : ''}
       <div class="card" style="margin-bottom:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h3 style="font-size:16px;">方式一：微信官方服务端 API 代理（推荐 · 体验版免费互通）</h3>

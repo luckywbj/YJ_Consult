@@ -127,27 +127,31 @@ Page({
         success: (res) => {
           if (res.confirm) {
             wx.showLoading({ title: '正在立项建档...' });
-            setTimeout(() => {
+            consultStore.createOrderAsync({
+              name,
+              phone,
+              industry,
+              ticketBefore,
+              revenueBefore,
+              problem,
+              type: typeOptions[typeIndex],
+              isPaid: true,
+              payType: payMode
+            }).then(ret => {
               wx.hideLoading();
-              const newOrder = consultStore.createOrder({
-                name,
-                phone,
-                industry,
-                ticketBefore,
-                revenueBefore,
-                problem,
-                type: typeOptions[typeIndex],
-                isPaid: true,
-                payType: payMode
-              });
-              this.afterOrderCreated(newOrder, true);
-            }, 500);
+              if (!ret || !ret.ok || !ret.project) {
+                wx.showToast({ title: (ret && ret.msg) || '立项失败', icon: 'none' });
+                return;
+              }
+              this.afterOrderCreated(ret.project, true);
+            });
           }
         }
       });
     } else {
       // 免付定金初审模式
-      const newOrder = consultStore.createOrder({
+      wx.showLoading({ title: '提交申请中...' });
+      consultStore.createOrderAsync({
         name,
         phone,
         industry,
@@ -157,8 +161,14 @@ Page({
         type: typeOptions[typeIndex],
         isPaid: false,
         payType: 'audit'
+      }).then(ret => {
+        wx.hideLoading();
+        if (!ret || !ret.ok || !ret.project) {
+          wx.showToast({ title: (ret && ret.msg) || '提交失败', icon: 'none' });
+          return;
+        }
+        this.afterOrderCreated(ret.project, false);
       });
-      this.afterOrderCreated(newOrder, false);
     }
   },
 

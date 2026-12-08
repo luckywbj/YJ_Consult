@@ -43,6 +43,7 @@ const WX_APP_SECRET = getConfigValue('WX_APP_SECRET', '');
 const WX_CLOUD_ENV = getConfigValue('WX_CLOUD_ENV', 'cloud1-d7gf2c2g59cc2a156');
 const WX_CLOUD_FUNCTION = getConfigValue('WX_CLOUD_FUNCTION', 'consultApi');
 const PORT = Number(process.argv[2] || getConfigValue('PORT', '3280'));
+const PUBLIC_BASE_URL = getConfigValue('PUBLIC_BASE_URL', '').replace(/\/+$/, '');
 
 function isProxyConfigured() {
   if (!WX_APP_ID || !WX_APP_SECRET || !WX_CLOUD_ENV) return false;
@@ -366,7 +367,8 @@ const server = http.createServer(async (req, res) => {
       appId: WX_APP_ID,
       cloudEnv: WX_CLOUD_ENV,
       functionName: WX_CLOUD_FUNCTION,
-      endpoint: '/api/cloud'
+      endpoint: '/api/cloud',
+      publicBaseUrl: PUBLIC_BASE_URL
     });
   }
 

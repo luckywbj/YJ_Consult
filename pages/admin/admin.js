@@ -245,15 +245,17 @@ Page({
   },
 
   unlockAdmin() {
-    const res = this.data.guardPhone
-      ? consultStore.loginAsMentor(this.data.guardPhone, this.data.passInput)
-      : consultStore.loginAsAdmin(this.data.passInput);
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none' });
-      return;
-    }
-    this.loadAdminData();
-    wx.showToast({ title: '已解锁顾问工作台', icon: 'success' });
+    const account = (this.data.guardPhone || '').trim() || ((this.data.tenant && this.data.tenant.ownerPhone) || '');
+    wx.showLoading({ title: '正在验证...' });
+    consultStore.loginAsMentorAsync(account, this.data.passInput).then(res => {
+      wx.hideLoading();
+      if (!res.ok) {
+        wx.showToast({ title: res.msg, icon: 'none' });
+        return;
+      }
+      this.loadAdminData();
+      wx.showToast({ title: '已解锁顾问工作台', icon: 'success' });
+    });
   },
 
   goBackClient() {
@@ -277,15 +279,18 @@ Page({
       confirmText: '确认删除',
       success: (res) => {
         if (!res.confirm) return;
-        const ret = consultStore.deleteProject(proj.id);
-        if (!ret || !ret.ok) {
-          wx.showToast({ title: (ret && ret.msg) || '删除失败', icon: 'none' });
-          return;
-        }
-        this.targetId = '';
-        this.setData({ editingSessionId: '', editingSessionNo: 0 });
-        this.loadAdminData();
-        wx.showToast({ title: '已删除学员档案', icon: 'success' });
+        wx.showLoading({ title: '正在删除...' });
+        consultStore.deleteProjectAsync(proj.id).then(ret => {
+          wx.hideLoading();
+          if (!ret || !ret.ok) {
+            wx.showToast({ title: (ret && ret.msg) || '删除失败', icon: 'none' });
+            return;
+          }
+          this.targetId = '';
+          this.setData({ editingSessionId: '', editingSessionNo: 0 });
+          this.loadAdminData();
+          wx.showToast({ title: '已删除学员档案', icon: 'success' });
+        });
       }
     });
   },
@@ -656,7 +661,8 @@ Page({
       return;
     }
 
-    const newProj = consultStore.createOrder({
+    wx.showLoading({ title: '正在建档...' });
+    consultStore.createOrderAsync({
       name: name.trim(),
       phone: phone.trim(),
       clientPassword: password.trim(),
@@ -668,30 +674,36 @@ Page({
       isPaid: true,
       payType: 'full',
       fromAdmin: true
-    });
-
-    this.targetId = newProj.id;
-    this.setData({
-      adminTab: 0,
-      newClientForm: {
-        name: '',
-        phone: '',
-        password: '',
-        industry: '',
-        planIndex: 0,
-        ticketBefore: '',
-        revenueBefore: '',
-        problem: ''
+    }).then(ret => {
+      wx.hideLoading();
+      if (!ret || !ret.ok || !ret.project) {
+        wx.showToast({ title: (ret && ret.msg) || '建档失败', icon: 'none' });
+        return;
       }
-    });
-    this.loadAdminData();
+      const newProj = ret.project;
+      this.targetId = newProj.id;
+      this.setData({
+        adminTab: 0,
+        newClientForm: {
+          name: '',
+          phone: '',
+          password: '',
+          industry: '',
+          planIndex: 0,
+          ticketBefore: '',
+          revenueBefore: '',
+          problem: ''
+        }
+      });
+      this.loadAdminData();
 
-    wx.showModal({
-      title: '新客户建档成功',
-      content: `已为【${newProj.name}】开通专属交付空间！\n登录手机号：${newProj.phone}\n专属登录密码：${newProj.assignedPassword}\n请将该账号密码发送给客户，客户可在「我的」页登录后修改密码。`,
-      showCancel: false,
-      confirmText: '开始录入咨询',
-      confirmColor: '#8D6238'
+      wx.showModal({
+        title: '新客户建档成功',
+        content: `已为【${newProj.name}】开通专属交付空间！\n登录手机号：${newProj.phone}\n专属登录密码：${newProj.assignedPassword}\n请将该账号密码发送给客户，客户可在「我的」页登录后修改密码。`,
+        showCancel: false,
+        confirmText: '开始录入咨询',
+        confirmColor: '#8D6238'
+      });
     });
   },
 

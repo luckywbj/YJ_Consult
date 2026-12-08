@@ -7,9 +7,8 @@
     <text class="guard-sub">每位导师用自己的工作室账号登录，只能管理自己的门户与客户，互相不可见。</text>
     <input
       class="guard-input"
-      type="number"
-      maxlength="11"
-      placeholder="工作室登录手机号（演示：13800000001）"
+      maxlength="32"
+      placeholder="导师手机号或助教账号（演示：13800000001）"
       value="{{guardPhone}}"
       bindinput="onGuardPhoneInput" />
     <input 
@@ -55,7 +54,7 @@
     <view class="client-selector-box">
       <view class="cs-head-row">
         <text class="cs-label">我的客户项目（{{allProjects.length}} 个，点击切换）：</text>
-        <text class="cs-del-btn" wx:if="{{project}}" bindtap="onDeleteCurrentProject">🗑️ 删除当前学员</text>
+        <text class="cs-del-btn" wx:if="{{project && !auth.isStaff}}" bindtap="onDeleteCurrentProject">🗑️ 删除当前学员</text>
       </view>
       <scroll-view class="client-pills-scroll" scroll-x="true" enable-flex="true" wx:if="{{allProjects.length > 0}}">
         <view 

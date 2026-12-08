@@ -57,17 +57,21 @@ Page({
   },
 
   unlock() {
-    const res = consultStore.loginAsPlatform(this.data.passInput);
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none' });
-      return;
-    }
-    this.refresh();
+    wx.showLoading({ title: '正在验证...' });
+    consultStore.loginAsPlatformAsync(this.data.passInput).then(res => {
+      wx.hideLoading();
+      if (!res.ok) {
+        wx.showToast({ title: res.msg, icon: 'none' });
+        return;
+      }
+      this.refresh();
+    });
   },
 
   logoutPlatform() {
-    consultStore.logout();
-    this.setData({ isPlatform: false, passInput: '' });
+    consultStore.logoutAsync().then(() => {
+      this.setData({ isPlatform: false, passInput: '' });
+    });
   },
 
   switchTab(e) {
@@ -80,9 +84,16 @@ Page({
   },
 
   enterTenant(e) {
-    const t = consultStore.platformEnterTenant(e.currentTarget.dataset.id);
-    if (!t) return;
-    wx.navigateTo({ url: '/pages/admin/admin?tab=0' });
+    const id = e.currentTarget.dataset.id;
+    wx.showLoading({ title: '进入工作室...' });
+    consultStore.platformActionAsync('enterTenant', { tenantId: id }).then(res => {
+      wx.hideLoading();
+      if (!res || !res.ok) {
+        wx.showToast({ title: (res && res.msg) || '进入失败', icon: 'none' });
+        return;
+      }
+      wx.navigateTo({ url: '/pages/admin/admin?tab=0' });
+    });
   },
 
   renew(e) {
@@ -93,17 +104,28 @@ Page({
       confirmColor: '#8D6238',
       success: (res) => {
         if (!res.confirm) return;
-        const t = consultStore.renewTenant(id, 365, '标准独立品牌版');
-        this.refresh();
-        wx.showToast({ title: `已续至 ${t.expireTime}`, icon: 'none' });
+        consultStore.platformActionAsync('renew', { tenantId: id, days: 365, plan: '标准独立品牌版' }).then(ret => {
+          if (!ret || !ret.ok || !ret.tenant) {
+            wx.showToast({ title: (ret && ret.msg) || '续费失败', icon: 'none' });
+            return;
+          }
+          this.refresh();
+          wx.showToast({ title: `已续至 ${ret.tenant.expireTime}`, icon: 'none' });
+        });
       }
     });
   },
 
   toggleFreeze(e) {
-    const t = consultStore.toggleFreezeTenant(e.currentTarget.dataset.id);
-    this.refresh();
-    wx.showToast({ title: t.status === 'frozen' ? '已冻结，导师无法登录' : '已解冻', icon: 'none' });
+    const id = e.currentTarget.dataset.id;
+    consultStore.platformActionAsync('toggleFreeze', { tenantId: id }).then(ret => {
+      if (!ret || !ret.ok || !ret.tenant) {
+        wx.showToast({ title: (ret && ret.msg) || '操作失败', icon: 'none' });
+        return;
+      }
+      this.refresh();
+      wx.showToast({ title: ret.tenant.status === 'frozen' ? '已冻结，导师无法登录' : '已解冻', icon: 'none' });
+    });
   },
 
   copyPath(e) {
@@ -176,29 +198,33 @@ Page({
 
   createTenant() {
     const { form, presetIndex, planIndex, planNames } = this.data;
-    const res = consultStore.registerTenant(
+    wx.showLoading({ title: '正在开通...' });
+    consultStore.registerTenantAsync(
       { ...form, presetKey: PRESET_KEYS[presetIndex], plan: planNames[planIndex].split('（')[0] },
       { byPlatform: true }
-    );
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
-      return;
-    }
-    const t = res.tenant;
-    this.setData({ tab: 0, form: { studioName: '', mentorName: '', phone: '', password: '8888' } });
-    this.refresh();
-    wx.showModal({
-      title: '工作室已开通',
-      content: `${t.studioName}\n登录账号：${t.ownerPhone}\n初始密码：${t.password}\n有效期至：${t.expireTime}\n\n点击「复制」把账号信息发给导师。`,
-      confirmText: '复制',
-      confirmColor: '#8D6238',
-      success: (r) => {
-        if (r.confirm) {
-          wx.setClipboardData({
-            data: `【${t.studioName}】工作室已开通\n打开小程序 →「我的」→「导师工作室登录」\n账号：${t.ownerPhone}\n密码：${t.password}\n有效期至：${t.expireTime}`
-          });
-        }
+    ).then(res => {
+      wx.hideLoading();
+      if (!res.ok) {
+        wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
+        return;
       }
+      const t = res.tenant;
+      const loginPass = form.password || '8888';
+      this.setData({ tab: 0, form: { studioName: '', mentorName: '', phone: '', password: '8888' } });
+      this.refresh();
+      wx.showModal({
+        title: '工作室已开通',
+        content: `${t.studioName}\n登录账号：${t.ownerPhone}\n初始密码：${loginPass}\n有效期至：${t.expireTime}\n\n点击「复制」把账号信息发给导师。`,
+        confirmText: '复制',
+        confirmColor: '#8D6238',
+        success: (r) => {
+          if (r.confirm) {
+            wx.setClipboardData({
+              data: `【${t.studioName}】工作室已开通\n打开小程序 →「我的」→「导师工作室登录」\n账号：${t.ownerPhone}\n密码：${loginPass}\n有效期至：${t.expireTime}`
+            });
+          }
+        }
+      });
     });
   }
 });

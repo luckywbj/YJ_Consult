@@ -17,6 +17,8 @@ const COL_PROJECTS = 'zy_projects';
 const COL_CLIENT_PASS = 'zy_client_passwords';
 const COL_VISITS = 'zy_brochure_visits';
 const COL_MP_SESSIONS = 'zy_mp_sessions';
+const COL_INVITES = 'zy_invites';
+const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 const PC_TOKEN_SECRET = process.env.PC_TOKEN_SECRET || 'zhenyan_saas_pc_secret_2026';
 const PLATFORM_PASSCODE = process.env.PLATFORM_PASSCODE || '9999';
@@ -1777,6 +1779,190 @@ async function handlePcManageStudioStaff(payload, auth) {
   return { ok: false, statusCode: 400, msg: `不支持的账号操作: ${op}` };
 }
 
+// ==================== 销售邀请码：销售发码 → 导师扫码注册 → 自动开通工作室 ====================
+
+function generateInviteCode() {
+  const bytes = crypto.randomBytes(8);
+  let out = 'INV';
+  for (let i = 0; i < 8; i++) {
+    out += INVITE_CODE_CHARS[bytes[i] % INVITE_CODE_CHARS.length];
+  }
+  return out;
+}
+
+function evaluateInvite(inv) {
+  if (!inv) return { valid: false, reason: '邀请码不存在或已失效' };
+  if (inv.status !== 'active') return { valid: false, reason: '该邀请码已被停用，请联系销售人员' };
+  const today = formatDate(new Date());
+  if (inv.expireAt && String(inv.expireAt) < today) {
+    return { valid: false, reason: '该邀请码已过期，请联系销售人员重新获取' };
+  }
+  if ((Number(inv.usedCount) || 0) >= (Number(inv.maxUses) || 1)) {
+    return { valid: false, reason: '该邀请码已被使用或达到使用上限' };
+  }
+  return { valid: true, reason: '' };
+}
+
+function cleanInviteDoc(inv) {
+  if (!inv) return null;
+  const copy = { ...inv };
+  delete copy._id;
+  return copy;
+}
+
+async function handlePcListInvites(auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可管理销售邀请码' };
+  }
+  const list = await listAllDocs(COL_INVITES);
+  const invites = list.map(cleanInviteDoc).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+  return { ok: true, invites };
+}
+
+async function handlePcCreateInvite(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可生成销售邀请码' };
+  }
+  const salesName = String(payload.salesName || '').trim();
+  if (!salesName) {
+    return { ok: false, statusCode: 400, msg: '请填写销售人员姓名' };
+  }
+  const maxUses = Math.min(500, Math.max(1, Math.floor(Number(payload.maxUses) || 1)));
+  const expireDays = Math.min(365, Math.max(1, Math.floor(Number(payload.expireDays) || 30)));
+  const days = Math.max(1, Math.floor(Number(payload.days) || 365));
+
+  let code = generateInviteCode();
+  for (let i = 0; i < 5; i++) {
+    const exist = await getDoc(COL_INVITES, code);
+    if (!exist) break;
+    code = generateInviteCode();
+  }
+
+  const invite = {
+    code,
+    salesName,
+    salesPhone: String(payload.salesPhone || '').trim(),
+    brandTitle: String(payload.brandTitle || '臻言咨询').trim() || '臻言咨询',
+    productTitle: String(payload.productTitle || 'CEO驾驶舱').trim() || 'CEO驾驶舱',
+    plan: String(payload.plan || '标准独立品牌版').trim() || '标准独立品牌版',
+    days,
+    presetKey: String(payload.presetKey || 'yanjie').trim() || 'yanjie',
+    maxUses,
+    usedCount: 0,
+    status: 'active',
+    usedRecords: [],
+    createTime: formatNow(),
+    expireAt: formatDate(addDays(new Date(), expireDays)),
+    createdBy: auth.username || 'platform'
+  };
+  await setDoc(COL_INVITES, code, invite);
+  return { ok: true, invite };
+}
+
+async function handlePcToggleInviteStatus(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可操作邀请码' };
+  }
+  const code = String(payload.code || '').trim().toUpperCase();
+  const inv = await getDoc(COL_INVITES, code);
+  if (!inv) return { ok: false, statusCode: 404, msg: '邀请码不存在' };
+  inv.status = inv.status === 'active' ? 'disabled' : 'active';
+  await setDoc(COL_INVITES, code, inv);
+  return { ok: true, invite: cleanInviteDoc(inv) };
+}
+
+async function handlePcDeleteInvite(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可删除邀请码' };
+  }
+  const code = String(payload.code || '').trim().toUpperCase();
+  const inv = await getDoc(COL_INVITES, code);
+  if (!inv) return { ok: false, statusCode: 404, msg: '邀请码不存在' };
+  await db.collection(COL_INVITES).doc(code).remove();
+  return { ok: true, deletedCode: code };
+}
+
+async function handlePublicGetInviteInfo(payload) {
+  const code = String((payload && payload.code) || '').trim().toUpperCase();
+  const inv = code ? await getDoc(COL_INVITES, code) : null;
+  const check = evaluateInvite(inv);
+  return {
+    ok: true,
+    valid: check.valid,
+    reason: check.reason,
+    invite: inv ? {
+      code: inv.code,
+      brandTitle: inv.brandTitle,
+      productTitle: inv.productTitle,
+      salesName: inv.salesName,
+      plan: inv.plan,
+      days: inv.days,
+      presetKey: inv.presetKey,
+      maxUses: inv.maxUses,
+      usedCount: inv.usedCount,
+      expireAt: inv.expireAt,
+      status: inv.status
+    } : null
+  };
+}
+
+async function handlePublicRegisterByInvite(payload) {
+  const code = String((payload && payload.code) || '').trim().toUpperCase();
+  const inv = code ? await getDoc(COL_INVITES, code) : null;
+  const check = evaluateInvite(inv);
+  if (!check.valid) {
+    return { ok: false, statusCode: 400, msg: check.reason };
+  }
+
+  const studioName = String(payload.studioName || '').trim();
+  const mentorName = String(payload.mentorName || '').trim();
+  const phone = String(payload.phone || '').trim();
+  const password = String(payload.password || '').trim();
+  if (!studioName) return { ok: false, statusCode: 400, msg: '请填写工作室 / 机构名称' };
+  if (!mentorName) return { ok: false, statusCode: 400, msg: '请填写首席导师姓名' };
+  if (!/^1\d{10}$/.test(phone)) return { ok: false, statusCode: 400, msg: '请填写 11 位手机号作为登录账号' };
+  if (password.length < 4) return { ok: false, statusCode: 400, msg: '登录密码至少 4 位' };
+
+  const tenants = await ensureSeedTenantsIfEmpty();
+  if (tenants.some(t => t.ownerPhone === phone)) {
+    return { ok: false, statusCode: 409, msg: '该手机号已开通工作室，请直接前往驾驶舱登录' };
+  }
+
+  const now = new Date();
+  const tenantId = 't_' + Date.now().toString(36);
+  const newTenant = {
+    tenantId,
+    studioName,
+    mentorName,
+    ownerPhone: phone,
+    password: hashPassword(password),
+    presetKey: String(payload.presetKey || inv.presetKey || 'yanjie').trim() || 'yanjie',
+    plan: inv.plan,
+    status: 'active',
+    createTime: formatDate(now),
+    expireTime: formatDate(addDays(now, Number(inv.days) || 365)),
+    invitedBy: { code: inv.code, salesName: inv.salesName, salesPhone: inv.salesPhone || '' }
+  };
+  const brand = buildDefaultBrandForTenant(newTenant);
+  brand.wechat = String(payload.wechat || '').trim() || brand.wechat;
+  brand.phone = phone;
+  newTenant.brandConfig = brand;
+  await setDoc(COL_TENANTS, tenantId, newTenant);
+
+  const records = Array.isArray(inv.usedRecords) ? inv.usedRecords.slice() : [];
+  records.push({ tenantId, studioName, mentorName, ownerPhone: phone, registerTime: formatNow() });
+  inv.usedCount = (Number(inv.usedCount) || 0) + 1;
+  inv.usedRecords = records;
+  await setDoc(COL_INVITES, code, inv);
+
+  return {
+    ok: true,
+    tenant: sanitizeTenantForPlatform(newTenant),
+    studioLoginAccount: phone,
+    portalPath: '/pages/index/index?tenantId=' + tenantId
+  };
+}
+
 // ==================== 专属太阳码生成 & 云存储临时链接 ====================
 
 function formatWxacodeError(err, envVersion) {
@@ -1930,6 +2116,16 @@ exports.main = async (event, context) => {
       return wrapResponse(isHttp, res, res.statusCode || 200);
     }
 
+    // 销售邀请码：H5 注册页公开接口（无需登录）
+    if (action === 'publicGetInviteInfo') {
+      const res = await handlePublicGetInviteInfo(payload);
+      return wrapResponse(isHttp, res, res.statusCode || 200);
+    }
+    if (action === 'publicRegisterByInvite') {
+      const res = await handlePublicRegisterByInvite(payload);
+      return wrapResponse(isHttp, res, res.statusCode || 200);
+    }
+
     // PC 端受保护接口
     if (action && action.startsWith('pc')) {
       const verified = await verifyPcToken(payload._token);
@@ -1956,6 +2152,10 @@ exports.main = async (event, context) => {
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
       else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
+      else if (action === 'pcListInvites') res = await handlePcListInvites(auth);
+      else if (action === 'pcCreateInvite') res = await handlePcCreateInvite(payload, auth);
+      else if (action === 'pcToggleInviteStatus') res = await handlePcToggleInviteStatus(payload, auth);
+      else if (action === 'pcDeleteInvite') res = await handlePcDeleteInvite(payload, auth);
       else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
 
       return wrapResponse(isHttp, res, res.statusCode || 200);

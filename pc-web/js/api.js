@@ -12,6 +12,7 @@
   const LS_FORCE_DEMO = 'zy_saas_pc_force_demo_v1';
   const LS_SESSION = 'zy_saas_pc_session_v1';
   const LS_DEMO_DB = 'zy_saas_pc_demo_db_v1';
+  const LS_PUBLIC_BASE_URL = 'zy_saas_pc_public_base_url_v1';
 
   function nowStr() {
     const d = new Date();
@@ -332,13 +333,39 @@
       { tenantId: 'tenant_finance', openid: 'oDemo_2', shortId: '4B8C', viewerName: '孙总 · 外贸创始人', viewerRole: 'guest', viewCount: 3, shareCount: 1, wechatClickCount: 1, phoneClickCount: 1, lastVisitTime: '2026-11-29 10:15' }
     ];
 
-    return { tenants, projects, staffUsers, clientPasswords, visitors };
+    return { tenants, projects, staffUsers, clientPasswords, visitors, invites: buildSeedInvites() };
+  }
+
+  function buildSeedInvites() {
+    return [
+      {
+        code: 'INV2026DEMO',
+        salesName: '林销售',
+        salesPhone: '',
+        brandTitle: '臻言咨询',
+        productTitle: 'CEO驾驶舱',
+        plan: '标准独立品牌版',
+        days: 365,
+        presetKey: 'yanjie',
+        maxUses: 5,
+        usedCount: 0,
+        status: 'active',
+        usedRecords: [],
+        createTime: nowStr(),
+        expireAt: todayStr(30),
+        createdBy: 'platform'
+      }
+    ];
   }
 
   function getDemoDb() {
     let db = storageGet(LS_DEMO_DB, null);
     if (!db || !Array.isArray(db.tenants) || !Array.isArray(db.projects)) {
       db = buildSeedDemoDb();
+      storageSet(LS_DEMO_DB, db);
+    }
+    if (!Array.isArray(db.invites)) {
+      db.invites = buildSeedInvites();
       storageSet(LS_DEMO_DB, db);
     }
     return db;
@@ -378,7 +405,9 @@
     endpoint: '/api/cloud',
     cloudService: '',
     saasReady: false,
-    mismatchReason: ''
+    mismatchReason: '',
+    securityWarnings: null,
+    publicBaseUrl: ''
   };
 
   async function detectLocalProxy() {
@@ -396,7 +425,9 @@
           endpoint: json.endpoint || '/api/cloud',
           cloudService: '',
           saasReady: false,
-          mismatchReason: ''
+          mismatchReason: '',
+          securityWarnings: null,
+          publicBaseUrl: json.publicBaseUrl || ''
         };
         if (localProxyInfo.configured) {
           try {
@@ -410,6 +441,7 @@
               localProxyInfo.saasReady = true;
               localProxyInfo.cloudService = health.service;
               localProxyInfo.mismatchReason = '';
+              localProxyInfo.securityWarnings = health.securityWarnings || null;
             } else if (health && health.ok) {
               localProxyInfo.saasReady = false;
               localProxyInfo.cloudService = health.service || 'consultApi';
@@ -1041,6 +1073,179 @@
     };
   }
 
+  // ==================== 销售邀请码：销售发码 → 导师扫码注册 → 自动开通工作室 ====================
+
+  function getPublicBaseUrl() {
+    const saved = storageGet(LS_PUBLIC_BASE_URL, '');
+    if (typeof saved === 'string' && saved.trim()) return saved.trim().replace(/\/+$/, '');
+    if (localProxyInfo.publicBaseUrl) return String(localProxyInfo.publicBaseUrl).replace(/\/+$/, '');
+    return root.location && root.location.origin && root.location.origin !== 'null' ? root.location.origin : '';
+  }
+
+  function setPublicBaseUrl(url) {
+    const clean = String(url || '').trim().replace(/\/+$/, '');
+    if (clean) storageSet(LS_PUBLIC_BASE_URL, clean);
+    else storageRemove(LS_PUBLIC_BASE_URL);
+    return clean;
+  }
+
+  function buildInviteUrl(code) {
+    return `${getPublicBaseUrl()}/invite.html?code=${encodeURIComponent(code)}`;
+  }
+
+  function evaluateInviteLocal(inv) {
+    if (!inv) return { valid: false, reason: '邀请码不存在或已失效' };
+    if (inv.status !== 'active') return { valid: false, reason: '该邀请码已被停用，请联系销售人员' };
+    if (inv.expireAt && String(inv.expireAt) < todayStr(0)) return { valid: false, reason: '该邀请码已过期，请联系销售人员重新获取' };
+    if ((Number(inv.usedCount) || 0) >= (Number(inv.maxUses) || 1)) return { valid: false, reason: '该邀请码已被使用或达到使用上限' };
+    return { valid: true, reason: '' };
+  }
+
+  function requirePlatformDemo() {
+    const sess = getSession();
+    if (!sess || !sess.user || sess.user.role !== 'platform') throw new Error('仅平台超级管理员可管理销售邀请码');
+  }
+
+  async function listInvites() {
+    if (getMode() === 'cloud') return await callCloudHttp('pcListInvites', {});
+    requirePlatformDemo();
+    const db = getDemoDb();
+    const invites = db.invites.slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+    return { ok: true, invites };
+  }
+
+  async function createInvite(payload) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcCreateInvite', payload);
+    requirePlatformDemo();
+    const salesName = String(payload.salesName || '').trim();
+    if (!salesName) throw new Error('请填写销售人员姓名');
+    const db = getDemoDb();
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    let code = 'INV';
+    for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    const invite = {
+      code,
+      salesName,
+      salesPhone: String(payload.salesPhone || '').trim(),
+      brandTitle: String(payload.brandTitle || '臻言咨询').trim() || '臻言咨询',
+      productTitle: String(payload.productTitle || 'CEO驾驶舱').trim() || 'CEO驾驶舱',
+      plan: String(payload.plan || '标准独立品牌版').trim() || '标准独立品牌版',
+      days: Math.max(1, Math.floor(Number(payload.days) || 365)),
+      presetKey: String(payload.presetKey || 'yanjie').trim() || 'yanjie',
+      maxUses: Math.min(500, Math.max(1, Math.floor(Number(payload.maxUses) || 1))),
+      usedCount: 0,
+      status: 'active',
+      usedRecords: [],
+      createTime: nowStr(),
+      expireAt: todayStr(Math.min(365, Math.max(1, Math.floor(Number(payload.expireDays) || 30)))),
+      createdBy: 'platform'
+    };
+    db.invites.unshift(invite);
+    saveDemoDb(db);
+    return { ok: true, invite };
+  }
+
+  async function toggleInviteStatus(code) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcToggleInviteStatus', { code });
+    requirePlatformDemo();
+    const db = getDemoDb();
+    const inv = db.invites.find(x => x.code === code);
+    if (!inv) throw new Error('邀请码不存在');
+    inv.status = inv.status === 'active' ? 'disabled' : 'active';
+    saveDemoDb(db);
+    return { ok: true, invite: inv };
+  }
+
+  async function deleteInvite(code) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcDeleteInvite', { code });
+    requirePlatformDemo();
+    const db = getDemoDb();
+    const idx = db.invites.findIndex(x => x.code === code);
+    if (idx === -1) throw new Error('邀请码不存在');
+    db.invites.splice(idx, 1);
+    saveDemoDb(db);
+    return { ok: true, deletedCode: code };
+  }
+
+  async function getPublicInviteInfo(code) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('publicGetInviteInfo', { code: cleanCode }, false);
+    }
+    const db = getDemoDb();
+    const inv = db.invites.find(x => x.code === cleanCode) || null;
+    const check = evaluateInviteLocal(inv);
+    return {
+      ok: true,
+      valid: check.valid,
+      reason: check.reason,
+      invite: inv ? {
+        code: inv.code, brandTitle: inv.brandTitle, productTitle: inv.productTitle, salesName: inv.salesName,
+        plan: inv.plan, days: inv.days, presetKey: inv.presetKey, maxUses: inv.maxUses, usedCount: inv.usedCount,
+        expireAt: inv.expireAt, status: inv.status
+      } : null
+    };
+  }
+
+  async function registerByInvite(payload) {
+    const cleanCode = String(payload.code || '').trim().toUpperCase();
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('publicRegisterByInvite', { ...payload, code: cleanCode }, false);
+    }
+    const db = getDemoDb();
+    const inv = db.invites.find(x => x.code === cleanCode) || null;
+    const check = evaluateInviteLocal(inv);
+    if (!check.valid) throw new Error(check.reason);
+    const studioName = String(payload.studioName || '').trim();
+    const mentorName = String(payload.mentorName || '').trim();
+    const phone = String(payload.phone || '').trim();
+    const password = String(payload.password || '').trim();
+    if (!studioName) throw new Error('请填写工作室 / 机构名称');
+    if (!mentorName) throw new Error('请填写首席导师姓名');
+    if (!/^1\d{10}$/.test(phone)) throw new Error('请填写 11 位手机号作为登录账号');
+    if (password.length < 4) throw new Error('登录密码至少 4 位');
+    if (db.tenants.some(t => t.ownerPhone === phone)) throw new Error('该手机号已开通工作室，请直接前往驾驶舱登录');
+
+    const tenantId = 't_' + Date.now().toString(36);
+    const newTenant = {
+      tenantId,
+      studioName,
+      mentorName,
+      ownerPhone: phone,
+      password,
+      presetKey: String(payload.presetKey || inv.presetKey || 'yanjie').trim() || 'yanjie',
+      plan: inv.plan,
+      status: 'active',
+      createTime: todayStr(0),
+      expireTime: todayStr(Number(inv.days) || 365),
+      invitedBy: { code: inv.code, salesName: inv.salesName, salesPhone: inv.salesPhone || '' },
+      brandConfig: {
+        navTitle: studioName,
+        brandName: studioName.length <= 8 ? studioName.split('').join(' ') : studioName,
+        brandSubtitle: 'PRIVATE CONSULTING STUDIO',
+        mission: '帮高成长客户突破客单价瓶颈，建立可复制成交系统',
+        vision: '成为细分赛道最具信任势能的咨询工作室',
+        philosophy: '所有行业都值得用奢侈品思维重做一遍',
+        mentorName,
+        mentorBadge: '严选入驻导师',
+        mentorTitle: `${mentorName} · ${studioName}主理人`,
+        wechat: String(payload.wechat || '').trim() || 'zhenyan_advisory',
+        phone
+      },
+      brochureConfig: {
+        title: `${studioName} · 机构简介与高客单操盘方案`,
+        greeting: `Hello，欢迎了解${studioName}，由${mentorName}团队为您提供 1V1 深度陪跑。`
+      }
+    };
+    db.tenants.push(newTenant);
+    inv.usedCount = (Number(inv.usedCount) || 0) + 1;
+    inv.usedRecords = (inv.usedRecords || []).concat([{ tenantId, studioName, mentorName, ownerPhone: phone, registerTime: nowStr() }]);
+    saveDemoDb(db);
+    const safeTenant = { ...newTenant };
+    delete safeTenant.password;
+    return { ok: true, tenant: safeTenant, studioLoginAccount: phone, portalPath: '/pages/index/index?tenantId=' + tenantId };
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -1053,6 +1258,8 @@
     loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
-    uploadDeliverableFile, getFileTempUrl, generateWxacode, resetDemoDb
+    uploadDeliverableFile, getFileTempUrl, generateWxacode, resetDemoDb,
+    getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl,
+    listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite
   };
 });

@@ -146,7 +146,8 @@ Page({
 
     const targetBrand = consultStore.getBrandConfig(targetTenantId);
     const services = (targetBrand && targetBrand.services) || consultStore.SERVICES_CATALOG;
-    const newOrder = consultStore.createOrder({
+    wx.showLoading({ title: '正在立项建档...' });
+    consultStore.createOrderAsync({
       tenantId: targetTenantId,
       name: name.trim(),
       phone: phone.trim(),
@@ -155,28 +156,34 @@ Page({
       type: services[0].name,
       isPaid: true,
       payType: 'deposit'
-    });
-
-    this.setData({
-      showModal: false,
-      selectedMentorIndex: 0,
-      form: { name: '', phone: '', industry: '', problem: '' }
-    });
-    this.refreshLatestProject();
-
-    wx.showModal({
-      title: '预约立项成功',
-      content: `已为您自动绑定账号（${newOrder.phone}）并开通专属咨询交付空间。\n初始登录密码：${newOrder.assignedPassword}（可在「我的-修改我的登录密码」修改）`,
-      confirmText: '进入我的空间',
-      cancelText: '稍后查看',
-      confirmColor: '#8D6238',
-      success: (res) => {
-        if (res.confirm) {
-          wx.navigateTo({
-            url: `/pages/project/project?id=${newOrder.id}`
-          });
-        }
+    }).then(ret => {
+      wx.hideLoading();
+      if (!ret || !ret.ok || !ret.project) {
+        wx.showToast({ title: (ret && ret.msg) || '提交失败', icon: 'none' });
+        return;
       }
+      const newOrder = ret.project;
+      this.setData({
+        showModal: false,
+        selectedMentorIndex: 0,
+        form: { name: '', phone: '', industry: '', problem: '' }
+      });
+      this.refreshLatestProject();
+
+      wx.showModal({
+        title: '预约立项成功',
+        content: `已为您自动绑定账号（${newOrder.phone}）并开通专属咨询交付空间。\n初始登录密码：${newOrder.assignedPassword}（可在「我的-修改我的登录密码」修改）`,
+        confirmText: '进入我的空间',
+        cancelText: '稍后查看',
+        confirmColor: '#8D6238',
+        success: (res) => {
+          if (res.confirm) {
+            wx.navigateTo({
+              url: `/pages/project/project?id=${newOrder.id}`
+            });
+          }
+        }
+      });
     });
   }
 });

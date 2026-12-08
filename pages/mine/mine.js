@@ -74,9 +74,10 @@ Page({
   },
 
   exitStudioToPlatform() {
-    consultStore.logout({ exitStudio: true });
-    this.refreshState();
-    wx.showToast({ title: '已回到平台通用入口', icon: 'none' });
+    consultStore.logoutAsync({ exitStudio: true }).then(() => {
+      this.refreshState();
+      wx.showToast({ title: '已回到平台通用入口', icon: 'none' });
+    });
   },
 
   onShareAppMessage() {
@@ -173,17 +174,18 @@ Page({
       wx.showToast({ title: '两次输入的新密码不一致', icon: 'none' });
       return;
     }
-    const res = consultStore.changeClientPassword(
-      this.data.auth.clientPhone,
-      oldPass.trim(),
-      newPass.trim()
-    );
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none' });
-      return;
-    }
-    this.setData({ 'changePassModal.visible': false });
-    wx.showToast({ title: '登录密码修改成功', icon: 'success' });
+    wx.showLoading({ title: '正在修改...' });
+    consultStore
+      .changeClientPasswordAsync(this.data.auth.clientPhone, oldPass.trim(), newPass.trim())
+      .then(res => {
+        wx.hideLoading();
+        if (!res.ok) {
+          wx.showToast({ title: res.msg, icon: 'none' });
+          return;
+        }
+        this.setData({ 'changePassModal.visible': false });
+        wx.showToast({ title: '登录密码修改成功', icon: 'success' });
+      });
   },
 
   quickFillMentor(e) {
@@ -196,31 +198,37 @@ Page({
 
   submitClientLogin() {
     const { phone, code } = this.data.loginModal;
-    const res = consultStore.loginAsClient(phone, code);
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
-      return;
-    }
-    this.setData({ 'loginModal.visible': false });
-    this.refreshState();
-    wx.showToast({
-      title: res.autoRoutedStudio ? `已自动进入「${res.autoRoutedStudio}」空间` : `欢迎您，${res.session.clientName}`,
-      icon: 'success'
+    wx.showLoading({ title: '验证身份中...' });
+    consultStore.loginAsClientAsync(phone, code).then(res => {
+      wx.hideLoading();
+      if (!res.ok) {
+        wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
+        return;
+      }
+      this.setData({ 'loginModal.visible': false });
+      this.refreshState();
+      wx.showToast({
+        title: res.autoRoutedStudio ? `已自动进入「${res.autoRoutedStudio}」空间` : `欢迎您，${res.session.clientName}`,
+        icon: 'success'
+      });
     });
   },
 
   submitAdminLogin() {
     const { mentorPhone, adminPass } = this.data.loginModal;
-    const res = consultStore.loginAsMentor(mentorPhone, adminPass);
-    if (!res.ok) {
-      wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
-      return;
-    }
-    this.setData({ 'loginModal.visible': false });
-    this.refreshState();
-    wx.showToast({
-      title: `已进入「${res.tenant.studioName}」`,
-      icon: 'success'
+    wx.showLoading({ title: '验证工作室中...' });
+    consultStore.loginAsMentorAsync(mentorPhone, adminPass).then(res => {
+      wx.hideLoading();
+      if (!res.ok) {
+        wx.showToast({ title: res.msg, icon: 'none', duration: 2500 });
+        return;
+      }
+      this.setData({ 'loginModal.visible': false });
+      this.refreshState();
+      wx.showToast({
+        title: `已进入「${(res.tenant && res.tenant.studioName) || '工作室'}」`,
+        icon: 'success'
+      });
     });
   },
 
@@ -231,9 +239,10 @@ Page({
       confirmColor: '#8D6238',
       success: (res) => {
         if (res.confirm) {
-          consultStore.logout();
-          this.refreshState();
-          wx.showToast({ title: '已退出登录', icon: 'none' });
+          consultStore.logoutAsync().then(() => {
+            this.refreshState();
+            wx.showToast({ title: '已退出登录', icon: 'none' });
+          });
         }
       }
     });
