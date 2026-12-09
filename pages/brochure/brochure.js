@@ -87,6 +87,20 @@ Page({
     });
   },
 
+  previewBrochureImage(e) {
+    const url = e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.url;
+    if (!url) return;
+    const br = this.data.brochure || {};
+    const urls = [
+      br.coverImage,
+      ...(Array.isArray(br.sections) ? br.sections.map(s => s && s.image) : [])
+    ].filter(Boolean);
+    wx.previewImage({
+      current: url,
+      urls: urls.length ? urls : [url]
+    });
+  },
+
   openEditModal() {
     const { brochure } = this.data;
     if (!brochure) return;
@@ -180,7 +194,7 @@ Page({
     return {
       title: updated.title,
       path,
-      imageUrl: updated.avatar || '/images/logo-zhenyan.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/logo-zhenyan.png'
     };
   },
 
@@ -191,7 +205,7 @@ Page({
     return {
       title: updated.title,
       query: tid ? `tenantId=${encodeURIComponent(tid)}` : '',
-      imageUrl: updated.avatar || '/images/logo-zhenyan.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/logo-zhenyan.png'
     };
   }
 });

@@ -140,8 +140,13 @@ function syncFromCloud() {
           };
           safeSetStorageSync(brandKey(t.tenantId), mergedBrand);
         }
-        if (t.brochureConfig && t.brochureConfig.title) {
-          safeSetStorageSync(brochureKey(t.tenantId), t.brochureConfig);
+        if (t.brochureConfig && typeof t.brochureConfig === 'object') {
+          const existingBrochure = wx.getStorageSync(brochureKey(t.tenantId));
+          const mergedBrochure = {
+            ...(existingBrochure && typeof existingBrochure === 'object' ? existingBrochure : {}),
+            ...t.brochureConfig
+          };
+          safeSetStorageSync(brochureKey(t.tenantId), mergedBrochure);
         }
         if (t.siteConfig && typeof t.siteConfig === 'object') {
           safeSetStorageSync(siteKey(t.tenantId), t.siteConfig);
@@ -2665,12 +2670,18 @@ function buildDefaultBrochure(tenantId) {
 function getBrochureConfig(tenantId) {
   const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
   const key = brochureKey(tid);
+  const defaults = buildDefaultBrochure(tid);
   let cfg = wx.getStorageSync(key);
-  if (!cfg || !cfg.title || !Array.isArray(cfg.sections)) {
-    cfg = buildDefaultBrochure(tid);
-    wx.setStorageSync(key, cfg);
+  if (!cfg || typeof cfg !== 'object') {
+    wx.setStorageSync(key, defaults);
+    return defaults;
   }
-  return cfg;
+  const merged = {
+    ...defaults,
+    ...cfg,
+    sections: (Array.isArray(cfg.sections) && cfg.sections.length > 0) ? cfg.sections : defaults.sections
+  };
+  return merged;
 }
 
 function saveBrochureConfig(patch, tenantId) {

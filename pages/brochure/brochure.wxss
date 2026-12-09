@@ -52,6 +52,11 @@
   font-weight: 600;
 }
 
+.brochure-cover {
+  width: 100%;
+  display: block;
+}
+
 .article-header {
   padding: 32rpx 32rpx 24rpx 32rpx;
 }
@@ -279,6 +284,23 @@
   font-weight: 700;
   color: #241E1A;
   margin-bottom: 14rpx;
+}
+
+.sec-img-title {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #B83227;
+  line-height: 1.45;
+  margin: 8rpx 0 18rpx 0;
+}
+
+.sec-image {
+  width: 100%;
+  border-radius: 14rpx;
+  margin-bottom: 20rpx;
+  display: block;
+  border: 1rpx solid #EFE7DB;
 }
 
 .sec-content {

@@ -9,6 +9,92 @@
     return arr;
   }
 
+  function compressImageToLimit(img, maxChars) {
+    const srcW = img.naturalWidth || img.width || 900;
+    const srcH = img.naturalHeight || img.height || 900;
+    const steps = [
+      { maxSide: 900, qualities: [0.82, 0.72, 0.62, 0.52] },
+      { maxSide: 720, qualities: [0.75, 0.62, 0.50, 0.40] },
+      { maxSide: 560, qualities: [0.65, 0.50, 0.38] },
+      { maxSide: 440, qualities: [0.50, 0.35] }
+    ];
+    const canvas = document.createElement('canvas');
+    const c2d = canvas.getContext('2d');
+    let lastUrl = '';
+    for (let i = 0; i < steps.length; i++) {
+      const { maxSide, qualities } = steps[i];
+      let w = srcW;
+      let h = srcH;
+      if (w > maxSide || h > maxSide) {
+        const ratio = Math.min(maxSide / w, maxSide / h);
+        w = Math.max(1, Math.round(w * ratio));
+        h = Math.max(1, Math.round(h * ratio));
+      }
+      canvas.width = w;
+      canvas.height = h;
+      c2d.fillStyle = '#ffffff';
+      c2d.fillRect(0, 0, w, h);
+      c2d.drawImage(img, 0, 0, w, h);
+      for (let j = 0; j < qualities.length; j++) {
+        lastUrl = canvas.toDataURL('image/jpeg', qualities[j]);
+        if (lastUrl.length <= maxChars) return lastUrl;
+      }
+    }
+    return lastUrl;
+  }
+
+  function pickAndUploadBrochureImage(ctx, fileName, onDone) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (ctx.showToast) ctx.showToast('正在压缩并上传图片…', 'info');
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const rawUrl = ev.target && ev.target.result;
+        if (!rawUrl) return;
+        const img = new Image();
+        img.onload = async () => {
+          const safeFileName = fileName || `brochure_${Date.now()}.jpg`;
+          const doUpload = async (limitChars) => {
+            const dataUrl = compressImageToLimit(img, limitChars);
+            if (!ctx.API || typeof ctx.API.uploadImage !== 'function') return dataUrl;
+            const res = await ctx.API.uploadImage(ctx.getActiveTenantId(), {
+              base64: dataUrl,
+              folder: 'brochure_assets',
+              fileName: safeFileName
+            });
+            return (res && (res.url || res.fileId)) || dataUrl;
+          };
+          try {
+            let finalUrl = '';
+            try {
+              finalUrl = await doUpload(88000);
+            } catch (firstErr) {
+              if (firstErr && /413/.test(String(firstErr.message || ''))) {
+                finalUrl = await doUpload(55000);
+              } else {
+                throw firstErr;
+              }
+            }
+            if (typeof onDone === 'function') onDone(finalUrl);
+            if (ctx.showToast) ctx.showToast('图片上传成功', 'success');
+          } catch (err) {
+            if (ctx.showToast) ctx.showToast(`图片上传失败：${(err && err.message) || '请重试'}`, 'error');
+          }
+        };
+        img.onerror = () => {
+          if (ctx.showToast) ctx.showToast('图片读取失败，请换一张图片重试', 'error');
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+
   const DEFAULT_FAQ_LIST = [
     {
       q: '我的商业咨询记录和交付方案会被其他人看到吗？',
@@ -89,10 +175,39 @@
         vision: b.vision || '',
         philosophy: b.philosophy || ''
       },
-      brochurePatch: {
-        title: br.title || '',
-        greeting: br.greeting || ''
-      },
+      brochurePatch: (() => {
+        const studioName = b.navTitle || t.studioName || '咨询工作室';
+        const mentorName = b.mentorName || t.mentorName || '首席导师';
+        const defaultSections = [
+          {
+            heading: '一、机构简介',
+            content: `${studioName}由${mentorName}领衔主理，专注高客单商业模式设计与实战落地陪跑，帮助创始人与高净值 IP 打破低价内卷。`
+          },
+          {
+            heading: '二、咨询核心理念',
+            content: b.philosophy || '所有行业都值得用奢侈品思维重做一遍——用高价值定位、确定性交付与口碑复购构建护城河。'
+          },
+          {
+            heading: '三、标准五步交付闭环',
+            content: '1. 商业现状与卡点深度问诊\n2. 高客单产品体系与定价重构\n3. 精准获客与成交脚本打磨\n4. 阶段陪伴落地与复盘迭代\n5. 标杆案例沉淀与团队复制'
+          },
+          {
+            heading: '四、合作与预约方式',
+            content: `点击下方「预约 1V1 深度问诊」或添加微信 ${b.wechat || 'zhenyan_advisory'}，由${mentorName}团队为您安排专属评估。`
+          }
+        ];
+        return {
+          coverImage: br.coverImage || '',
+          avatar: br.avatar || '',
+          title: br.title || `${studioName} · 机构简介与顾问服务方案`,
+          tagline: br.tagline || b.mission || '',
+          greeting: br.greeting || `Hello，欢迎了解${studioName}${b.philosophy ? `——${b.philosophy}` : ''}`,
+          wechatNote: br.wechatNote || `添加时请备注【公司+行业】，由${mentorName}团队为您安排 1V1 咨询评估`,
+          sections: (Array.isArray(br.sections) && br.sections.length)
+            ? JSON.parse(JSON.stringify(br.sections))
+            : defaultSections
+        };
+      })(),
       mineConfig: {
         authTitle: mc.authTitle || '当前权限：未登录访客',
         authDesc: mc.authDesc || '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案',
@@ -224,7 +339,94 @@
 
     let bodyHtml = '';
     if (subTab === 'home') {
-      if (!draft.enabled) {
+      if (state.acqSiteBrochurePreview) {
+        const br = draft.brochurePatch || {};
+        const studioName = bp.navTitle || draft.navTitle || '咨询工作室';
+        const mentorName = bp.mentorName || '首席导师';
+        const brSections = Array.isArray(br.sections) ? br.sections : [];
+        bodyHtml = `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-brochure-back">‹ 返回首页</button>
+            <strong style="font-size:13px;color:var(--pv-ink);">电子宣传单演示</strong>
+            <span style="width:48px;"></span>
+          </div>
+
+          <div style="background:#FFFFFF;border-radius:12px;padding:14px 13px;margin-bottom:10px;border:1px solid #EFE7DB;">
+            ${br.coverImage ? `<img src="${escapeHtml(br.coverImage)}" style="width:100%;border-radius:8px;margin-bottom:10px;display:block;border:1px solid #EFE7DB;" />` : ''}
+            <div style="font-size:16px;font-weight:700;color:#221D19;line-height:1.45;margin-bottom:8px;">${escapeHtml(br.title || `${studioName} · 机构简介与顾问服务方案`)}</div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#9A8F84;margin-bottom:12px;">
+              <span>2026</span>
+              <span>·</span>
+              <span style="color:#8D6238;font-weight:600;">${escapeHtml(studioName)}</span>
+              <span>·</span>
+              <span>1,286 人看过 · 312 人转发</span>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:10px;padding:10px;background:#FAF7F2;border:1px solid #EDE3D5;border-radius:10px;margin-bottom:12px;">
+              ${br.avatar
+                ? `<img src="${escapeHtml(br.avatar)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex-shrink:0;border:1px solid #EDE3D5;" />`
+                : `<div class="mp-avatar-circle" style="width:38px;height:38px;flex-shrink:0;">${pvSvg('avatarBust')}</div>`}
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:12.5px;font-weight:700;color:#221D19;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(studioName)}</div>
+                <div style="font-size:10.5px;color:#7A6F64;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(br.tagline || bp.mission || '专注高客单商业模式设计与实战陪跑')}</div>
+              </div>
+              <div style="display:flex;gap:5px;flex-shrink:0;">
+                <button type="button" class="js-pv-brochure-phone" style="border:1px solid #D9C8B2;background:#FFF;color:#6E5233;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:600;cursor:pointer;">打电话</button>
+                <button type="button" class="js-pv-brochure-wechat" style="border:none;background:#8D6238;color:#FFF;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:600;cursor:pointer;">联系顾问</button>
+              </div>
+            </div>
+
+            ${br.greeting ? `
+              <div style="display:flex;gap:8px;padding:9px 10px;background:#FBF8F3;border-radius:8px;margin-bottom:12px;">
+                <span style="width:3px;border-radius:2px;background:#B78952;flex-shrink:0;"></span>
+                <div style="font-size:11.5px;color:#4B423B;line-height:1.6;">${escapeHtml(br.greeting)}</div>
+              </div>
+            ` : ''}
+
+            <div style="background:linear-gradient(135deg,#251F1A 0%,#3A2F25 100%);border-radius:11px;padding:12px;color:#F8EFE2;margin-bottom:14px;">
+              <div style="display:flex;align-items:center;gap:9px;margin-bottom:10px;">
+                ${br.avatar
+                  ? `<img src="${escapeHtml(br.avatar)}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0;border:1px solid rgba(223,182,118,0.45);" />`
+                  : `<div style="width:34px;height:34px;border-radius:50%;background:rgba(223,182,118,0.18);border:1px solid rgba(223,182,118,0.45);display:flex;align-items:center;justify-content:center;color:#DFB676;font-weight:700;font-size:13px;flex-shrink:0;">${escapeHtml(mentorName.slice(0, 1))}</div>`}
+                <div style="min-width:0;">
+                  <div style="font-size:13px;font-weight:700;color:#FFF6E8;">${escapeHtml(studioName)}</div>
+                  <div style="font-size:10px;color:#CBBAA6;margin-top:2px;">${escapeHtml(bp.mentorTitle || `${mentorName} · 首席商业操盘顾问`)}</div>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding-top:9px;border-top:1px solid rgba(255,255,255,0.12);text-align:center;">
+                <div><div style="font-size:11px;font-weight:700;color:#E6C287;">一导师一系统</div><div style="font-size:9.5px;color:#B9A896;margin-top:2px;">独立空间隔离</div></div>
+                <div><div style="font-size:11px;font-weight:700;color:#E6C287;">5 步闭环</div><div style="font-size:9.5px;color:#B9A896;margin-top:2px;">过程留档交付</div></div>
+                <div><div style="font-size:11px;font-weight:700;color:#E6C287;">100%</div><div style="font-size:9.5px;color:#B9A896;margin-top:2px;">客户隐私保护</div></div>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              ${brSections.length ? brSections.map(sec => `
+                <div>
+                  ${sec.heading ? `<div style="font-size:13px;font-weight:700;color:#221D19;margin-bottom:5px;display:flex;align-items:center;gap:6px;"><span style="width:3px;height:12px;border-radius:2px;background:#8D6238;display:inline-block;"></span>${escapeHtml(sec.heading)}</div>` : ''}
+                  ${sec.imageTitle ? `<div style="font-size:13.5px;font-weight:700;color:#B83227;line-height:1.45;margin:4px 0 6px;">${escapeHtml(sec.imageTitle)}</div>` : ''}
+                  ${sec.image ? `<img src="${escapeHtml(sec.image)}" style="width:100%;border-radius:8px;margin-bottom:7px;display:block;border:1px solid #EFE7DB;" />` : ''}
+                  ${sec.content ? `<div style="font-size:11.5px;color:#4B423B;line-height:1.7;white-space:pre-line;">${escapeHtml(sec.content)}</div>` : ''}
+                </div>
+              `).join('') : '<div style="font-size:11.5px;color:#9A8F84;text-align:center;padding:16px 0;">暂无正文段落，可在右侧点击「+ 添加段落」</div>'}
+            </div>
+          </div>
+
+          <div style="background:#FAF5EC;border:1px solid #E9DAC4;border-radius:12px;padding:12px;margin-bottom:10px;text-align:center;">
+            <div style="font-size:13px;font-weight:700;color:#2B231D;">想进一步了解合作与实战案例？</div>
+            <div style="font-size:10.5px;color:#7A6F64;margin:4px 0 10px;">查看同赛道标杆战果或进入服务产品方案</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="js-pv-brochure-cases" style="flex:1;padding:7px 8px;border-radius:999px;border:1px solid #C8AA82;background:#FFF;color:#7A542E;font-size:11px;font-weight:600;cursor:pointer;">看实战案例 ›</button>
+              <button type="button" class="js-pv-brochure-learn" style="flex:1;padding:7px 8px;border-radius:999px;border:none;background:#8D6238;color:#FFF;font-size:11px;font-weight:600;cursor:pointer;">查看服务方案 ›</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;padding:8px 10px;background:#FFFFFF;border:1px solid #EFE7DB;border-radius:12px;margin-bottom:6px;">
+            <button type="button" class="js-pv-brochure-wechat" style="flex:1;padding:8px;border-radius:999px;border:1px solid #D9C8B2;background:#FAF7F2;color:#5C4630;font-size:11.5px;font-weight:600;cursor:pointer;">💬 联系顾问</button>
+            <button type="button" class="js-pv-brochure-share" style="flex:1.25;padding:8px;border-radius:999px;border:none;background:linear-gradient(135deg,#2C241D,#4A3A2B);color:#F6E2C0;font-size:11.5px;font-weight:600;cursor:pointer;">↪ 点击分享给好友</button>
+          </div>
+        `;
+      } else if (!draft.enabled) {
         bodyHtml = `
           <div class="mp-value-card" style="text-align:center;padding:42px 18px;">
             <div style="font-size:14px;font-weight:700;margin-bottom:6px;">首页展示已关闭</div>
@@ -276,7 +478,7 @@
                 <div style="font-size:13.5px;font-weight:600;color:#FFF7EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📖 ${escapeHtml(draft.brochurePatch.title || `${draft.navTitle} · 简介宣传单`)}</div>
                 <div style="font-size:10.5px;color:#C7B9A8;margin-top:2px;">含顾问联系名片与一键转发好友卡片</div>
               </div>
-              <div class="mp-be-btn">查看/转发 ›</div>
+              <div class="mp-be-btn js-pv-open-brochure" style="cursor:pointer;">查看/转发 ›</div>
             </div>
           `;
           bodyHtml += wrapPreviewSection('brochure', '电子名片横幅', selSec === 'brochure', broInner);
@@ -812,7 +1014,7 @@
     const lcTitle = (draft.learnConfig && draft.learnConfig.tabTitle) || '学习';
     const headerTitle = subTab === 'mine'
       ? `${draft.navTitle || '岩姐咨询'} · 我的`
-      : (subTab === 'cases' ? ccTitle : (subTab === 'learn' ? lcTitle : (draft.navTitle || '岩姐咨询')));
+      : (subTab === 'cases' ? ccTitle : (subTab === 'learn' ? lcTitle : (state.acqSiteBrochurePreview ? '电子宣传单' : (draft.navTitle || '岩姐咨询'))));
 
     return `
       <div class="phone-shell">
@@ -1048,14 +1250,69 @@
           <div class="form-group"><label class="form-label">理念 (Philosophy)</label><textarea id="sitePhil" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.philosophy)}</textarea></div>
         `;
       } else if (selSec === 'brochure') {
+        const brSections = Array.isArray(draft.brochurePatch.sections) ? draft.brochurePatch.sections : [];
         inspHtml = `
           <div class="site-insp-header">
-            <strong style="font-size:15px;">工作室电子名片横幅</strong>
+            <strong style="font-size:15px;">工作室电子名片与宣传单</strong>
             <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="brochureBanner" ${draft.homeModules.brochureBanner !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;margin-bottom:12px;background:#faf4ea;border:1px solid #e6d5bc;border-radius:10px;">
+            <div style="font-size:11.5px;color:#6e5233;line-height:1.45;">
+              ${state.acqSiteBrochurePreview ? '中间画布正在 1:1 演示宣传单页，修改右侧实时生效' : '切换中间手机画布，实时查看电子宣传单演示效果'}
+            </div>
+            <button type="button" class="btn btn-sm ${state.acqSiteBrochurePreview ? 'btn-outline' : 'btn-primary'}" id="btnToggleBrochurePreview" style="white-space:nowrap;">
+              ${state.acqSiteBrochurePreview ? '‹ 切回首页画布' : '👁️ 演示宣传单页'}
+            </button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+            <div style="border:1px dashed #D8CBB8;border-radius:8px;padding:8px;background:#FBF9F5;">
+              <div style="font-size:11.5px;font-weight:700;color:#5c5249;margin-bottom:6px;">顶部封面图（可选）</div>
+              ${draft.brochurePatch.coverImage
+                ? `<img src="${escapeHtml(draft.brochurePatch.coverImage)}" style="width:100%;height:72px;object-fit:cover;border-radius:6px;display:block;margin-bottom:6px;border:1px solid #EFE7DB;" />`
+                : `<div style="height:72px;border-radius:6px;background:#F3ECE2;display:flex;align-items:center;justify-content:center;font-size:11px;color:#9A8F84;margin-bottom:6px;">未设置封面图</div>`}
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnUploadBrCover" style="flex:1;padding:3px 6px;font-size:11px;">${draft.brochurePatch.coverImage ? '更换封面' : '上传封面'}</button>
+                ${draft.brochurePatch.coverImage ? `<button type="button" class="mini-icon-btn" id="btnClearBrCover" style="font-size:11px;">清除</button>` : ''}
+              </div>
+            </div>
+            <div style="border:1px dashed #D8CBB8;border-radius:8px;padding:8px;background:#FBF9F5;">
+              <div style="font-size:11.5px;font-weight:700;color:#5c5249;margin-bottom:6px;">名片头像 / Logo</div>
+              ${draft.brochurePatch.avatar
+                ? `<div style="height:72px;display:flex;align-items:center;justify-content:center;margin-bottom:6px;"><img src="${escapeHtml(draft.brochurePatch.avatar)}" style="width:64px;height:64px;object-fit:cover;border-radius:50%;border:1px solid #EFE7DB;" /></div>`
+                : `<div style="height:72px;border-radius:6px;background:#F3ECE2;display:flex;align-items:center;justify-content:center;font-size:11px;color:#9A8F84;margin-bottom:6px;">默认头像</div>`}
+              <div style="display:flex;gap:5px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnUploadBrAvatar" style="flex:1;padding:3px 6px;font-size:11px;">${draft.brochurePatch.avatar ? '更换头像' : '上传头像'}</button>
+                ${draft.brochurePatch.avatar ? `<button type="button" class="mini-icon-btn" id="btnClearBrAvatar" style="font-size:11px;">清除</button>` : ''}
+              </div>
+            </div>
+          </div>
           <div class="form-group"><label class="form-label">电子宣传单主标题</label><input id="siteDocTitle" class="form-control" value="${escapeHtml(draft.brochurePatch.title)}" /></div>
-          <div class="form-group"><label class="form-label">欢迎导语</label><textarea id="siteDocGreet" class="form-control" style="min-height:70px;">${escapeHtml(draft.brochurePatch.greeting)}</textarea></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div class="form-group"><label class="form-label">名片一句话简介</label><input id="siteDocTagline" class="form-control" value="${escapeHtml(draft.brochurePatch.tagline || '')}" placeholder="显示在名片头像下方" /></div>
+          <div class="form-group"><label class="form-label">开篇欢迎导语</label><textarea id="siteDocGreet" class="form-control" style="min-height:66px;">${escapeHtml(draft.brochurePatch.greeting)}</textarea></div>
+          <div class="form-group"><label class="form-label">加微信弹窗提示语</label><input id="siteDocWechatNote" class="form-control" value="${escapeHtml(draft.brochurePatch.wechatNote || '')}" placeholder="例如：添加时请备注【公司+行业】" /></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px;">
+            <span style="font-size:12.5px;font-weight:700;color:#5c5249;">宣传单正文段落 (${brSections.length})</span>
+            <button type="button" class="btn btn-outline btn-sm" id="btnAddBrSec">+ 添加段落</button>
+          </div>
+          ${brSections.map((sec, idx) => `
+            <div class="compare-edit-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span style="font-size:11.5px;font-weight:700;color:#8d6238;">段落 ${idx + 1}</span>
+                <button type="button" class="mini-icon-btn js-br-sec-del" data-idx="${idx}">删除</button>
+              </div>
+              <input class="form-control js-br-sec-heading" data-idx="${idx}" value="${escapeHtml(sec.heading || '')}" placeholder="段落小标题（可选），如：一、机构简介" style="padding:6px 8px;font-size:12.5px;font-weight:600;margin-bottom:6px;" />
+              <input class="form-control js-br-sec-img-title" data-idx="${idx}" value="${escapeHtml(sec.imageTitle || '')}" placeholder="图片标题（可选，红色加粗显示在图片上方）" style="padding:6px 8px;font-size:12px;color:#B83227;font-weight:600;margin-bottom:6px;" />
+              <div style="border:1px dashed #DFD3C2;border-radius:7px;padding:7px;background:#FBF9F5;margin-bottom:6px;">
+                ${sec.image ? `<img src="${escapeHtml(sec.image)}" style="width:100%;max-height:130px;object-fit:contain;border-radius:6px;display:block;margin-bottom:6px;background:#FFF;border:1px solid #EFE7DB;" />` : ''}
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm js-br-sec-img-upload" data-idx="${idx}" style="padding:3px 9px;font-size:11px;">${sec.image ? '更换插图' : '+ 上传段落插图'}</button>
+                  ${sec.image ? `<button type="button" class="mini-icon-btn js-br-sec-img-del" data-idx="${idx}" style="font-size:11px;">移除图片</button>` : `<span style="font-size:11px;color:#9A8F84;">支持导师海报、实战成果图等</span>`}
+                </div>
+              </div>
+              <textarea class="form-control js-br-sec-content" data-idx="${idx}" placeholder="段落正文内容（可选）" style="min-height:76px;padding:6px 8px;font-size:12px;line-height:1.55;">${escapeHtml(sec.content || '')}</textarea>
+            </div>
+          `).join('')}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
             <button type="button" class="btn btn-primary btn-sm" id="btnInspWxacode">生成太阳码</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyBrochure">复制电子名片路径</button>
           </div>
@@ -1445,6 +1702,7 @@
           } else {
             state.acqSiteSubTab = 'home';
             state.acqSiteSelectedSection = key;
+            state.acqSiteBrochurePreview = (key === 'brochure');
           }
           renderSiteView(container, ctx);
         });
@@ -1456,9 +1714,46 @@
           state.acqSiteCaseSearchOpen = false;
           state.acqSiteCaseClientDetailId = '';
           state.acqSiteLearnSubPage = '';
+          state.acqSiteBrochurePreview = false;
           renderSiteView(container, ctx);
         });
       });
+      // 电子宣传单画布交互
+      canvas.querySelectorAll('.js-pv-open-brochure').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation();
+        state.acqSiteTopTab = 'content';
+        state.acqSiteSubTab = 'home';
+        state.acqSiteSelectedSection = 'brochure';
+        state.acqSiteBrochurePreview = true;
+        renderSiteView(container, ctx);
+      }));
+      const backBrochure = canvas.querySelector('.js-pv-brochure-back');
+      if (backBrochure) backBrochure.addEventListener('click', () => {
+        state.acqSiteBrochurePreview = false;
+        renderSiteView(container, ctx);
+      });
+      canvas.querySelectorAll('.js-pv-brochure-wechat').forEach(b => b.addEventListener('click', () => {
+        const wx = (draft.brandPatch && draft.brandPatch.wechat) || 'zhenyan_advisory';
+        const note = (draft.brochurePatch && draft.brochurePatch.wechatNote) || '';
+        showToast(`顾问微信：${wx}${note ? `（${note}）` : ''}`);
+      }));
+      canvas.querySelectorAll('.js-pv-brochure-phone').forEach(b => b.addEventListener('click', () => {
+        const ph = (draft.brandPatch && draft.brandPatch.phone) || '400-880-6699';
+        showToast(`咨询专线：${ph}`);
+      }));
+      canvas.querySelectorAll('.js-pv-brochure-share').forEach(b => b.addEventListener('click', () => {
+        showToast('客户在小程序内点击即可一键转发给微信好友');
+      }));
+      canvas.querySelectorAll('.js-pv-brochure-cases').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteBrochurePreview = false;
+        state.acqSiteSubTab = 'cases';
+        renderSiteView(container, ctx);
+      }));
+      canvas.querySelectorAll('.js-pv-brochure-learn').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteBrochurePreview = false;
+        state.acqSiteSubTab = 'learn';
+        renderSiteView(container, ctx);
+      }));
       // 案例画布交互
       const openCaseSearch = canvas.querySelector('.js-pv-open-case-search');
       if (openCaseSearch) openCaseSearch.addEventListener('click', () => { state.acqSiteCaseSearchOpen = true; refreshCanvasOnly(); });
@@ -1548,6 +1843,7 @@
       state.acqSiteCaseSearchOpen = false;
       state.acqSiteCaseClientDetailId = '';
       state.acqSiteLearnSubPage = '';
+      state.acqSiteBrochurePreview = false;
       renderSiteView(container, ctx);
     }));
     container.querySelectorAll('.js-insp-learn-tab, .js-rail-learn-tab').forEach(b => b.addEventListener('click', () => {
@@ -1575,6 +1871,7 @@
     }));
     container.querySelectorAll('.js-select-layer').forEach(row => row.addEventListener('click', () => {
       state.acqSiteSelectedSection = row.dataset.sec;
+      state.acqSiteBrochurePreview = (row.dataset.sec === 'brochure');
       renderSiteView(container, ctx);
     }));
     container.querySelectorAll('.js-select-mine-layer').forEach(row => row.addEventListener('click', () => {
@@ -1618,7 +1915,100 @@
     bindInsp('siteVision', el => { draft.brandPatch.vision = el.value; });
     bindInsp('sitePhil', el => { draft.brandPatch.philosophy = el.value; });
     bindInsp('siteDocTitle', el => { draft.brochurePatch.title = el.value; });
+    bindInsp('siteDocTagline', el => { draft.brochurePatch.tagline = el.value; });
     bindInsp('siteDocGreet', el => { draft.brochurePatch.greeting = el.value; });
+    bindInsp('siteDocWechatNote', el => { draft.brochurePatch.wechatNote = el.value; });
+    const uploadBrCoverBtn = document.getElementById('btnUploadBrCover');
+    if (uploadBrCoverBtn) uploadBrCoverBtn.addEventListener('click', () => {
+      pickAndUploadBrochureImage(ctx, `brochure_cover_${Date.now()}.jpg`, url => {
+        draft.brochurePatch.coverImage = url;
+        state.acqSiteDirty = true;
+        renderSiteView(container, ctx);
+      });
+    });
+    const clearBrCoverBtn = document.getElementById('btnClearBrCover');
+    if (clearBrCoverBtn) clearBrCoverBtn.addEventListener('click', () => {
+      draft.brochurePatch.coverImage = '';
+      state.acqSiteDirty = true;
+      renderSiteView(container, ctx);
+    });
+    const uploadBrAvatarBtn = document.getElementById('btnUploadBrAvatar');
+    if (uploadBrAvatarBtn) uploadBrAvatarBtn.addEventListener('click', () => {
+      pickAndUploadBrochureImage(ctx, `brochure_avatar_${Date.now()}.jpg`, url => {
+        draft.brochurePatch.avatar = url;
+        state.acqSiteDirty = true;
+        renderSiteView(container, ctx);
+      });
+    });
+    const clearBrAvatarBtn = document.getElementById('btnClearBrAvatar');
+    if (clearBrAvatarBtn) clearBrAvatarBtn.addEventListener('click', () => {
+      draft.brochurePatch.avatar = '';
+      state.acqSiteDirty = true;
+      renderSiteView(container, ctx);
+    });
+    container.querySelectorAll('.js-br-sec-heading').forEach(inp => inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.idx);
+      if (draft.brochurePatch.sections && draft.brochurePatch.sections[idx]) {
+        draft.brochurePatch.sections[idx].heading = inp.value;
+        refreshCanvasOnly();
+      }
+    }));
+    container.querySelectorAll('.js-br-sec-img-title').forEach(inp => inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.idx);
+      if (draft.brochurePatch.sections && draft.brochurePatch.sections[idx]) {
+        draft.brochurePatch.sections[idx].imageTitle = inp.value;
+        refreshCanvasOnly();
+      }
+    }));
+    container.querySelectorAll('.js-br-sec-img-upload').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.idx);
+      pickAndUploadBrochureImage(ctx, `brochure_sec_${idx}_${Date.now()}.jpg`, url => {
+        if (draft.brochurePatch.sections && draft.brochurePatch.sections[idx]) {
+          draft.brochurePatch.sections[idx].image = url;
+          state.acqSiteDirty = true;
+          renderSiteView(container, ctx);
+        }
+      });
+    }));
+    container.querySelectorAll('.js-br-sec-img-del').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.idx);
+      if (draft.brochurePatch.sections && draft.brochurePatch.sections[idx]) {
+        draft.brochurePatch.sections[idx].image = '';
+        state.acqSiteDirty = true;
+        renderSiteView(container, ctx);
+      }
+    }));
+    container.querySelectorAll('.js-br-sec-content').forEach(ta => ta.addEventListener('input', () => {
+      const idx = Number(ta.dataset.idx);
+      if (draft.brochurePatch.sections && draft.brochurePatch.sections[idx]) {
+        draft.brochurePatch.sections[idx].content = ta.value;
+        refreshCanvasOnly();
+      }
+    }));
+    container.querySelectorAll('.js-br-sec-del').forEach(b => b.addEventListener('click', () => {
+      if (Array.isArray(draft.brochurePatch.sections)) {
+        draft.brochurePatch.sections.splice(Number(b.dataset.idx), 1);
+        state.acqSiteDirty = true;
+        renderSiteView(container, ctx);
+      }
+    }));
+    const addBrSecBtn = document.getElementById('btnAddBrSec');
+    if (addBrSecBtn) addBrSecBtn.addEventListener('click', () => {
+      if (!Array.isArray(draft.brochurePatch.sections)) draft.brochurePatch.sections = [];
+      draft.brochurePatch.sections.push({
+        heading: '',
+        imageTitle: '',
+        image: '',
+        content: ''
+      });
+      state.acqSiteDirty = true;
+      renderSiteView(container, ctx);
+    });
+    const toggleBrochurePreviewBtn = document.getElementById('btnToggleBrochurePreview');
+    if (toggleBrochurePreviewBtn) toggleBrochurePreviewBtn.addEventListener('click', () => {
+      state.acqSiteBrochurePreview = !state.acqSiteBrochurePreview;
+      renderSiteView(container, ctx);
+    });
     bindInsp('ctaMain', el => { draft.ctaBanner.main = el.value; });
     bindInsp('ctaSub', el => { draft.ctaBanner.sub = el.value; });
     bindInsp('ctaBtnTxt', el => { draft.ctaBanner.btnText = el.value; });
@@ -1773,7 +2163,24 @@
             learnConfig: draft.learnConfig
           },
           brandPatch: draft.brandPatch,
-          brochurePatch: draft.brochurePatch
+          brochurePatch: {
+            ...draft.brochurePatch,
+            coverImage: String(draft.brochurePatch.coverImage || '').trim(),
+            avatar: String(draft.brochurePatch.avatar || '').trim(),
+            brandName: draft.brandPatch.navTitle || draft.navTitle || '',
+            mentorName: draft.brandPatch.mentorName || '',
+            mentorTitle: draft.brandPatch.mentorTitle || '',
+            phone: draft.brandPatch.phone || '',
+            wechat: draft.brandPatch.wechat || '',
+            sections: (Array.isArray(draft.brochurePatch.sections) ? draft.brochurePatch.sections : [])
+              .map(sec => ({
+                heading: String((sec && sec.heading) || '').trim(),
+                imageTitle: String((sec && sec.imageTitle) || '').trim(),
+                image: String((sec && sec.image) || '').trim(),
+                content: String((sec && sec.content) || '').trim()
+              }))
+              .filter(sec => sec.heading || sec.imageTitle || sec.image || sec.content)
+          }
         });
         if (res && res.ok) {
           state.studioData.siteConfig = res.siteConfig;

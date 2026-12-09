@@ -11,6 +11,9 @@
     </view>
   </view>
 
+  <!-- 0. 顶部封面图（可选） -->
+  <image class="brochure-cover" wx:if="{{brochure.coverImage}}" src="{{brochure.coverImage}}" mode="widthFix" bindtap="previewBrochureImage" data-url="{{brochure.coverImage}}"></image>
+
   <!-- 1. 文章主标题与阅读/转发热度 -->
   <view class="article-header">
     <text class="article-title">{{brochure.title}}</text>
@@ -28,7 +31,7 @@
   <!-- 2. 嵌入式获客名片条 -->
   <view class="biz-card">
     <view class="bc-left">
-      <image class="bc-avatar" src="{{brochure.avatar}}" mode="aspectFill"></image>
+      <image class="bc-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
       <view class="bc-info">
         <text class="bc-name">{{brochure.brandName}}</text>
         <text class="bc-tag">{{brochure.tagline}}</text>
@@ -48,7 +51,7 @@
 
   <!-- 4. 黑金品牌主视觉背书卡 -->
   <view class="brand-poster-card">
-    <image class="bp-avatar" src="{{brochure.avatar}}" mode="aspectFill"></image>
+    <image class="bp-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
     <text class="bp-title">{{brochure.brandName}}</text>
     <text class="bp-sub">{{brochure.mentorTitle}}</text>
     <view class="bp-kpi-row">
@@ -71,9 +74,11 @@
 
   <!-- 5. 平台 / 工作室简介正文 -->
   <view class="article-body">
-    <view class="sec-block" wx:for="{{brochure.sections}}" wx:key="heading">
-      <text class="sec-heading">{{item.heading}}</text>
-      <text class="sec-content">{{item.content}}</text>
+    <view class="sec-block" wx:for="{{brochure.sections}}" wx:key="index">
+      <text class="sec-heading" wx:if="{{item.heading}}">{{item.heading}}</text>
+      <text class="sec-img-title" wx:if="{{item.imageTitle}}">{{item.imageTitle}}</text>
+      <image class="sec-image" wx:if="{{item.image}}" src="{{item.image}}" mode="widthFix" bindtap="previewBrochureImage" data-url="{{item.image}}"></image>
+      <text class="sec-content" wx:if="{{item.content}}" user-select="true">{{item.content}}</text>
     </view>
   </view>
 
@@ -103,7 +108,7 @@
   <view class="modal-mask" wx:if="{{wechatModalVisible}}" bindtap="closeWechatModal">
     <view class="modal-box" catchtap="preventBubble">
       <view class="wm-top">
-        <image class="wm-avatar" src="{{brochure.avatar}}" mode="aspectFill"></image>
+        <image class="wm-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
         <view class="wm-info">
           <text class="wm-name">{{brochure.mentorName}} · {{brochure.brandName}}</text>
           <text class="wm-title">{{brochure.mentorTitle}}</text>

@@ -2869,14 +2869,121 @@ async function handlePublicRegisterByInvite(payload) {
 
 // ==================== 专属太阳码生成 & 云存储临时链接 ====================
 
+const https = require('https');
+let cachedWxToken = { token: '', expireAt: 0 };
+
+function httpsPostBuffer(hostname, reqPath, bodyObj) {
+  return new Promise((resolve, reject) => {
+    const payload = Buffer.from(JSON.stringify(bodyObj || {}), 'utf8');
+    const req = https.request({
+      hostname,
+      path: reqPath,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': payload.length
+      },
+      timeout: 12000
+    }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode || 200,
+          contentType: String((res.headers && res.headers['content-type']) || ''),
+          buffer: Buffer.concat(chunks)
+        });
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy(new Error('请求微信接口超时'));
+    });
+    req.write(payload);
+    req.end();
+  });
+}
+
+async function getWxStableAccessToken() {
+  const now = Date.now();
+  if (cachedWxToken.token && cachedWxToken.expireAt > now + 120 * 1000) {
+    return cachedWxToken.token;
+  }
+  const wxContext = cloud.getWXContext ? cloud.getWXContext() : {};
+  const appid = String(process.env.WX_APPID || (wxContext && wxContext.APPID) || 'wx3aa3136395317b1f').trim();
+  const secret = String(process.env.WX_APPSECRET || '').trim();
+  if (!appid || !secret) {
+    const err = new Error('PC端通过HTTP网关生成太阳码需在云函数 consultApi 的环境变量中配置 WX_APPID 和 WX_APPSECRET');
+    err.errCode = 'MISSING_WX_SECRET';
+    throw err;
+  }
+  const res = await httpsPostBuffer('api.weixin.qq.com', '/cgi-bin/stable_token', {
+    grant_type: 'client_credential',
+    appid,
+    secret,
+    force_refresh: false
+  });
+  let data = {};
+  try {
+    data = JSON.parse(res.buffer.toString('utf8'));
+  } catch (e) {}
+  if (!data || !data.access_token) {
+    const err = new Error(data.errmsg || '获取微信 access_token 失败');
+    err.errCode = data.errcode || 'TOKEN_ERR';
+    throw err;
+  }
+  cachedWxToken = {
+    token: data.access_token,
+    expireAt: now + Math.max(300, Number(data.expires_in) || 7200) * 1000
+  };
+  return cachedWxToken.token;
+}
+
+async function fetchWxacodeViaWeixinApi({ scene, page, envVersion, width }) {
+  const accessToken = await getWxStableAccessToken();
+  const res = await httpsPostBuffer(
+    'api.weixin.qq.com',
+    `/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(accessToken)}`,
+    {
+      scene,
+      page,
+      check_path: false,
+      env_version: envVersion,
+      width
+    }
+  );
+  if (res.contentType.includes('application/json') || (res.buffer && res.buffer[0] === 0x7b)) {
+    let errJson = {};
+    try {
+      errJson = JSON.parse(res.buffer.toString('utf8'));
+    } catch (e) {}
+    if (errJson.errcode === 40001 || errJson.errcode === 42001) {
+      cachedWxToken = { token: '', expireAt: 0 };
+    }
+    const err = new Error(errJson.errmsg || '微信接口返回错误');
+    err.errCode = errJson.errcode || 'WX_API_ERR';
+    throw err;
+  }
+  return {
+    buffer: res.buffer,
+    contentType: res.contentType || 'image/png'
+  };
+}
+
 function formatWxacodeError(err, envVersion) {
   const code = err && (err.errCode || err.errcode);
   const msg = (err && (err.errMsg || err.errmsg || err.message)) || '生成太阳码失败';
+  if (code === 'MISSING_WX_SECRET') {
+    return msg;
+  }
   if (code === 41030 || msg.includes('41030') || msg.includes('invalid page')) {
     return `当前「${envVersion}」版本尚未发布该页面，请切换「体验版(trial)」或「开发版(develop)」后重试`;
   }
   if (code === -604101 || msg.includes('-604101') || msg.includes('permission')) {
     return '云函数缺少 wxacode.getUnlimited 权限，请在开发者工具右键 cloudfunctions/consultApi 重新「上传并部署」以生效 config.json';
+  }
+  if (code === -501001 || msg.includes('INVALID_WX_ACCESS_TOKEN') || msg.includes('invalid wx openapi access_token')) {
+    return 'PC端经由HTTP网关调用时无法直接使用云开发内置token，请在云函数 consultApi 环境变量中配置 WX_APPID 与 WX_APPSECRET 后重试';
   }
   return `生成太阳码失败 (${code || 'ERR'}): ${msg}`;
 }
@@ -2892,13 +2999,30 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
   const cleanWidth = Math.min(1280, Math.max(280, Number(width) || 430));
 
   try {
-    const result = await cloud.openapi.wxacode.getUnlimited({
-      scene,
-      page: cleanPage,
-      checkPath: false,
-      envVersion: validEnv,
-      width: cleanWidth
-    });
+    let result = null;
+    try {
+      result = await cloud.openapi.wxacode.getUnlimited({
+        scene,
+        page: cleanPage,
+        checkPath: false,
+        envVersion: validEnv,
+        width: cleanWidth
+      });
+    } catch (openErr) {
+      const errCode = openErr && (openErr.errCode || openErr.errcode);
+      const errMsg = String((openErr && (openErr.errMsg || openErr.message)) || '');
+      const isTokenErr = errCode === -501001 || errMsg.includes('INVALID_WX_ACCESS_TOKEN') || errMsg.includes('access_token');
+      if (isTokenErr) {
+        result = await fetchWxacodeViaWeixinApi({
+          scene,
+          page: cleanPage,
+          envVersion: validEnv,
+          width: cleanWidth
+        });
+      } else {
+        throw openErr;
+      }
+    }
     if (!result || !result.buffer) {
       return { ok: false, statusCode: 500, msg: (result && result.errMsg) || '微信未返回小程序码图片流' };
     }
