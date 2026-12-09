@@ -138,15 +138,14 @@ Page({
 
   openLoginModal(e) {
     const mode = (e && e.currentTarget && e.currentTarget.dataset.mode) || 'client';
-    const tenant = consultStore.getCurrentTenant();
     this.setData({
       loginModal: {
         visible: true,
         mode,
         phone: '',
         code: '',
-        mentorPhone: mode === 'admin' && tenant ? tenant.ownerPhone : '',
-        adminPass: mode === 'admin' ? '8888' : ''
+        mentorPhone: '',
+        adminPass: ''
       }
     });
   },
@@ -159,11 +158,8 @@ Page({
 
   switchLoginMode(e) {
     const mode = e.currentTarget.dataset.mode;
-    const tenant = consultStore.getCurrentTenant();
     this.setData({
-      'loginModal.mode': mode,
-      'loginModal.mentorPhone': mode === 'admin' && !this.data.loginModal.mentorPhone && tenant ? tenant.ownerPhone : this.data.loginModal.mentorPhone,
-      'loginModal.adminPass': mode === 'admin' && !this.data.loginModal.adminPass ? '8888' : this.data.loginModal.adminPass
+      'loginModal.mode': mode
     });
   },
 

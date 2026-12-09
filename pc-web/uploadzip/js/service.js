@@ -1,0 +1,1717 @@
+// pc-web/js/service.js
+// 「服务」一级模块：业务处理（服务管理）、服务内容（产品管理 & 产品设计器）、运营服务（圈子运营）
+(function (root) {
+  function countProductStats(p) {
+    const stages = Array.isArray(p && p.stages) ? p.stages : [];
+    const nodeCount = stages.reduce((sum, st) => sum + (Array.isArray(st.nodes) ? st.nodes.length : 0), 0);
+    return { stageCount: stages.length, nodeCount };
+  }
+
+  function isProjectCompleted(p) {
+    return (p.serviceStatus || (Number(p.currentStep) === 5 || p.status === '已交付结案' ? 'completed' : 'active')) === 'completed';
+  }
+
+  function replaceProductInState(state, prod) {
+    const list = state.studioData.products || [];
+    const idx = list.findIndex(x => x.id === prod.id);
+    if (idx !== -1) list[idx] = prod;
+    else list.unshift(prod);
+    state.studioData.products = list;
+  }
+
+  function replaceCircleInState(state, cir) {
+    const list = state.studioData.circles || [];
+    const idx = list.findIndex(x => x.id === cir.id);
+    if (idx !== -1) list[idx] = cir;
+    else list.unshift(cir);
+    state.studioData.circles = list;
+  }
+
+  // ==================== 1. 业务处理：服务管理 ====================
+  function renderServiceManagement(container, ctx) {
+    const { state, API, WF, escapeHtml, showToast } = ctx;
+    const projects = state.studioData.projects || [];
+    const products = state.studioData.products || [];
+    const totalSopNodes = WF.getAllCockpitTasks().length;
+
+    const prodFilter = state.svcMgmtProductFilter || '';
+    const productFiltered = projects.filter(p => !prodFilter || p.productId === prodFilter || p.productName === prodFilter || p.type === prodFilter);
+    const activeCount = productFiltered.filter(p => !isProjectCompleted(p)).length;
+    const completedCount = productFiltered.filter(p => isProjectCompleted(p)).length;
+
+    const owners = Array.from(new Set(projects.map(p => p.ownerName || String(p.consultant || '').split('·')[0].trim()).filter(Boolean)));
+    const kw = (state.svcMgmtSearch || '').trim().toLowerCase();
+
+    const filtered = productFiltered.filter(p => {
+      const done = isProjectCompleted(p);
+      if (state.svcMgmtTab === 'active' && done) return false;
+      if (state.svcMgmtTab === 'completed' && !done) return false;
+      if (state.svcMgmtOwner) {
+        const owner = p.ownerName || String(p.consultant || '').split('·')[0].trim();
+        if (owner !== state.svcMgmtOwner) return false;
+      }
+      if (state.svcMgmtStar && Number(p.starLevel || 5) !== Number(state.svcMgmtStar)) return false;
+      if (Number(state.svcMgmtStep) > 0 && Number(p.currentStep) !== Number(state.svcMgmtStep)) return false;
+      if (kw && !`${p.name} ${p.phone} ${p.industry} ${p.productName || p.type || ''}`.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:13px;font-weight:700;color:#2e2722;">服务产品：</span>
+              <select id="smProductSel" class="form-control" style="width:auto;min-width:180px;padding:7px 10px;">
+                <option value="">全部产品 (${projects.length})</option>
+                ${products.map(pr => `<option value="${escapeHtml(pr.id)}" ${prodFilter === pr.id ? 'selected' : ''}>${escapeHtml(pr.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div style="font-size:13px;color:#7a6f64;background:#faf7f1;padding:6px 12px;border-radius:8px;border:1px solid #e7dfd2;">
+              存续服务 <strong style="color:#8d6238;">${activeCount}</strong> · SOP <strong>${totalSopNodes}</strong> 个节点 · 已完成服务 <strong>${completedCount}</strong>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btnViewHomework">📝 查看作业与待回评价</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnRefreshSvcMgmt">🔄 刷新</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="filter-bar">
+          <div class="pill-tabs" id="smStatusTabs">
+            <button type="button" class="pill-tab ${state.svcMgmtTab === 'active' ? 'active' : ''}" data-tab="active">存续服务 (${activeCount})</button>
+            <button type="button" class="pill-tab ${state.svcMgmtTab === 'completed' ? 'active' : ''}" data-tab="completed">已完成服务 (${completedCount})</button>
+            <button type="button" class="pill-tab ${state.svcMgmtTab === 'all' ? 'active' : ''}" data-tab="all">全部 (${productFiltered.length})</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="smSearch" class="form-control" style="width:190px;padding:6px 10px;font-size:13px;" placeholder="搜索客户姓名/手机号..." value="${escapeHtml(state.svcMgmtSearch)}" />
+            <select id="smOwner" class="form-control" style="width:auto;padding:6px 10px;font-size:13px;">
+              <option value="">负责人：全部</option>
+              ${owners.map(o => `<option value="${escapeHtml(o)}" ${state.svcMgmtOwner === o ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
+            </select>
+            <select id="smStar" class="form-control" style="width:auto;padding:6px 10px;font-size:13px;">
+              <option value="">星级：全部</option>
+              ${[5, 4, 3, 2, 1].map(s => `<option value="${s}" ${String(state.svcMgmtStar) === String(s) ? 'selected' : ''}>${'★'.repeat(s)} (${s}星)</option>`).join('')}
+            </select>
+            <select id="smStep" class="form-control" style="width:auto;padding:6px 10px;font-size:13px;">
+              <option value="0">阶段：全部</option>
+              ${WF.DELIVERY_STEPS.map(s => `<option value="${s.step}" ${Number(state.svcMgmtStep) === s.step ? 'selected' : ''}>${s.code} ${s.title}</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" id="btnSmClear">清空</button>
+          </div>
+        </div>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>客户 / 行业</th>
+              <th>所购产品</th>
+              <th>负责人 / 星级</th>
+              <th>交付进度（运营线 / 12板块）</th>
+              <th>待办 / 评价</th>
+              <th>服务状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.length === 0 ? '<tr><td colspan="7" style="text-align:center;color:#999;padding:34px;">暂无符合条件的服务单，点击右上角「+ 新建学员建档」开始交付</td></tr>' : filtered.map(p => {
+              const st = WF.calcProjectStats(p);
+              const done = isProjectCompleted(p);
+              const owner = p.ownerName || String(p.consultant || '').split('·')[0].trim() || '主理人';
+              const star = Number(p.starLevel || 5);
+              let pendingActions = 0;
+              (p.sessions || []).forEach(ses => {
+                (ses.actionItems || []).forEach(act => { if (!act.done) pendingActions++; });
+              });
+              return `
+                <tr>
+                  <td>
+                    <div style="font-weight:700;">${escapeHtml(p.name)} <span style="font-size:12px;color:#888;">(${escapeHtml(p.phone)})</span></div>
+                    <div style="font-size:12px;color:#7a6f64;">${escapeHtml(p.industry)}</div>
+                  </td>
+                  <td style="font-size:12.5px;">
+                    <strong>${escapeHtml(p.productName || p.type || '陪跑全案')}</strong>
+                    <div style="font-size:11px;color:#9a8f84;">启动：${escapeHtml((p.createTime || '').slice(0, 10) || '-')}</div>
+                  </td>
+                  <td style="font-size:12.5px;">
+                    <div>${escapeHtml(owner)}</div>
+                    <div style="color:#d99b26;font-size:12px;">${'★'.repeat(star)}${'☆'.repeat(5 - star)}</div>
+                  </td>
+                  <td>
+                    <div style="margin-bottom:4px;"><span class="badge badge-gold">${escapeHtml(p.stepName)}</span> <span style="font-size:11px;color:#7a6f64;">运营线 ${st.pipeDone}/${st.pipeTotal}</span></div>
+                    <div>
+                      <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${st.taskPercent}%"></div></div>
+                      <span style="font-size:12px;">${st.taskDone}/${st.taskTotal} (${st.taskPercent}%)</span>
+                    </div>
+                  </td>
+                  <td style="font-size:12px;">
+                    <div>${pendingActions > 0 ? `<span style="color:#b46914;font-weight:600;">待交作业 ${pendingActions} 项</span>` : '<span style="color:#227447;">作业已清</span>'}</div>
+                    <div style="margin-top:3px;">${st.pendingFeedbackReplies > 0 ? `<span class="badge badge-red">${st.pendingFeedbackReplies} 条评价待回</span>` : '<span style="color:#9a8f84;">评价已响应</span>'}</div>
+                  </td>
+                  <td>
+                    <span class="badge ${done ? 'badge-done' : 'badge-progress'}">${done ? '已完成服务' : '存续服务中'}</span>
+                  </td>
+                  <td style="white-space:nowrap;">
+                    <button type="button" class="btn btn-primary btn-sm js-sm-cockpit" data-id="${escapeHtml(p.id)}">进入驾驶舱 ›</button>
+                    <button type="button" class="btn btn-outline btn-sm js-sm-toggle" data-id="${escapeHtml(p.id)}">${done ? '恢复存续' : '标为完成'}</button>
+                    ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-sm-del" data-id="${escapeHtml(p.id)}">删除</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('smProductSel').addEventListener('change', e => { state.svcMgmtProductFilter = e.target.value; renderServiceManagement(container, ctx); });
+    document.getElementById('btnRefreshSvcMgmt').addEventListener('click', () => ctx.refreshCurrentPortal(false));
+    document.getElementById('btnViewHomework').addEventListener('click', () => openHomeworkOverviewModal(filtered, ctx));
+    container.querySelectorAll('#smStatusTabs .pill-tab').forEach(b => b.addEventListener('click', () => { state.svcMgmtTab = b.dataset.tab; renderServiceManagement(container, ctx); }));
+    document.getElementById('smSearch').addEventListener('input', e => { state.svcMgmtSearch = e.target.value; renderServiceManagement(container, ctx); });
+    document.getElementById('smOwner').addEventListener('change', e => { state.svcMgmtOwner = e.target.value; renderServiceManagement(container, ctx); });
+    document.getElementById('smStar').addEventListener('change', e => { state.svcMgmtStar = e.target.value; renderServiceManagement(container, ctx); });
+    document.getElementById('smStep').addEventListener('change', e => { state.svcMgmtStep = Number(e.target.value) || 0; renderServiceManagement(container, ctx); });
+    document.getElementById('btnSmClear').addEventListener('click', () => {
+      state.svcMgmtProductFilter = ''; state.svcMgmtSearch = ''; state.svcMgmtOwner = ''; state.svcMgmtStar = ''; state.svcMgmtStep = 0; state.svcMgmtTab = 'active';
+      renderServiceManagement(container, ctx);
+    });
+    container.querySelectorAll('.js-sm-cockpit').forEach(b => b.addEventListener('click', () => {
+      state.selectedProjectId = b.dataset.id;
+      state.view = 'cockpit';
+      ctx.renderShell();
+    }));
+    container.querySelectorAll('.js-sm-toggle').forEach(b => b.addEventListener('click', async () => {
+      const hit = projects.find(x => x.id === b.dataset.id);
+      if (!hit) return;
+      const nextDone = !isProjectCompleted(hit);
+      try {
+        const res = await API.updateProject(ctx.getActiveTenantId(), hit.id, {
+          serviceStatus: nextDone ? 'completed' : 'active',
+          status: nextDone ? '已交付结案' : '服务进行中'
+        });
+        if (res && res.ok) {
+          ctx.replaceProjectInState(res.project);
+          renderServiceManagement(container, ctx);
+          showToast(nextDone ? '已归档至已完成服务' : '已恢复为存续服务');
+        }
+      } catch (err) { showToast(err.message || '操作失败'); }
+    }));
+    container.querySelectorAll('.js-sm-del').forEach(b => b.addEventListener('click', () => {
+      const hit = projects.find(x => x.id === b.dataset.id);
+      ctx.confirmAndDeleteProject(hit);
+    }));
+  }
+
+  function openHomeworkOverviewModal(projects, ctx) {
+    const { state, escapeHtml, openModal, closeModal } = ctx;
+    const rows = [];
+    projects.forEach(p => {
+      (p.sessions || []).forEach(ses => {
+        if ((ses.clientFeedback || ses.clientRating > 0) && !ses.consultantReply) {
+          rows.push({ proj: p, kind: '评价待回复', detail: `第 ${ses.sessionNo} 次「${ses.title}」：${ses.clientFeedback || (ses.clientRating + '星评价')}` });
+        }
+        (ses.actionItems || []).forEach(act => {
+          if (!act.done) rows.push({ proj: p, kind: '课后作业未完成', detail: `${ses.title} · ${act.text}` });
+        });
+      });
+    });
+    openModal(
+      `查看作业与待响应事项 (${rows.length})`,
+      rows.length === 0
+        ? '<div style="text-align:center;color:#7a6f64;padding:24px;">当前筛选学员全部作业与评价已处理完毕 ✅</div>'
+        : `<div style="max-height:380px;overflow-y:auto;">${rows.map(r => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #f0e8dc;">
+              <div>
+                <div style="font-size:13px;font-weight:700;">${escapeHtml(r.proj.name)} <span class="badge ${r.kind === '评价待回复' ? 'badge-red' : 'badge-progress'}" style="margin-left:6px;">${r.kind}</span></div>
+                <div style="font-size:12px;color:#7a6f64;margin-top:3px;">${escapeHtml(r.detail)}</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm js-hw-jump" data-id="${escapeHtml(r.proj.id)}">去处理 ›</button>
+            </div>
+          `).join('')}</div>`,
+      '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
+    );
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.querySelectorAll('.js-hw-jump').forEach(b => b.addEventListener('click', () => {
+      closeModal();
+      state.selectedProjectId = b.dataset.id;
+      state.cockpitSubTab = 'sessions';
+      state.view = 'cockpit';
+      ctx.renderShell();
+    }));
+  }
+
+  // ==================== 2. 服务内容：产品管理 ====================
+  function renderProductsView(container, ctx) {
+    const { state, API, escapeHtml, showToast } = ctx;
+    const products = state.studioData.products || [];
+    const onlineCount = products.filter(p => p.status === 'online').length;
+    const offlineCount = products.filter(p => p.status !== 'online').length;
+    const kw = (state.svcProductSearch || '').trim().toLowerCase();
+
+    const filtered = products.filter(p => {
+      if (state.svcProductTab === 'online' && p.status !== 'online') return false;
+      if (state.svcProductTab === 'offline' && p.status === 'online') return false;
+      if (kw && !`${p.name} ${p.category} ${p.summary || ''}`.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <h3 style="font-size:16px;">产品管理</h3>
+            <div style="font-size:12px;color:#7a6f64;">设计并交付你卖给客户的服务产品（上架后可同步至官网精选及获客引流品）。</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btnToggleProdView">${state.svcProductViewMode === 'card' ? '☰ 切换至表格' : '☷ 切换至卡片'}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnNewProduct">+ 新建产品</button>
+          </div>
+        </div>
+        <div class="filter-bar" style="margin-bottom:0;">
+          <div class="pill-tabs" id="prodStatusTabs">
+            <button type="button" class="pill-tab ${state.svcProductTab === 'online' ? 'active' : ''}" data-tab="online">上架 (${onlineCount})</button>
+            <button type="button" class="pill-tab ${state.svcProductTab === 'offline' ? 'active' : ''}" data-tab="offline">下架 (${offlineCount})</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="prodSearchInput" class="form-control" style="width:210px;padding:6px 10px;font-size:13px;" placeholder="搜产品名，回车即查" value="${escapeHtml(state.svcProductSearch)}" />
+            <button type="button" class="btn btn-outline btn-sm" id="btnProdSearch">搜索</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnProdClear">清空</button>
+          </div>
+        </div>
+      </div>
+
+      ${filtered.length === 0 ? '<div class="card" style="text-align:center;color:#999;padding:42px;">当前分类下暂无产品，点击右上角「+ 新建产品」创建</div>' : (
+        state.svcProductViewMode === 'table' ? `
+          <div class="card">
+            <table class="data-table">
+              <thead><tr><th>产品名称</th><th>分类</th><th>售价</th><th>公开发售 / 试看</th><th>交付结构</th><th>上架</th><th>操作</th></tr></thead>
+              <tbody>
+                ${filtered.map(p => {
+                  const st = countProductStats(p);
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${escapeHtml(p.name)}</strong>
+                        ${p.isLeadMagnet ? '<span class="badge badge-gold" style="margin-left:6px;font-size:11px;">引流品</span>' : ''}
+                      </td>
+                      <td>${escapeHtml(p.category || '陪跑全案')}</td>
+                      <td style="color:#8d6238;font-weight:700;">¥${Number(p.price || 0).toLocaleString()}</td>
+                      <td style="font-size:12px;">${p.isPublic ? '公开发售' : '私密发售'} ｜ ${p.allowTrial ? '支持试看' : '不支持试看'}</td>
+                      <td style="font-size:12px;">${st.stageCount} 阶段 · ${st.nodeCount} 节点</td>
+                      <td>
+                        <label class="switch-toggle"><input type="checkbox" class="js-prod-toggle" data-id="${escapeHtml(p.id)}" ${p.status === 'online' ? 'checked' : ''} /><span class="switch-track"></span></label>
+                      </td>
+                      <td style="white-space:nowrap;">
+                        <button type="button" class="btn btn-primary btn-sm js-prod-design" data-id="${escapeHtml(p.id)}">进入设计</button>
+                        <button type="button" class="btn btn-outline btn-sm js-prod-edit" data-id="${escapeHtml(p.id)}">编辑</button>
+                        ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-prod-del" data-id="${escapeHtml(p.id)}">删除</button>` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : `
+          <div class="product-card-grid">
+            ${filtered.map(p => {
+              const st = countProductStats(p);
+              return `
+                <div class="product-card">
+                  <div>
+                    <div class="pc-cover-wrap">
+                      ${p.coverUrl
+                        ? `<img class="pc-cover-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
+                        : `<div class="pc-cover-placeholder"><span>${escapeHtml((p.category || p.name || '课').slice(0, 2))}</span></div>`}
+                      <span class="badge ${p.status === 'online' ? 'badge-done' : 'badge-pending'} pc-cover-badge">${p.status === 'online' ? '已上架' : '已下架'}</span>
+                    </div>
+                    <div class="pc-head">
+                      <div>
+                        <div class="pc-title">${escapeHtml(p.name)}</div>
+                        <div class="pc-price">${Number(p.price || 0) > 0 ? `¥${Number(p.price).toLocaleString()}` : '免费'}</div>
+                      </div>
+                    </div>
+                    <div style="font-size:12px;color:#7a6f64;margin-bottom:10px;min-height:36px;">${escapeHtml(p.summary || '暂无简介')}</div>
+                    <div class="pc-meta-grid">
+                      <div>公开：<strong>${p.isPublic ? '公开发售' : '私密发售'}</strong></div>
+                      <div>试看：<strong>${p.allowTrial ? '支持' : '不支持'}</strong></div>
+                      <div>目录：<strong>${st.stageCount} 阶段 / ${st.nodeCount} 节点</strong></div>
+                      <div>引流：<strong>${p.isLeadMagnet ? '已设为引流课' : '常规产品'}</strong></div>
+                    </div>
+                  </div>
+                  <div class="pc-actions">
+                    <label class="switch-toggle">
+                      <input type="checkbox" class="js-prod-toggle" data-id="${escapeHtml(p.id)}" ${p.status === 'online' ? 'checked' : ''} />
+                      <span class="switch-track"></span>
+                      <span>上架</span>
+                    </label>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn btn-primary btn-sm js-prod-design" data-id="${escapeHtml(p.id)}">进入设计</button>
+                      <button type="button" class="btn btn-outline btn-sm js-prod-edit" data-id="${escapeHtml(p.id)}">编辑</button>
+                      ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-prod-del" data-id="${escapeHtml(p.id)}">删除</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+      )}
+    `;
+
+    document.getElementById('btnNewProduct').addEventListener('click', () => openProductModal(null, ctx));
+    document.getElementById('btnToggleProdView').addEventListener('click', () => {
+      state.svcProductViewMode = state.svcProductViewMode === 'card' ? 'table' : 'card';
+      renderProductsView(container, ctx);
+    });
+    container.querySelectorAll('#prodStatusTabs .pill-tab').forEach(b => b.addEventListener('click', () => {
+      state.svcProductTab = b.dataset.tab;
+      renderProductsView(container, ctx);
+    }));
+    const searchEl = document.getElementById('prodSearchInput');
+    const doSearch = () => { state.svcProductSearch = searchEl.value; renderProductsView(container, ctx); };
+    document.getElementById('btnProdSearch').addEventListener('click', doSearch);
+    searchEl.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+    document.getElementById('btnProdClear').addEventListener('click', () => { state.svcProductSearch = ''; renderProductsView(container, ctx); });
+
+    container.querySelectorAll('.js-prod-toggle').forEach(inp => inp.addEventListener('change', async () => {
+      try {
+        const res = await API.manageProduct(ctx.getActiveTenantId(), 'toggleStatus', { id: inp.dataset.id });
+        if (res && res.product) replaceProductInState(state, res.product);
+        ctx.renderShell();
+        showToast(res.product.status === 'online' ? '产品已上架' : '产品已下架');
+      } catch (err) { showToast(err.message); }
+    }));
+    container.querySelectorAll('.js-prod-design').forEach(btn => btn.addEventListener('click', () => enterProductDesigner(btn.dataset.id, ctx)));
+    container.querySelectorAll('.js-prod-edit').forEach(btn => btn.addEventListener('click', () => {
+      const hit = products.find(p => p.id === btn.dataset.id);
+      if (hit) openProductModal(hit, ctx);
+    }));
+    container.querySelectorAll('.js-prod-del').forEach(btn => btn.addEventListener('click', async () => {
+      const hit = products.find(p => p.id === btn.dataset.id);
+      if (!hit || !confirm(`确认删除产品「${hit.name}」吗？`)) return;
+      try {
+        await API.manageProduct(ctx.getActiveTenantId(), 'delete', { id: hit.id });
+        state.studioData.products = products.filter(x => x.id !== hit.id);
+        ctx.renderShell();
+        showToast('产品已删除');
+      } catch (err) { showToast(err.message); }
+    }));
+  }
+
+  function openImageCropperModal(ctx, initialUrl, onDone) {
+    const { API, openModal, closeModal, showToast } = ctx;
+    const VIEW_W = 300;
+    const VIEW_H = 240; // 5:4 比例
+    let loadedImg = null;
+    let zoom = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    openModal(
+      '裁剪图片',
+      `
+        <div class="cropper-wrap">
+          <div class="cropper-side-actions">
+            <input type="file" id="cropFileInp" accept="image/png,image/bmp,image/jpeg,image/jpg,image/gif" style="display:none;" />
+            <button type="button" class="btn btn-outline btn-sm" id="btnPickCropFile">选取文件</button>
+            <div style="font-size:11.5px;color:#7a6f64;margin-top:8px;line-height:1.5;">建议尺寸 750 × 600px（5:4）<br/>支持拖动与缩放调整构图</div>
+          </div>
+          <div class="cropper-main">
+            <div class="cropper-stage">
+              <canvas id="cropCanvas" width="${VIEW_W}" height="${VIEW_H}" class="cropper-canvas"></canvas>
+              <div class="cropper-empty-tip" id="cropEmptyTip">${initialUrl ? '正在载入当前封面...' : '点击左侧「选取文件」上传封面图'}</div>
+            </div>
+            <div class="cropper-controls">
+              <span style="font-size:12px;color:#6e6257;">缩放</span>
+              <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" style="flex:1;" />
+            </div>
+            <div class="cropper-rules">
+              <div>图片格式必须为：png,bmp,jpeg,jpg,gif；建议使用png格式图片，以保持最佳效果；</div>
+              <div>图片不允许涉及政治敏感与色情;</div>
+            </div>
+          </div>
+        </div>
+      `,
+      '<button type="button" class="btn btn-outline" id="mCropCancel">取消</button><button type="button" class="btn btn-primary" id="mCropOk">确定</button>'
+    );
+
+    const canvas = document.getElementById('cropCanvas');
+    const cctx = canvas.getContext('2d');
+    const tipEl = document.getElementById('cropEmptyTip');
+    const zoomInp = document.getElementById('cropZoomRange');
+
+    function drawPreview() {
+      cctx.clearRect(0, 0, VIEW_W, VIEW_H);
+      if (!loadedImg) return;
+      const baseScale = Math.max(VIEW_W / loadedImg.width, VIEW_H / loadedImg.height);
+      const scale = baseScale * zoom;
+      const drawW = loadedImg.width * scale;
+      const drawH = loadedImg.height * scale;
+      const cx = (VIEW_W - drawW) / 2 + offsetX;
+      const cy = (VIEW_H - drawH) / 2 + offsetY;
+      cctx.drawImage(loadedImg, cx, cy, drawW, drawH);
+    }
+
+    function loadSrc(src) {
+      if (!src) return;
+      const img = new Image();
+      if (/^https?:\/\//i.test(src)) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        loadedImg = img;
+        zoom = 1;
+        offsetX = 0;
+        offsetY = 0;
+        zoomInp.value = '1';
+        if (tipEl) tipEl.style.display = 'none';
+        drawPreview();
+      };
+      img.onerror = () => {
+        if (tipEl) {
+          tipEl.style.display = 'flex';
+          tipEl.textContent = '请点击左侧「选取文件」选择本地图片裁剪';
+        }
+      };
+      img.src = src;
+    }
+
+    if (initialUrl) loadSrc(initialUrl);
+
+    document.getElementById('btnPickCropFile').addEventListener('click', () => document.getElementById('cropFileInp').click());
+    document.getElementById('cropFileInp').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = ev => loadSrc(ev.target.result);
+      reader.readAsDataURL(f);
+    });
+    zoomInp.addEventListener('input', () => { zoom = Number(zoomInp.value) || 1; drawPreview(); });
+    canvas.addEventListener('mousedown', e => { if (!loadedImg) return; dragging = true; startX = e.clientX; startY = e.clientY; });
+    window.addEventListener('mousemove', e => {
+      if (!dragging || !loadedImg) return;
+      offsetX += (e.clientX - startX);
+      offsetY += (e.clientY - startY);
+      startX = e.clientX;
+      startY = e.clientY;
+      drawPreview();
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    document.getElementById('mCropCancel').addEventListener('click', closeModal);
+    document.getElementById('mCropOk').addEventListener('click', async () => {
+      if (!loadedImg) { showToast('请先选取图片文件'); return; }
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = 750;
+      outCanvas.height = 600;
+      const octx = outCanvas.getContext('2d');
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, 750, 600);
+      const baseScale = Math.max(750 / loadedImg.width, 600 / loadedImg.height);
+      const scale = baseScale * zoom;
+      const ratio = 750 / VIEW_W;
+      const drawW = loadedImg.width * scale;
+      const drawH = loadedImg.height * scale;
+      const cx = (750 - drawW) / 2 + offsetX * ratio;
+      const cy = (600 - drawH) / 2 + offsetY * ratio;
+      octx.drawImage(loadedImg, cx, cy, drawW, drawH);
+      const dataUrl = outCanvas.toDataURL('image/jpeg', 0.84);
+      const btnOk = document.getElementById('mCropOk');
+      btnOk.disabled = true;
+      btnOk.textContent = '上传中...';
+      try {
+        const res = await API.uploadImage(ctx.getActiveTenantId(), {
+          base64: dataUrl,
+          folder: 'product_covers',
+          fileName: 'cover.jpg'
+        });
+        closeModal();
+        if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
+        showToast('封面已裁剪并上传');
+      } catch (err) {
+        btnOk.disabled = false;
+        btnOk.textContent = '确定';
+        showToast(err.message || '上传失败');
+      }
+    });
+  }
+
+  function pickAndUploadSimpleImage(ctx, folder, fileName, onDone) {
+    const { API, showToast } = ctx;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/bmp,image/jpeg,image/jpg,image/gif';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = async () => {
+          const maxSide = 900;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const x = c.getContext('2d');
+          x.fillStyle = '#ffffff';
+          x.fillRect(0, 0, c.width, c.height);
+          x.drawImage(img, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/jpeg', 0.85);
+          try {
+            const res = await API.uploadImage(ctx.getActiveTenantId(), { base64: dataUrl, folder, fileName });
+            if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
+            showToast('图片上传成功');
+          } catch (err) {
+            showToast(err.message || '图片上传失败');
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+    };
+    inp.click();
+  }
+
+  function formatTierLabel(t) {
+    const pText = t && t.chargeType === 'paid' ? `¥${Number(t.price || 0)}` : '免费';
+    const vText = t && t.validityType === 'custom' ? `${Number(t.validityDays || 1)}天` : '长期有效';
+    return `${pText} / ${vText}`;
+  }
+
+  function openPriceTierModal(titleText, existingTier, ctx, onSave) {
+    const { escapeHtml, openModal, closeModal, showToast } = ctx;
+    const tier = existingTier
+      ? { ...existingTier }
+      : { id: 'PRC-' + Date.now().toString(36), chargeType: 'free', price: 9.9, validityType: 'long', validityDays: 1, agreement: '' };
+
+    function paintBody() {
+      const box = document.getElementById('priceTierModalBody');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="tier-modal-notice">ℹ️ 添加后，需点击抽屉【下一步/确定】按钮方可生效。</div>
+        <div class="tier-form-row">
+          <span class="tier-form-lbl">收费方式</span>
+          <div style="flex:1;">
+            <div style="display:flex;gap:18px;align-items:center;">
+              <label class="radio-inline"><input type="radio" name="ptCharge" value="free" ${tier.chargeType === 'free' ? 'checked' : ''} /> 免费</label>
+              <label class="radio-inline"><input type="radio" name="ptCharge" value="paid" ${tier.chargeType === 'paid' ? 'checked' : ''} /> 付费</label>
+            </div>
+            ${tier.chargeType === 'paid' ? `
+              <div class="price-input-prefix" style="margin-top:10px;">
+                <span>￥</span>
+                <input id="ptPriceVal" type="number" min="0" step="0.01" class="form-control" placeholder="价格" value="${Number(tier.price || 0)}" />
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="tier-form-row">
+          <span class="tier-form-lbl">有效期</span>
+          <div style="flex:1;">
+            <div class="segmented-pill-group">
+              <button type="button" class="seg-pill ${tier.validityType === 'long' ? 'active' : ''} js-pt-val" data-v="long">长期有效</button>
+              <button type="button" class="seg-pill ${tier.validityType === 'custom' ? 'active' : ''} js-pt-val" data-v="custom">自定义</button>
+            </div>
+            ${tier.validityType === 'custom' ? `
+              <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+                <div class="num-stepper">
+                  <button type="button" id="ptDayMinus">−</button>
+                  <input id="ptDayVal" type="number" min="1" value="${Math.max(1, Number(tier.validityDays || 1))}" />
+                  <button type="button" id="ptDayPlus">+</button>
+                </div>
+                <span style="font-size:12.5px;color:#5c5249;">天</span>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="tier-form-row" style="margin-bottom:0;">
+          <span class="tier-form-lbl">使用协议</span>
+          <div style="flex:1;">
+            <select id="ptAgree" class="form-control">
+              <option value="" ${!tier.agreement ? 'selected' : ''}>请选择</option>
+              <option value="standard" ${tier.agreement === 'standard' ? 'selected' : ''}>平台标准咨询服务协议</option>
+              <option value="nda" ${tier.agreement === 'nda' ? 'selected' : ''}>高净值商业保密与交付协议</option>
+            </select>
+          </div>
+        </div>
+      `;
+      box.querySelectorAll('input[name="ptCharge"]').forEach(r => r.addEventListener('change', () => {
+        tier.chargeType = r.value;
+        paintBody();
+      }));
+      const pInp = document.getElementById('ptPriceVal');
+      if (pInp) pInp.addEventListener('input', () => { tier.price = Math.max(0, Number(pInp.value) || 0); });
+      box.querySelectorAll('.js-pt-val').forEach(b => b.addEventListener('click', () => {
+        tier.validityType = b.dataset.v;
+        paintBody();
+      }));
+      const dInp = document.getElementById('ptDayVal');
+      if (dInp) {
+        dInp.addEventListener('input', () => { tier.validityDays = Math.max(1, Math.floor(Number(dInp.value) || 1)); });
+        document.getElementById('ptDayMinus').addEventListener('click', () => { tier.validityDays = Math.max(1, (Number(tier.validityDays) || 1) - 1); dInp.value = tier.validityDays; });
+        document.getElementById('ptDayPlus').addEventListener('click', () => { tier.validityDays = (Number(tier.validityDays) || 1) + 1; dInp.value = tier.validityDays; });
+      }
+      const aSel = document.getElementById('ptAgree');
+      if (aSel) aSel.addEventListener('change', () => { tier.agreement = aSel.value; });
+    }
+
+    openModal(
+      escapeHtml(titleText),
+      '<div id="priceTierModalBody"></div>',
+      '<button type="button" class="btn btn-outline" id="ptCancel">取消</button><button type="button" class="btn btn-primary" id="ptConfirm">确定</button>'
+    );
+    paintBody();
+    document.getElementById('ptCancel').addEventListener('click', closeModal);
+    document.getElementById('ptConfirm').addEventListener('click', () => {
+      if (tier.chargeType === 'paid' && Number(tier.price) <= 0) {
+        showToast('付费档位请填写大于 0 的价格');
+        return;
+      }
+      closeModal();
+      onSave(tier);
+    });
+  }
+
+  function openProductModal(existing, ctx, forceLeadMagnet) {
+    const isEdit = !!existing;
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const currentUser = (state.studioData && state.studioData.user) || {};
+    const defaultOwner = (currentUser && currentUser.name) || (state.studioData && state.studioData.tenant && state.studioData.tenant.mentorName) || '主理人';
+    const staffOptions = Array.from(new Set(
+      [defaultOwner]
+        .concat(((state.studioData && state.studioData.staffUsers) || []).map(s => s.name))
+        .concat(isEdit && existing.ownerName ? [existing.ownerName] : [])
+        .filter(Boolean)
+    ));
+
+    const initialFirstPrices = (isEdit && Array.isArray(existing.firstPrices) && existing.firstPrices.length)
+      ? JSON.parse(JSON.stringify(existing.firstPrices))
+      : (isEdit ? [{
+        id: 'PRC-INIT',
+        chargeType: Number(existing.price || 0) > 0 ? 'paid' : 'free',
+        price: Math.max(0, Number(existing.price) || 0),
+        validityType: 'long',
+        validityDays: 0,
+        agreement: ''
+      }] : []);
+
+    const draft = {
+      id: isEdit ? existing.id : '',
+      step: 1,
+      fullscreen: false,
+      detailOpen: !!(isEdit && (existing.showDetailInIntro || existing.detailContent)),
+      coverUrl: (isEdit && existing.coverUrl) || '',
+      coverFileId: (isEdit && existing.coverFileId) || '',
+      name: (isEdit && existing.name) || '',
+      summary: (isEdit && existing.summary) || '',
+      catalogPublic: isEdit ? existing.catalogPublic !== false : false,
+      forbidExpiredWatch: isEdit ? !!existing.forbidExpiredWatch : false,
+      firstPrices: initialFirstPrices,
+      renewPrices: (isEdit && Array.isArray(existing.renewPrices)) ? JSON.parse(JSON.stringify(existing.renewPrices)) : [],
+      showDetailInIntro: isEdit ? !!existing.showDetailInIntro : false,
+      detailContent: (isEdit && existing.detailContent) || '',
+      ownerName: (isEdit && existing.ownerName) || defaultOwner,
+      status: (isEdit && existing.status) || 'online',
+      isPublic: isEdit ? existing.isPublic !== false : true,
+      allowTrial: isEdit ? !!existing.allowTrial : false,
+      trialStageId: (isEdit && existing.trialStageId) || '',
+      trialCount: Math.max(1, Number(isEdit && existing.trialCount) || 1),
+      postPayQrUrl: (isEdit && existing.postPayQrUrl) || '',
+      postPayQrFileId: (isEdit && existing.postPayQrFileId) || '',
+      postPayGuideText: (isEdit && existing.postPayGuideText) || '',
+      sharePosterUrl: (isEdit && existing.sharePosterUrl) || '',
+      sharePosterFileId: (isEdit && existing.sharePosterFileId) || '',
+      category: (isEdit && existing.category) || (forceLeadMagnet ? '引流课' : '陪跑全案'),
+      isLeadMagnet: !!(forceLeadMagnet || (isEdit && existing.isLeadMagnet))
+    };
+
+    const existingDrawer = document.getElementById('productDrawerMask');
+    if (existingDrawer) existingDrawer.remove();
+    const mask = document.createElement('div');
+    mask.id = 'productDrawerMask';
+    mask.className = 'drawer-mask';
+    document.body.appendChild(mask);
+
+    function closeDrawer() {
+      mask.remove();
+    }
+
+    function needsRenewRequired() {
+      if (!draft.firstPrices.length) return true;
+      return !draft.firstPrices.some(t => t.validityType === 'long');
+    }
+
+    function syncDetailFromDom() {
+      const editorEl = mask.querySelector('#dpDetailEditor');
+      if (editorEl) draft.detailContent = editorEl.innerHTML;
+    }
+
+    function renderDrawer() {
+      const stages = (isEdit && Array.isArray(existing.stages)) ? existing.stages : [];
+      const renewRequired = needsRenewRequired();
+
+      mask.innerHTML = `
+        <div class="drawer-panel ${draft.fullscreen ? 'fullscreen' : ''}">
+          <div class="drawer-head">
+            <strong style="font-size:17px;">${isEdit ? '编辑产品' : '添加产品'}</strong>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button type="button" class="drawer-icon-btn" id="dpToggleFull" title="${draft.fullscreen ? '退出全屏' : '最大化'}">${draft.fullscreen ? '🗗' : '⛶'}</button>
+              <button type="button" class="drawer-icon-btn" id="dpClose" title="关闭">×</button>
+            </div>
+          </div>
+
+          <div class="drawer-stepper">
+            <button type="button" class="step-pill ${draft.step === 1 ? 'active' : 'done'} js-dp-step" data-step="1">
+              <span class="step-num-dot">${draft.step === 2 ? '✓' : '1'}</span><span>基本信息</span>
+            </button>
+            <div class="step-line"></div>
+            <button type="button" class="step-pill ${draft.step === 2 ? 'active' : (isEdit ? 'done' : '')} js-dp-step" data-step="2">
+              <span class="step-num-dot">${isEdit && draft.step === 1 ? '✓' : '2'}</span><span>运营配置</span>
+            </button>
+          </div>
+
+          <div class="drawer-body">
+            ${draft.step === 1 ? `
+              <div class="drawer-row">
+                <div class="drawer-lbl">封面：</div>
+                <div class="drawer-ctrl">
+                  <div class="cover-upload-box" id="dpCoverBox">
+                    ${draft.coverUrl ? `
+                      <img src="${escapeHtml(draft.coverUrl)}" class="cover-upload-preview" alt="产品封面" />
+                      <span class="cover-replace-tip">点击更换封面</span>
+                    ` : `
+                      <div class="cover-upload-empty">
+                        <div style="font-size:24px;color:#8d6238;margin-bottom:4px;">☁</div>
+                        <div style="font-size:13px;color:#241e1a;font-weight:600;">点击上传封面</div>
+                        <div style="font-size:11px;color:#a29688;margin-top:2px;">*建议尺寸750 X 600px</div>
+                      </div>
+                    `}
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品名称：</div>
+                <div class="drawer-ctrl">
+                  <div class="input-counter-wrap">
+                    <input id="dpName" class="form-control" maxlength="20" value="${escapeHtml(draft.name)}" />
+                    <span class="input-counter" id="dpNameCnt">${draft.name.length}/20</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品简介：</div>
+                <div class="drawer-ctrl">
+                  <div class="textarea-counter-wrap">
+                    <textarea id="dpSummary" class="form-control" maxlength="250" style="min-height:92px;">${escapeHtml(draft.summary)}</textarea>
+                    <span class="textarea-counter" id="dpSumCnt">${draft.summary.length}/250</span>
+                  </div>
+                  <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;">
+                    <label class="chk-inline" title="勾选后，目录将会在产品介绍页对外展示">
+                      <input type="checkbox" id="dpCatalogPublic" ${draft.catalogPublic ? 'checked' : ''} /> 目录公开可见
+                    </label>
+                    <label class="chk-inline" title="过期后不允许观看已购内容，需续费后方可继续学习">
+                      <input type="checkbox" id="dpForbidExpired" ${draft.forbidExpiredWatch ? 'checked' : ''} /> 过期禁止观看已购内容
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 首购价格：</div>
+                <div class="drawer-ctrl">
+                  ${draft.firstPrices.map((t, idx) => `
+                    <div class="price-tier-row">
+                      <span>⋮⋮ ${escapeHtml(formatTierLabel(t))}</span>
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="mini-icon-btn js-tier-edit" data-kind="first" data-idx="${idx}">✎</button>
+                        <button type="button" class="mini-icon-btn js-tier-del" data-kind="first" data-idx="${idx}">🗑</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                  <button type="button" class="add-tier-btn" id="dpAddFirstPrice">+ 添加价格</button>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">${renewRequired ? '<span class="req-star">*</span> ' : ''}续费价格：</div>
+                <div class="drawer-ctrl">
+                  ${draft.renewPrices.map((t, idx) => `
+                    <div class="price-tier-row">
+                      <span>⋮⋮ ${escapeHtml(formatTierLabel(t))}</span>
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="mini-icon-btn js-tier-edit" data-kind="renew" data-idx="${idx}">✎</button>
+                        <button type="button" class="mini-icon-btn js-tier-del" data-kind="renew" data-idx="${idx}">🗑</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                  <button type="button" class="add-tier-btn" id="dpAddRenewPrice">+ 添加价格</button>
+                </div>
+              </div>
+
+              <div class="drawer-row" style="margin-bottom:0;">
+                <div class="drawer-lbl">详细介绍：</div>
+                <div class="drawer-ctrl">
+                  <button type="button" class="btn btn-outline btn-sm" id="dpToggleDetail">${draft.detailOpen ? '收起编辑器 ▴' : '展开编辑器 ▾'}</button>
+                  ${draft.detailOpen ? `
+                    <div class="rich-editor-box">
+                      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid #ede5d8;background:#faf7f1;">
+                        <span style="font-size:12px;color:#5c5249;font-weight:600;">是否在产品介绍页呈现</span>
+                        <label class="switch-toggle"><input type="checkbox" id="dpShowDetail" ${draft.showDetailInIntro ? 'checked' : ''} /><span class="switch-track"></span></label>
+                      </div>
+                      <div class="rich-toolbar">
+                        <button type="button" class="js-rich-cmd" data-cmd="formatBlock" data-val="h2">H2</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="bold"><b>B</b></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="underline"><u>U</u></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="italic"><i>I</i></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="insertUnorderedList">• 列表</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="justifyLeft">左对齐</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="justifyCenter">居中</button>
+                      </div>
+                      <div id="dpDetailEditor" class="rich-editable" contenteditable="true" data-placeholder="请输入内容...">${draft.detailContent || ''}</div>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            ` : `
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品负责人：</div>
+                <div class="drawer-ctrl">
+                  <select id="dpOwner" class="form-control">
+                    ${staffOptions.map(n => `<option value="${escapeHtml(n)}" ${draft.ownerName === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">是否上架：</div>
+                <div class="drawer-ctrl">
+                  <div style="display:flex;align-items:center;gap:20px;margin-bottom:10px;">
+                    <label class="switch-toggle"><input type="checkbox" id="dpOnline" ${draft.status === 'online' ? 'checked' : ''} /><span class="switch-track"></span></label>
+                    <label class="chk-inline" title="公开发售：所有用户可直接购买"><input type="checkbox" id="dpPublic" ${draft.isPublic ? 'checked' : ''} /> 公开发售</label>
+                  </div>
+                  <div class="trial-sub-box">
+                    <div style="display:flex;align-items:center;gap:14px;">
+                      <span style="font-size:12.5px;color:#5c5249;font-weight:600;">支持试看</span>
+                      <label class="switch-toggle"><input type="checkbox" id="dpTrial" ${draft.allowTrial ? 'checked' : ''} /><span class="switch-track"></span></label>
+                    </div>
+                    ${draft.allowTrial ? `
+                      <div class="two-col-grid" style="margin-top:12px;">
+                        <div class="form-group" style="margin-bottom:0;">
+                          <label class="form-label">试看范围</label>
+                          <select id="dpTrialStage" class="form-control">
+                            <option value="">${stages.length ? '全部前 N 节' : '暂无章节（请在进入设计中编排）'}</option>
+                            ${stages.map(st => `<option value="${escapeHtml(st.id)}" ${draft.trialStageId === st.id ? 'selected' : ''}>${escapeHtml(st.title)}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                          <label class="form-label">试看数量（节）</label>
+                          <input id="dpTrialCount" type="number" min="1" max="1000" class="form-control" value="${draft.trialCount}" />
+                        </div>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">付款后显示：</div>
+                <div class="drawer-ctrl">
+                  <div style="display:flex;align-items:flex-end;gap:12px;margin-bottom:10px;">
+                    <div class="qr-upload-box" id="dpQrBox">
+                      ${draft.postPayQrUrl ? `<img src="${escapeHtml(draft.postPayQrUrl)}" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" />` : '<span>+<br/>上传二维码</span>'}
+                    </div>
+                    <div style="font-size:12px;color:#7a6f64;">
+                      <span>用户付款后展示</span>
+                      <button type="button" class="btn btn-outline btn-sm" id="dpPreviewQr" style="margin-left:8px;padding:3px 10px;">预览</button>
+                    </div>
+                  </div>
+                  <div class="input-counter-wrap">
+                    <input id="dpGuideText" class="form-control" maxlength="20" ${draft.postPayQrUrl ? '' : 'disabled'} placeholder="请输入引导文案" value="${escapeHtml(draft.postPayGuideText)}" />
+                    <span class="input-counter" id="dpGuideCnt">${draft.postPayGuideText.length}/20</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">分享海报：</div>
+                <div class="drawer-ctrl">
+                  <div class="qr-upload-box" id="dpPosterBox">
+                    ${draft.sharePosterUrl ? `<img src="${escapeHtml(draft.sharePosterUrl)}" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" />` : '<span>+<br/>自定义模板</span>'}
+                  </div>
+                  <div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">可在「获客 → 引流品 → 课程」处获取分享海报与推广链接</div>
+                </div>
+              </div>
+
+              <div class="drawer-row" style="margin-bottom:0;">
+                <div class="drawer-lbl">引流设置：</div>
+                <div class="drawer-ctrl">
+                  <label class="chk-inline"><input type="checkbox" id="dpLeadMagnet" ${draft.isLeadMagnet ? 'checked' : ''} /> 同步加入「获客 → 引流品 → 课程」</label>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <div class="drawer-footer">
+            ${draft.step === 1 ? `
+              <button type="button" class="btn btn-outline" id="dpCancel">取消</button>
+              <button type="button" class="btn btn-primary" id="dpNext">下一步</button>
+            ` : `
+              <button type="button" class="btn btn-outline" id="dpPrev">上一步</button>
+              <button type="button" class="btn btn-primary" id="dpSubmit">确定</button>
+            `}
+          </div>
+        </div>
+      `;
+
+      mask.addEventListener('click', e => { if (e.target === mask) closeDrawer(); });
+      document.getElementById('dpClose').addEventListener('click', closeDrawer);
+      document.getElementById('dpToggleFull').addEventListener('click', () => {
+        syncDetailFromDom();
+        draft.fullscreen = !draft.fullscreen;
+        renderDrawer();
+      });
+
+      function validateStep1() {
+        syncDetailFromDom();
+        if (!draft.name.trim()) { showToast('请填写产品名称'); return false; }
+        if (!draft.summary.trim()) { showToast('请填写产品简介'); return false; }
+        if (!draft.firstPrices.length) { showToast('请至少添加一条首购价格'); return false; }
+        if (needsRenewRequired() && !draft.renewPrices.length) { showToast('首购非长期有效时请添加续费价格'); return false; }
+        return true;
+      }
+
+      mask.querySelectorAll('.js-dp-step').forEach(b => b.addEventListener('click', () => {
+        const target = Number(b.dataset.step);
+        if (target === draft.step) return;
+        if (target === 2 && !validateStep1()) return;
+        draft.step = target;
+        renderDrawer();
+      }));
+
+      if (draft.step === 1) {
+        document.getElementById('dpCoverBox').addEventListener('click', () => {
+          openImageCropperModal(ctx, draft.coverUrl, ({ url, fileId }) => {
+            draft.coverUrl = url;
+            draft.coverFileId = fileId;
+            renderDrawer();
+          });
+        });
+        const nameInp = document.getElementById('dpName');
+        const nameCnt = document.getElementById('dpNameCnt');
+        nameInp.addEventListener('input', () => {
+          draft.name = nameInp.value.slice(0, 20);
+          if (nameCnt) nameCnt.textContent = `${draft.name.length}/20`;
+        });
+        const sumInp = document.getElementById('dpSummary');
+        const sumCnt = document.getElementById('dpSumCnt');
+        sumInp.addEventListener('input', () => {
+          draft.summary = sumInp.value.slice(0, 250);
+          if (sumCnt) sumCnt.textContent = `${draft.summary.length}/250`;
+        });
+        document.getElementById('dpCatalogPublic').addEventListener('change', e => { draft.catalogPublic = e.target.checked; });
+        document.getElementById('dpForbidExpired').addEventListener('change', e => { draft.forbidExpiredWatch = e.target.checked; });
+
+        document.getElementById('dpAddFirstPrice').addEventListener('click', () => {
+          openPriceTierModal('添加首购价格', null, ctx, tier => { draft.firstPrices.push(tier); renderDrawer(); });
+        });
+        document.getElementById('dpAddRenewPrice').addEventListener('click', () => {
+          openPriceTierModal('添加续费价格', null, ctx, tier => { draft.renewPrices.push(tier); renderDrawer(); });
+        });
+        mask.querySelectorAll('.js-tier-edit').forEach(b => b.addEventListener('click', () => {
+          const list = b.dataset.kind === 'renew' ? draft.renewPrices : draft.firstPrices;
+          const idx = Number(b.dataset.idx);
+          openPriceTierModal(b.dataset.kind === 'renew' ? '编辑续费价格' : '编辑首购价格', list[idx], ctx, tier => {
+            list[idx] = tier;
+            renderDrawer();
+          });
+        }));
+        mask.querySelectorAll('.js-tier-del').forEach(b => b.addEventListener('click', () => {
+          const list = b.dataset.kind === 'renew' ? draft.renewPrices : draft.firstPrices;
+          list.splice(Number(b.dataset.idx), 1);
+          renderDrawer();
+        }));
+        document.getElementById('dpToggleDetail').addEventListener('click', () => {
+          syncDetailFromDom();
+          draft.detailOpen = !draft.detailOpen;
+          renderDrawer();
+        });
+        const showDetChk = document.getElementById('dpShowDetail');
+        if (showDetChk) showDetChk.addEventListener('change', () => { draft.showDetailInIntro = showDetChk.checked; });
+        mask.querySelectorAll('.js-rich-cmd').forEach(b => b.addEventListener('click', () => {
+          const ed = document.getElementById('dpDetailEditor');
+          if (ed) ed.focus();
+          try { document.execCommand(b.dataset.cmd, false, b.dataset.val || null); } catch (e) {}
+          syncDetailFromDom();
+        }));
+        document.getElementById('dpCancel').addEventListener('click', closeDrawer);
+        document.getElementById('dpNext').addEventListener('click', () => {
+          if (!validateStep1()) return;
+          draft.step = 2;
+          renderDrawer();
+        });
+      } else {
+        document.getElementById('dpOwner').addEventListener('change', e => { draft.ownerName = e.target.value; });
+        document.getElementById('dpOnline').addEventListener('change', e => { draft.status = e.target.checked ? 'online' : 'offline'; });
+        document.getElementById('dpPublic').addEventListener('change', e => { draft.isPublic = e.target.checked; });
+        document.getElementById('dpTrial').addEventListener('change', e => { draft.allowTrial = e.target.checked; renderDrawer(); });
+        const ts = document.getElementById('dpTrialStage');
+        if (ts) ts.addEventListener('change', () => { draft.trialStageId = ts.value; });
+        const tc = document.getElementById('dpTrialCount');
+        if (tc) tc.addEventListener('input', () => { draft.trialCount = Math.min(1000, Math.max(1, Number(tc.value) || 1)); });
+
+        document.getElementById('dpQrBox').addEventListener('click', () => {
+          pickAndUploadSimpleImage(ctx, 'post_pay_qr', 'qr.jpg', ({ url, fileId }) => {
+            draft.postPayQrUrl = url;
+            draft.postPayQrFileId = fileId;
+            renderDrawer();
+          });
+        });
+        document.getElementById('dpPreviewQr').addEventListener('click', () => {
+          if (!draft.postPayQrUrl) { showToast('请先上传二维码图片'); return; }
+          openModal(
+            '付款后展示预览',
+            `<div style="text-align:center;padding:12px;"><img src="${escapeHtml(draft.postPayQrUrl)}" style="max-width:220px;border-radius:12px;border:1px solid #eee;" /><div style="margin-top:12px;font-size:13px;color:#5c5249;">${escapeHtml(draft.postPayGuideText || '请扫码联系专属顾问')}</div></div>`,
+            '<button type="button" class="btn btn-primary" id="qrPreviewClose">知道了</button>'
+          );
+          document.getElementById('qrPreviewClose').addEventListener('click', closeModal);
+        });
+        const guideInp = document.getElementById('dpGuideText');
+        const guideCnt = document.getElementById('dpGuideCnt');
+        guideInp.addEventListener('input', () => {
+          draft.postPayGuideText = guideInp.value.slice(0, 20);
+          if (guideCnt) guideCnt.textContent = `${draft.postPayGuideText.length}/20`;
+        });
+        document.getElementById('dpPosterBox').addEventListener('click', () => {
+          pickAndUploadSimpleImage(ctx, 'share_posters', 'poster.jpg', ({ url, fileId }) => {
+            draft.sharePosterUrl = url;
+            draft.sharePosterFileId = fileId;
+            renderDrawer();
+          });
+        });
+        document.getElementById('dpLeadMagnet').addEventListener('change', e => { draft.isLeadMagnet = e.target.checked; });
+
+        document.getElementById('dpPrev').addEventListener('click', () => { draft.step = 1; renderDrawer(); });
+        document.getElementById('dpSubmit').addEventListener('click', async () => {
+          const btnSub = document.getElementById('dpSubmit');
+          btnSub.disabled = true;
+          btnSub.textContent = '保存中...';
+          try {
+            const first = draft.firstPrices[0];
+            const calcPrice = first ? (first.chargeType === 'paid' ? Number(first.price || 0) : 0) : 0;
+            const res = await API.manageProduct(ctx.getActiveTenantId(), 'save', {
+              id: draft.id,
+              name: draft.name.trim(),
+              category: draft.category || (calcPrice > 0 ? '陪跑全案' : '引流课'),
+              price: calcPrice,
+              isPublic: draft.isPublic,
+              status: draft.status,
+              allowTrial: draft.allowTrial,
+              isLeadMagnet: draft.isLeadMagnet,
+              summary: draft.summary.trim(),
+              coverUrl: draft.coverUrl,
+              coverFileId: draft.coverFileId,
+              catalogPublic: draft.catalogPublic,
+              forbidExpiredWatch: draft.forbidExpiredWatch,
+              firstPrices: draft.firstPrices,
+              renewPrices: draft.renewPrices,
+              showDetailInIntro: draft.showDetailInIntro,
+              detailContent: draft.detailContent,
+              ownerName: draft.ownerName,
+              trialStageId: draft.trialStageId,
+              trialCount: draft.trialCount,
+              postPayQrUrl: draft.postPayQrUrl,
+              postPayQrFileId: draft.postPayQrFileId,
+              postPayGuideText: draft.postPayGuideText,
+              sharePosterUrl: draft.sharePosterUrl,
+              sharePosterFileId: draft.sharePosterFileId
+            });
+            if (res && res.product) replaceProductInState(state, res.product);
+            closeDrawer();
+            ctx.renderShell();
+            showToast(
+              API.getMode() === 'demo'
+                ? '⚠️ 当前为本地演示模式，产品仅保存在本机浏览器，无法同步到手机！'
+                : (isEdit ? '产品已更新' : '产品创建成功')
+            );
+          } catch (err) {
+            btnSub.disabled = false;
+            btnSub.textContent = '确定';
+            showToast(err.message || '保存失败');
+          }
+        });
+      }
+    }
+
+    renderDrawer();
+  }
+
+  // ==================== 3. 产品设计器（进入设计） ====================
+  function enterProductDesigner(productId, ctx) {
+    const { state } = ctx;
+    const prod = (state.studioData.products || []).find(p => p.id === productId);
+    if (!prod) return;
+    state.designProductId = prod.id;
+    state.designDraft = {
+      id: prod.id,
+      name: prod.name,
+      unlockMode: prod.unlockMode || 'free',
+      stages: JSON.parse(JSON.stringify(prod.stages || []))
+    };
+    const firstStg = state.designDraft.stages[0] || null;
+    const firstNode = firstStg && firstStg.nodes && firstStg.nodes[0] ? firstStg.nodes[0] : null;
+    state.designStageId = firstStg ? firstStg.id : '';
+    state.designNodeId = firstNode ? firstNode.id : '';
+    state.view = 'svc_product_design';
+    ctx.renderShell();
+  }
+
+  function renderProductDesigner(container, ctx) {
+    const { state, API, WF, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const draft = state.designDraft;
+    if (!draft) {
+      state.view = 'svc_products';
+      ctx.renderShell();
+      return;
+    }
+
+    const stages = draft.stages || [];
+    const flatNodes = [];
+    stages.forEach(st => (st.nodes || []).forEach(nd => flatNodes.push({ stage: st, node: nd })));
+    const curPair = flatNodes.find(x => x.node.id === state.designNodeId) || null;
+    const curIndex = curPair ? flatNodes.findIndex(x => x.node.id === curPair.node.id) : -1;
+
+    const unlockHintMap = {
+      free: '自由模式：学员购买后可任意顺序学习或查看全部章节内容。',
+      pass: '闯关模式：学员需完成上一节并打卡后，系统自动解锁下一节。',
+      manual: '后台解锁：由导师或助教在「服务管理 / 驾驶舱」中按节奏手动解锁。'
+    };
+
+    container.innerHTML = `
+      <div class="designer-topbar">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnDesignerBack">← 返回</button>
+          <strong style="font-size:16px;">${escapeHtml(draft.name)}</strong>
+          <span class="badge badge-gold">产品结构与内容设计</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnDesignerPreview">👁️ 用户视角</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnDesignerImport">📥 导入服务流程</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDesignerSave">💾 保存产品设计</button>
+        </div>
+      </div>
+
+      <div class="designer-layout">
+        <aside class="designer-outline">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:14px;">课程 / 交付目录</strong>
+            <span style="font-size:12px;color:#8d6238;">共 ${stages.length} 阶段 · ${flatNodes.length} 个目标</span>
+          </div>
+          <div style="font-size:12px;color:#7a6f64;margin-top:10px;font-weight:600;">节点解锁模式</div>
+          <div class="unlock-pills" id="unlockModePills">
+            <button type="button" class="unlock-pill ${draft.unlockMode === 'free' ? 'active' : ''}" data-mode="free">自由</button>
+            <button type="button" class="unlock-pill ${draft.unlockMode === 'pass' ? 'active' : ''}" data-mode="pass">闯关</button>
+            <button type="button" class="unlock-pill ${draft.unlockMode === 'manual' ? 'active' : ''}" data-mode="manual">后台解锁</button>
+          </div>
+          <div style="font-size:11.5px;color:#7a6f64;background:#faf7f1;padding:8px 10px;border-radius:8px;margin-bottom:10px;line-height:1.5;">
+            ${unlockHintMap[draft.unlockMode] || unlockHintMap.free}
+          </div>
+
+          ${stages.length === 0 ? '<div style="text-align:center;color:#9a8f84;font-size:12px;padding:18px 8px;">暂无阶段，请点击下方「＋ 添加阶段」或右上角「导入服务流程」</div>' : stages.map((st, sIdx) => `
+            <div class="stage-block">
+              <div class="stage-head">
+                <input class="stage-title-input js-stage-title" data-sidx="${sIdx}" value="${escapeHtml(st.title)}" />
+                <div style="display:flex;gap:2px;">
+                  <button type="button" class="mini-icon-btn js-stg-up" data-sidx="${sIdx}" title="上移">↑</button>
+                  <button type="button" class="mini-icon-btn js-stg-down" data-sidx="${sIdx}" title="下移">↓</button>
+                  <button type="button" class="mini-icon-btn js-stg-del" data-sidx="${sIdx}" title="删除阶段">✕</button>
+                </div>
+              </div>
+              <div>
+                ${(st.nodes || []).map((nd, nIdx) => `
+                  <div class="node-item ${nd.id === state.designNodeId ? 'active' : ''} js-select-node" data-sid="${escapeHtml(st.id)}" data-nid="${escapeHtml(nd.id)}">
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(nd.title)}</div>
+                      <div style="font-size:11px;color:#9a8f84;">${escapeHtml(nd.type || '图文SOP')} · ${escapeHtml(nd.duration || '30分钟')}</div>
+                    </div>
+                    <div style="display:flex;gap:2px;flex-shrink:0;">
+                      <button type="button" class="mini-icon-btn js-nd-up" data-sidx="${sIdx}" data-nidx="${nIdx}" title="上移">↑</button>
+                      <button type="button" class="mini-icon-btn js-nd-down" data-sidx="${sIdx}" data-nidx="${nIdx}" title="下移">↓</button>
+                      <button type="button" class="mini-icon-btn js-nd-del" data-sidx="${sIdx}" data-nidx="${nIdx}" title="删除">✕</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+              <button type="button" class="btn btn-outline btn-sm js-add-node" data-sidx="${sIdx}" style="width:100%;margin-top:8px;">＋ 添加目标节点</button>
+            </div>
+          `).join('')}
+
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddStage" style="width:100%;margin-top:12px;">＋ 添加阶段</button>
+        </aside>
+
+        <div class="card">
+          ${!curPair ? `
+            <div style="text-align:center;padding:80px 20px;color:#9a8f84;">
+              <div style="font-size:32px;margin-bottom:10px;">📑</div>
+              <div style="font-size:14px;font-weight:600;color:#5c5249;">点击左侧目标节点即可编辑这一节的内容</div>
+              <div style="font-size:12px;margin-top:6px;">支持编排课程讲解、SOP 清单、课后作业及交付附件要求。</div>
+            </div>
+          ` : `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #e7dfd2;margin-bottom:16px;">
+              <div>
+                <div style="font-size:12px;color:#8d6238;font-weight:600;">本节所属阶段：${escapeHtml(curPair.stage.title)}</div>
+                <h3 style="font-size:17px;margin-top:2px;">${escapeHtml(curPair.node.title)}</h3>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnPrevNode" ${curIndex <= 0 ? 'disabled' : ''}>← 上一节</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnNextNode" ${curIndex >= flatNodes.length - 1 ? 'disabled' : ''}>下一节 →</button>
+              </div>
+            </div>
+            <div class="two-col-grid">
+              <div class="form-group"><label class="form-label">目标节点标题 *</label><input id="ndTitle" class="form-control" value="${escapeHtml(curPair.node.title)}" /></div>
+              <div class="form-group"><label class="form-label">交付 / 内容形式</label>
+                <select id="ndType" class="form-control">
+                  ${['视频课', '图文SOP', '1V1辅导', '作业打卡', '资料交付'].map(t => `<option value="${t}" ${curPair.node.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">建议耗时 / 课时</label><input id="ndDuration" class="form-control" value="${escapeHtml(curPair.node.duration || '')}" placeholder="如：30分钟 / 1课时" /></div>
+              <div class="form-group"><label class="form-label">配套资料 / 模板文件名</label><input id="ndAtt" class="form-control" value="${escapeHtml(curPair.node.attachmentHint || '')}" placeholder="如：高客单报价表.xlsx" /></div>
+            </div>
+            <div class="form-group"><label class="form-label">本节交付正文与讲义要点</label><textarea id="ndContent" class="form-control" style="min-height:150px;">${escapeHtml(curPair.node.content || '')}</textarea></div>
+            <div class="form-group"><label class="form-label">课后作业 / 通关要求（闯关模式下学员需完成）</label><textarea id="ndHw" class="form-control" style="min-height:86px;">${escapeHtml(curPair.node.homeworkPrompt || '')}</textarea></div>
+          `}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnDesignerBack').addEventListener('click', () => {
+      state.view = 'svc_products';
+      ctx.renderShell();
+    });
+    container.querySelectorAll('#unlockModePills .unlock-pill').forEach(b => b.addEventListener('click', () => {
+      draft.unlockMode = b.dataset.mode;
+      renderProductDesigner(container, ctx);
+    }));
+    container.querySelectorAll('.js-stage-title').forEach(inp => inp.addEventListener('input', () => {
+      draft.stages[Number(inp.dataset.sidx)].title = inp.value;
+    }));
+    container.querySelectorAll('.js-stg-up').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.sidx);
+      if (i > 0) { const tmp = draft.stages[i - 1]; draft.stages[i - 1] = draft.stages[i]; draft.stages[i] = tmp; renderProductDesigner(container, ctx); }
+    }));
+    container.querySelectorAll('.js-stg-down').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.sidx);
+      if (i < draft.stages.length - 1) { const tmp = draft.stages[i + 1]; draft.stages[i + 1] = draft.stages[i]; draft.stages[i] = tmp; renderProductDesigner(container, ctx); }
+    }));
+    container.querySelectorAll('.js-stg-del').forEach(b => b.addEventListener('click', () => {
+      draft.stages.splice(Number(b.dataset.sidx), 1);
+      renderProductDesigner(container, ctx);
+    }));
+    document.getElementById('btnAddStage').addEventListener('click', () => {
+      const id = 'STG-' + Date.now().toString(36);
+      const nid = 'NOD-' + Date.now().toString(36) + '1';
+      draft.stages.push({
+        id,
+        title: `阶段 ${draft.stages.length + 1}：新阶段`,
+        nodes: [{ id: nid, title: '新目标节点', type: '图文SOP', duration: '30分钟', content: '', homeworkPrompt: '', attachmentHint: '' }]
+      });
+      state.designStageId = id;
+      state.designNodeId = nid;
+      renderProductDesigner(container, ctx);
+    });
+    container.querySelectorAll('.js-add-node').forEach(b => b.addEventListener('click', () => {
+      const st = draft.stages[Number(b.dataset.sidx)];
+      const nid = 'NOD-' + Date.now().toString(36) + Math.floor(Math.random() * 99);
+      st.nodes.push({ id: nid, title: `目标 ${st.nodes.length + 1}`, type: '图文SOP', duration: '30分钟', content: '', homeworkPrompt: '', attachmentHint: '' });
+      state.designStageId = st.id;
+      state.designNodeId = nid;
+      renderProductDesigner(container, ctx);
+    }));
+    container.querySelectorAll('.js-select-node').forEach(el => el.addEventListener('click', e => {
+      if (e.target.closest('button')) return;
+      state.designStageId = el.dataset.sid;
+      state.designNodeId = el.dataset.nid;
+      renderProductDesigner(container, ctx);
+    }));
+    container.querySelectorAll('.js-nd-up').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const nodes = draft.stages[Number(b.dataset.sidx)].nodes;
+      const ni = Number(b.dataset.nidx);
+      if (ni > 0) { const tmp = nodes[ni - 1]; nodes[ni - 1] = nodes[ni]; nodes[ni] = tmp; renderProductDesigner(container, ctx); }
+    }));
+    container.querySelectorAll('.js-nd-down').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const nodes = draft.stages[Number(b.dataset.sidx)].nodes;
+      const ni = Number(b.dataset.nidx);
+      if (ni < nodes.length - 1) { const tmp = nodes[ni + 1]; nodes[ni + 1] = nodes[ni]; nodes[ni] = tmp; renderProductDesigner(container, ctx); }
+    }));
+    container.querySelectorAll('.js-nd-del').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const nodes = draft.stages[Number(b.dataset.sidx)].nodes;
+      nodes.splice(Number(b.dataset.nidx), 1);
+      renderProductDesigner(container, ctx);
+    }));
+
+    if (curPair) {
+      const nd = curPair.node;
+      document.getElementById('ndTitle').addEventListener('input', e => { nd.title = e.target.value; });
+      document.getElementById('ndType').addEventListener('change', e => { nd.type = e.target.value; });
+      document.getElementById('ndDuration').addEventListener('input', e => { nd.duration = e.target.value; });
+      document.getElementById('ndAtt').addEventListener('input', e => { nd.attachmentHint = e.target.value; });
+      document.getElementById('ndContent').addEventListener('input', e => { nd.content = e.target.value; });
+      document.getElementById('ndHw').addEventListener('input', e => { nd.homeworkPrompt = e.target.value; });
+      document.getElementById('btnPrevNode').addEventListener('click', () => {
+        if (curIndex > 0) {
+          state.designStageId = flatNodes[curIndex - 1].stage.id;
+          state.designNodeId = flatNodes[curIndex - 1].node.id;
+          renderProductDesigner(container, ctx);
+        }
+      });
+      document.getElementById('btnNextNode').addEventListener('click', () => {
+        if (curIndex < flatNodes.length - 1) {
+          state.designStageId = flatNodes[curIndex + 1].stage.id;
+          state.designNodeId = flatNodes[curIndex + 1].node.id;
+          renderProductDesigner(container, ctx);
+        }
+      });
+    }
+
+    document.getElementById('btnDesignerImport').addEventListener('click', () => {
+      openModal(
+        '导入平台标准服务流程',
+        `
+          <div style="font-size:13px;color:#5c5249;margin-bottom:14px;">选择一套臻言标准交付母版追加到当前产品结构中：</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <button type="button" class="btn btn-outline" id="imp5Step" style="justify-content:space-between;"><span>1. 5步商业顾问全案交付线（资质初筛 → 复盘迭代）</span><span class="badge badge-gold">5 阶段</span></button>
+            <button type="button" class="btn btn-outline" id="imp12Mod" style="justify-content:space-between;"><span>2. 12大驾驶舱板块陪跑母版 (${WF.getAllCockpitTasks().length} 个节点)</span><span class="badge badge-gold">12 阶段</span></button>
+          </div>
+        `,
+        '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
+      );
+      document.getElementById('mCancel').addEventListener('click', closeModal);
+      document.getElementById('imp5Step').addEventListener('click', () => {
+        WF.DELIVERY_STEPS.forEach((s, i) => {
+          draft.stages.push({
+            id: 'STG-IMP-' + Date.now().toString(36) + i,
+            title: `${s.code} ${s.title}`,
+            nodes: [{ id: 'NOD-IMP-' + Date.now().toString(36) + i, title: `${s.title} · 核心交付物输出`, type: '1V1辅导', duration: '60分钟', content: `围绕「${s.title}」完成诊断与方案输出。`, homeworkPrompt: '提交对应阶段确认清单。', attachmentHint: '' }]
+          });
+        });
+        closeModal();
+        renderProductDesigner(container, ctx);
+        showToast('已导入 5 步交付流程');
+      });
+      document.getElementById('imp12Mod').addEventListener('click', () => {
+        WF.COCKPIT_MODULES.forEach((m, mi) => {
+          draft.stages.push({
+            id: 'STG-MOD-' + Date.now().toString(36) + mi,
+            title: `${m.moduleNo} ${m.moduleTitle}`,
+            nodes: m.tasks.map((t, ti) => ({
+              id: 'NOD-MOD-' + Date.now().toString(36) + mi + '_' + ti,
+              title: t.title,
+              type: t.formType || '图文SOP',
+              duration: '45分钟',
+              content: t.detail || '',
+              homeworkPrompt: t.isMilestone ? '需完成 4 维打星复盘并验收。' : '',
+              attachmentHint: ''
+            }))
+          });
+        });
+        closeModal();
+        renderProductDesigner(container, ctx);
+        showToast('已导入 12 大板块交付框架');
+      });
+    });
+
+    document.getElementById('btnDesignerPreview').addEventListener('click', () => {
+      openModal(
+        `用户视角预览 · ${draft.name}`,
+        `
+          <div style="background:#181411;color:#fff6e8;padding:12px 14px;border-radius:10px;margin-bottom:12px;">
+            <div style="font-size:15px;font-weight:700;">${escapeHtml(draft.name)}</div>
+            <div style="font-size:12px;color:#e2b678;margin-top:3px;">解锁规则：${draft.unlockMode === 'free' ? '自由学习' : (draft.unlockMode === 'pass' ? '闯关解锁' : '导师后台逐节解锁')}</div>
+          </div>
+          <div style="max-height:380px;overflow-y:auto;">
+            ${stages.length === 0 ? '<div style="text-align:center;color:#999;padding:24px;">暂未设计课程/交付节点</div>' : stages.map((st, si) => `
+              <div style="border:1px solid #e7dfd2;border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+                <div style="font-weight:700;font-size:13px;margin-bottom:6px;">${escapeHtml(st.title)}</div>
+                ${(st.nodes || []).map((nd, ni) => {
+                  const locked = draft.unlockMode !== 'free' && (si > 0 || ni > 0);
+                  return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px dashed #eee;font-size:12px;"><span>${locked ? '🔒' : '▶️'} ${escapeHtml(nd.title)}</span><span style="color:#8d6238;">${escapeHtml(nd.type)} · ${escapeHtml(nd.duration)}</span></div>`;
+                }).join('')}
+              </div>
+            `).join('')}
+          </div>
+        `,
+        '<button type="button" class="btn btn-outline" id="mCancel">关闭预览</button>'
+      );
+      document.getElementById('mCancel').addEventListener('click', closeModal);
+    });
+
+    document.getElementById('btnDesignerSave').addEventListener('click', async () => {
+      try {
+        const res = await API.manageProduct(ctx.getActiveTenantId(), 'saveDesign', {
+          id: draft.id,
+          unlockMode: draft.unlockMode,
+          stages: draft.stages
+        });
+        if (res && res.product) replaceProductInState(state, res.product);
+        showToast('产品设计已保存');
+      } catch (err) { showToast(err.message); }
+    });
+  }
+
+  // ==================== 4. 运营服务：圈子运营 ====================
+  function renderCirclesView(container, ctx) {
+    const { state, API, escapeHtml, showToast } = ctx;
+    const circles = state.studioData.circles || [];
+    const tenant = state.studioData.tenant || {};
+    const myName = (API.getSession() && API.getSession().user && API.getSession().user.name) || tenant.mentorName || '';
+
+    const mineCount = circles.filter(c => !myName || c.ownerName === myName).length;
+    const kw = (state.svcCircleSearch || '').trim().toLowerCase();
+
+    const filtered = circles.filter(c => {
+      if (state.svcCircleTab === 'mine' && myName && c.ownerName !== myName && circles.some(x => x.ownerName === myName)) return false;
+      if (state.svcCircleStatus === 'active' && c.status !== 'active') return false;
+      if (state.svcCircleStatus === 'stopped' && c.status === 'active') return false;
+      if (kw && !`${c.name} ${c.productName || ''} ${c.ownerName || ''}`.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <h3 style="font-size:16px;">圈子运营</h3>
+            <div style="font-size:12px;color:#7a6f64;">私域社区的日常经营 · 圈子与产品互相绑定，成员由购买或邀请进入。</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnNewCircle">+ 新建圈子</button>
+        </div>
+        <div class="filter-bar" style="margin-bottom:0;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <div class="pill-tabs" id="cirOwnerTabs">
+              <button type="button" class="pill-tab ${state.svcCircleTab === 'mine' ? 'active' : ''}" data-tab="mine">我的圈子 (${mineCount})</button>
+              <button type="button" class="pill-tab ${state.svcCircleTab === 'all' ? 'active' : ''}" data-tab="all">全部圈子 (${circles.length})</button>
+            </div>
+            <div class="pill-tabs" id="cirStatusTabs">
+              <button type="button" class="pill-tab ${state.svcCircleStatus === 'active' ? 'active' : ''}" data-st="active">运营中</button>
+              <button type="button" class="pill-tab ${state.svcCircleStatus === 'stopped' ? 'active' : ''}" data-st="stopped">已停止</button>
+              <button type="button" class="pill-tab ${state.svcCircleStatus === 'all' ? 'active' : ''}" data-st="all">全部</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="cirSearch" class="form-control" style="width:200px;padding:6px 10px;font-size:13px;" placeholder="搜索圈子名称..." value="${escapeHtml(state.svcCircleSearch)}" />
+            <button type="button" class="btn btn-outline btn-sm" id="btnCirClear">清空</button>
+          </div>
+        </div>
+      </div>
+
+      ${filtered.length === 0 ? '<div class="card" style="text-align:center;color:#999;padding:42px;">暂无符合条件的私域圈子，点击「+ 新建圈子」创建一个</div>' : `
+        <div class="product-card-grid">
+          ${filtered.map(c => `
+            <div class="product-card">
+              <div>
+                <div class="pc-head">
+                  <div>
+                    <div class="pc-title">${escapeHtml(c.name)}</div>
+                    <div style="font-size:12px;color:#8d6238;font-weight:600;margin-top:4px;">${Number(c.postCount || (c.posts || []).length)} 动态 · ${Number(c.memberCount || 0)} 成员</div>
+                  </div>
+                  <label class="switch-toggle">
+                    <input type="checkbox" class="js-cir-toggle" data-id="${escapeHtml(c.id)}" ${c.status === 'active' ? 'checked' : ''} />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+                <div style="font-size:12px;color:#7a6f64;margin:8px 0 10px;">${escapeHtml(c.description || '私域学员交流打卡圈子')}</div>
+                <div class="pc-meta-grid">
+                  <div>入圈：<strong>${c.joinMode === 'product' ? '关联产品' : (c.joinMode === 'invite' ? '仅限邀请' : '公开加入')}</strong></div>
+                  <div>产品：<strong>${escapeHtml(c.productName || '未绑定')}</strong></div>
+                  <div>运营：<strong>${escapeHtml(c.ownerName || '主理人')}</strong></div>
+                  <div>发售：<strong>${c.isPublic ? '公开' : '私密'}</strong></div>
+                </div>
+              </div>
+              <div class="pc-actions">
+                <span class="badge ${c.status === 'active' ? 'badge-done' : 'badge-red'}">${c.status === 'active' ? '运营中' : '已停止'}</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-primary btn-sm js-cir-manage" data-id="${escapeHtml(c.id)}">管理</button>
+                  <button type="button" class="btn btn-outline btn-sm js-cir-edit" data-id="${escapeHtml(c.id)}">编辑</button>
+                  ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-cir-del" data-id="${escapeHtml(c.id)}">删除</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    `;
+
+    document.getElementById('btnNewCircle').addEventListener('click', () => openCircleModal(null, ctx));
+    container.querySelectorAll('#cirOwnerTabs .pill-tab').forEach(b => b.addEventListener('click', () => { state.svcCircleTab = b.dataset.tab; renderCirclesView(container, ctx); }));
+    container.querySelectorAll('#cirStatusTabs .pill-tab').forEach(b => b.addEventListener('click', () => { state.svcCircleStatus = b.dataset.st; renderCirclesView(container, ctx); }));
+    document.getElementById('cirSearch').addEventListener('input', e => { state.svcCircleSearch = e.target.value; renderCirclesView(container, ctx); });
+    document.getElementById('btnCirClear').addEventListener('click', () => { state.svcCircleSearch = ''; renderCirclesView(container, ctx); });
+
+    container.querySelectorAll('.js-cir-toggle').forEach(inp => inp.addEventListener('change', async () => {
+      try {
+        const res = await API.manageCircle(ctx.getActiveTenantId(), 'toggleStatus', { id: inp.dataset.id });
+        if (res && res.circle) replaceCircleInState(state, res.circle);
+        ctx.renderShell();
+        showToast(res.circle.status === 'active' ? '圈子已恢复运营' : '圈子已停止');
+      } catch (err) { showToast(err.message); }
+    }));
+    container.querySelectorAll('.js-cir-manage').forEach(b => b.addEventListener('click', () => {
+      const hit = circles.find(x => x.id === b.dataset.id);
+      if (hit) openCircleManageModal(hit, ctx);
+    }));
+    container.querySelectorAll('.js-cir-edit').forEach(b => b.addEventListener('click', () => {
+      const hit = circles.find(x => x.id === b.dataset.id);
+      if (hit) openCircleModal(hit, ctx);
+    }));
+    container.querySelectorAll('.js-cir-del').forEach(b => b.addEventListener('click', async () => {
+      const hit = circles.find(x => x.id === b.dataset.id);
+      if (!hit || !confirm(`确认删除圈子「${hit.name}」吗？`)) return;
+      try {
+        await API.manageCircle(ctx.getActiveTenantId(), 'delete', { id: hit.id });
+        state.studioData.circles = circles.filter(x => x.id !== hit.id);
+        ctx.renderShell();
+        showToast('圈子已删除');
+      } catch (err) { showToast(err.message); }
+    }));
+  }
+
+  function openCircleModal(existing, ctx) {
+    const isEdit = !!existing;
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const products = state.studioData.products || [];
+    const defaultOwner = (state.studioData.tenant && state.studioData.tenant.mentorName) || '主理人';
+    openModal(
+      isEdit ? `编辑圈子 · ${existing.name}` : '新建私域圈子',
+      `
+        <div class="two-col-grid">
+          <div class="form-group"><label class="form-label">圈子名称 *</label><input id="cmName" class="form-control" value="${escapeHtml(isEdit ? existing.name : '')}" placeholder="如：高客单实战打卡圈" /></div>
+          <div class="form-group"><label class="form-label">绑定关联产品</label>
+            <select id="cmProd" class="form-control">
+              <option value="">不绑定特定产品</option>
+              ${products.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" ${(isEdit && existing.productId === p.id) ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">入圈门槛</label>
+            <select id="cmJoin" class="form-control">
+              <option value="product" ${(!isEdit || existing.joinMode === 'product') ? 'selected' : ''}>关联产品购买自动入圈</option>
+              <option value="invite" ${(isEdit && existing.joinMode === 'invite') ? 'selected' : ''}>导师邀请进入</option>
+              <option value="public" ${(isEdit && existing.joinMode === 'public') ? 'selected' : ''}>公开发售 / 自由加入</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">运营人</label><input id="cmOwner" class="form-control" value="${escapeHtml(isEdit ? existing.ownerName : defaultOwner)}" /></div>
+          <div class="form-group"><label class="form-label">当前成员数</label><input id="cmMembers" class="form-control" type="number" value="${isEdit ? Number(existing.memberCount || 0) : 1}" /></div>
+          <div class="form-group"><label class="form-label">可见发售范围</label>
+            <select id="cmPublic" class="form-control">
+              <option value="true" ${(!isEdit || existing.isPublic) ? 'selected' : ''}>公开</option>
+              <option value="false" ${(isEdit && !existing.isPublic) ? 'selected' : ''}>私密</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group"><label class="form-label">圈子公告与简介</label><textarea id="cmDesc" class="form-control">${escapeHtml(isEdit ? existing.description || '' : '')}</textarea></div>
+      `,
+      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mSaveCir">${isEdit ? '保存修改' : '确认创建'}</button>`
+    );
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('mSaveCir').addEventListener('click', async () => {
+      try {
+        const sel = document.getElementById('cmProd');
+        const opt = sel.options[sel.selectedIndex];
+        const res = await API.manageCircle(ctx.getActiveTenantId(), 'save', {
+          id: isEdit ? existing.id : '',
+          name: document.getElementById('cmName').value,
+          productId: sel.value,
+          productName: sel.value && opt ? opt.dataset.name : '',
+          joinMode: document.getElementById('cmJoin').value,
+          ownerName: document.getElementById('cmOwner').value,
+          memberCount: Number(document.getElementById('cmMembers').value) || 0,
+          isPublic: document.getElementById('cmPublic').value === 'true',
+          description: document.getElementById('cmDesc').value
+        });
+        if (res && res.circle) replaceCircleInState(state, res.circle);
+        closeModal();
+        ctx.renderShell();
+        showToast(isEdit ? '圈子已更新' : '圈子创建成功');
+      } catch (err) { showToast(err.message); }
+    });
+  }
+
+  function openCircleManageModal(circle, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    function renderBody() {
+      const posts = circle.posts || [];
+      openModal(
+        `圈子动态管理 · ${circle.name}（${circle.memberCount || 0} 成员）`,
+        `
+          <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;padding:12px;margin-bottom:14px;">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label">发布官方动态 / 作业点评</label>
+              <textarea id="cirPostTxt" class="form-control" style="min-height:70px;" placeholder="分享最新案例战果、答疑通知或作业要求..."></textarea>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="cirPostPin" /> 设为置顶精华</label>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddCirPost">发布动态</button>
+            </div>
+          </div>
+          <div style="max-height:300px;overflow-y:auto;">
+            ${posts.length === 0 ? '<div style="text-align:center;color:#999;padding:24px;">暂无圈子动态</div>' : posts.map(p => `
+              <div style="padding:10px 12px;border:1px solid #eee6da;border-radius:8px;margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <div><strong>${escapeHtml(p.author)}</strong> ${p.pinned ? '<span class="badge badge-gold">置顶</span>' : ''} <span style="font-size:11px;color:#9a8f84;margin-left:6px;">${escapeHtml(p.createTime)}</span></div>
+                  <button type="button" class="btn btn-outline btn-sm js-del-cpost" data-pid="${escapeHtml(p.id)}">删除</button>
+                </div>
+                <div style="font-size:13px;line-height:1.6;">${escapeHtml(p.content)}</div>
+              </div>
+            `).join('')}
+          </div>
+        `,
+        '<button type="button" class="btn btn-outline" id="mCancel">完成</button>'
+      );
+      document.getElementById('mCancel').addEventListener('click', () => { closeModal(); ctx.renderShell(); });
+      document.getElementById('btnAddCirPost').addEventListener('click', async () => {
+        try {
+          const res = await API.manageCircle(ctx.getActiveTenantId(), 'addPost', {
+            id: circle.id,
+            content: document.getElementById('cirPostTxt').value,
+            pinned: document.getElementById('cirPostPin').checked
+          });
+          if (res && res.circle) {
+            Object.assign(circle, res.circle);
+            replaceCircleInState(state, res.circle);
+          }
+          showToast('动态已发布');
+          renderBody();
+        } catch (err) { showToast(err.message); }
+      });
+      document.querySelectorAll('.js-del-cpost').forEach(b => b.addEventListener('click', async () => {
+        try {
+          const res = await API.manageCircle(ctx.getActiveTenantId(), 'deletePost', { id: circle.id, postId: b.dataset.pid });
+          if (res && res.circle) {
+            Object.assign(circle, res.circle);
+            replaceCircleInState(state, res.circle);
+          }
+          showToast('动态已删除');
+          renderBody();
+        } catch (err) { showToast(err.message); }
+      }));
+    }
+    renderBody();
+  }
+
+  function render(view, container, ctx) {
+    if (view === 'svc_management') renderServiceManagement(container, ctx);
+    else if (view === 'svc_products') renderProductsView(container, ctx);
+    else if (view === 'svc_product_design') renderProductDesigner(container, ctx);
+    else if (view === 'svc_circles') renderCirclesView(container, ctx);
+  }
+
+  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner };
+})(typeof window !== 'undefined' ? window : this);

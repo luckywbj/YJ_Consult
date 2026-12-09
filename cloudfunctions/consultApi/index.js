@@ -2966,6 +2966,59 @@ async function handlePcGetFileTempUrl(payload, auth) {
   return { ok: true, fileId, url: item.tempFileURL };
 }
 
+async function handlePcUploadDeliverable(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+
+  const rawBase64 = String((payload && payload.base64) || '').trim();
+  const pureBase64 = rawBase64.includes(',') ? rawBase64.split(',').pop() : rawBase64;
+  if (!pureBase64) {
+    return { ok: false, statusCode: 400, msg: '文件内容为空' };
+  }
+
+  const fileBuffer = Buffer.from(pureBase64, 'base64');
+  if (!fileBuffer || fileBuffer.length === 0) {
+    return { ok: false, statusCode: 400, msg: '文件解码失败或内容为空' };
+  }
+  if (fileBuffer.length > 4.5 * 1024 * 1024) {
+    return { ok: false, statusCode: 400, msg: '单文件大小不能超过 4.5MB（云函数 HTTP 网关限制）' };
+  }
+
+  const safeTid = String(tenantId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safePid = String((payload && payload.projectId) || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const rawName = String((payload && payload.fileName) || 'deliverable.pdf').trim();
+  const safeName = rawName.replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/^\.+/, '') || 'deliverable.pdf';
+  const cloudPath = `deliverables/${safeTid}/${safePid}/${Date.now()}_${safeName}`;
+
+  const upRes = await cloud.uploadFile({
+    cloudPath,
+    fileContent: fileBuffer
+  });
+  const fileId = (upRes && upRes.fileID) || '';
+  if (!fileId) {
+    return { ok: false, statusCode: 500, msg: '上传至微信云存储失败' };
+  }
+
+  let fileUrl = '';
+  if (typeof cloud.getTempFileURL === 'function') {
+    try {
+      const tmp = await cloud.getTempFileURL({ fileList: [fileId] });
+      const item = tmp && Array.isArray(tmp.fileList) ? tmp.fileList[0] : null;
+      if (item && item.tempFileURL) fileUrl = item.tempFileURL;
+    } catch (e) {}
+  }
+
+  return {
+    ok: true,
+    mode: 'cloud',
+    fileId,
+    fileName: safeName,
+    fileSize: fileBuffer.length,
+    fileUrl
+  };
+}
+
 exports.main = async (event, context) => {
   const { isHttp, method, payload } = parseIncomingEvent(event);
 
@@ -3062,6 +3115,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
+      else if (action === 'pcUploadDeliverable') res = await handlePcUploadDeliverable(payload, auth);
       else if (action === 'pcUploadImage') res = await handlePcUploadImage(payload, auth);
       else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
       else if (action === 'pcListInvites') res = await handlePcListInvites(auth);

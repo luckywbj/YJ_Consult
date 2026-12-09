@@ -1808,7 +1808,7 @@ function loginAsAdmin(passcode) {
 // 平台方超级管理员登录（管理所有工作室：开号 / 续费 / 冻结 / 代管）
 function loginAsPlatform(passcode) {
   if ((passcode || '').trim() !== PLATFORM_PASSCODE) {
-    return { ok: false, msg: '平台管理口令不正确（演示口令：9999）' };
+    return { ok: false, msg: '平台管理口令不正确' };
   }
   const session = {
     role: 'platform',

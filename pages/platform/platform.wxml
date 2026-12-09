@@ -5,7 +5,7 @@
     <text class="guard-icon">🏛️</text>
     <text class="guard-title">臻言咨询总控台 · 超级管理员验证</text>
     <text class="guard-sub">仅限臻言咨询平台方使用：为导师开通工作室、续费、冻结、代管后台。</text>
-    <input class="guard-input" password="true" placeholder="平台管理口令（演示：9999）" value="{{passInput}}" bindinput="onPassInput" />
+    <input class="guard-input" password="true" placeholder="请输入平台管理口令" value="{{passInput}}" bindinput="onPassInput" />
     <button class="gold-btn full-btn" bindtap="unlock">进入臻言平台总控台</button>
   </view>
 </view>

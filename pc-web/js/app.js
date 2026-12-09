@@ -1,9 +1,9 @@
 // pc-web/js/app.js
 // 臻言咨询多导师 SaaS 平台 PC 端主控制器
 (function () {
-  const PRODUCTION_MODE = false; // 正式公网发布时改为 true，隐藏演示账号填充按钮
   const WF = window.YZWorkflow;
   const API = window.YZApi;
+  const PRODUCTION_MODE = !!(API && typeof API.isProductionMode === 'function' && API.isProductionMode()); // 正式公网发布时在 pc-web/js/api.js 顶部设为 true
 
   const state = {
     loginType: 'studio', // 'studio' | 'platform'
@@ -2371,7 +2371,7 @@
         if (state.loginType === 'platform') {
           document.getElementById('loginUserLabel').textContent = '平台管理员账号';
           document.getElementById('loginUsername').value = 'platform';
-          document.getElementById('loginPassword').placeholder = '请输入平台超级口令（演示：9999）';
+          document.getElementById('loginPassword').placeholder = '请输入平台超级口令';
         } else {
           document.getElementById('loginUserLabel').textContent = '工作室手机号或助教账号';
           if (document.getElementById('loginUsername').value === 'platform') document.getElementById('loginUsername').value = '';

@@ -8,13 +8,13 @@
     <input
       class="guard-input"
       maxlength="32"
-      placeholder="导师手机号或助教账号（演示：13800000001）"
+      placeholder="请输入导师手机号或助教账号"
       value="{{guardPhone}}"
       bindinput="onGuardPhoneInput" />
     <input 
       class="guard-input" 
       password="true" 
-      placeholder="登录密码（演示：8888）" 
+      placeholder="请输入登录密码" 
       value="{{passInput}}" 
       bindinput="onGuardPassInput" />
     <button class="gold-btn full-btn" bindtap="unlockAdmin">登录我的工作室</button>

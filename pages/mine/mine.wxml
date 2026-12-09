@@ -318,17 +318,6 @@
           value="{{loginModal.code}}" 
           bindinput="onLoginCodeInput" />
 
-        <!-- 快捷体验测试账号（方便演示不同客户之间的数据完全隔离） -->
-        <view class="demo-accounts-box">
-          <text class="da-label">{{brand.isPlatformDefault ? '⚡ 演示客户账号（点击自动识别所属导师空间，默认密码手机号后6位）：' : '⚡ 本工作室演示客户账号（默认密码手机号后6位），点击填入：'}}</text>
-          <view class="da-pills">
-            <view class="da-pill" wx:for="{{demoClients}}" wx:key="phone" bindtap="quickFillClient" data-phone="{{item.phone}}">
-              {{item.name}}{{item.studioName ? ' · ' + item.studioName : ''}} ({{item.phone}})
-            </view>
-            <text class="da-empty" wx:if="{{demoClients.length === 0}}">当前工作室暂无客户项目</text>
-          </view>
-        </view>
-
         <button class="gold-btn login-submit-btn" bindtap="submitClientLogin">验证并进入我的交付空间</button>
       </view>
 
@@ -348,14 +337,6 @@
           placeholder="登录密码" 
           value="{{loginModal.adminPass}}" 
           bindinput="onAdminPassInput" />
-        <view class="demo-accounts-box">
-          <text class="da-label">⚡ 演示工作室账号（密码均为 8888），点击填入：</text>
-          <view class="da-pills">
-            <view class="da-pill" bindtap="quickFillMentor" data-phone="13800000001">岩姐咨询（13800000001）</view>
-            <view class="da-pill" bindtap="quickFillMentor" data-phone="13800000002">卓远财税 · 周远山（13800000002）</view>
-            <view class="da-pill" bindtap="quickFillMentor" data-phone="13800000003">东方奢美 · 苏婉清（13800000003）</view>
-          </view>
-        </view>
         <button class="gold-btn login-submit-btn" bindtap="submitAdminLogin">登录我的工作室</button>
         <view class="register-link" bindtap="goToRegister">还没有工作室？立即开通（免费试用） ›</view>
       </view>

@@ -8,6 +8,13 @@
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (WF) {
   const root = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
+  // 微信云开发（CloudBase 静态网站托管）上线配置：
+  // 1. 填入云开发控制台 HTTP 访问服务绑定的 consultApi 地址（本地开发保持为空）
+  // 2. 正式公网发布时将 PRODUCTION_MODE 改为 true（隐藏登录页演示按钮）
+  const DEFAULT_CLOUD_HTTP_URL = 'https://cloud1-d7gf2c2g59cc2a156-1542619108.ap-shanghai.app.tcloudbase.com/consultApi';
+  const PRODUCTION_MODE = true;
+
+
   const LS_CLOUD_URL = 'zy_saas_pc_cloud_url_v1';
   const LS_FORCE_DEMO = 'zy_saas_pc_force_demo_v1';
   const LS_SESSION = 'zy_saas_pc_session_v1';
@@ -879,7 +886,8 @@
 
   function getCloudUrl() {
     const u = storageGet(LS_CLOUD_URL, '');
-    return typeof u === 'string' ? u.trim() : '';
+    const saved = typeof u === 'string' ? u.trim() : '';
+    return saved || DEFAULT_CLOUD_HTTP_URL;
   }
 
   function setCloudUrl(url) {
@@ -1085,7 +1093,7 @@
     const db = getDemoDb();
     if (cleanType === 'platform') {
       if (cleanUser && cleanUser.toLowerCase() !== 'platform') return { ok: false, msg: '平台超管账号应为 platform' };
-      if (cleanPass !== '9999') return { ok: false, msg: '平台口令错误（演示口令：9999）' };
+      if (cleanPass !== '9999') return { ok: false, msg: '平台口令错误' };
       const user = { userId: 'PLATFORM-ROOT', username: 'platform', name: '臻言平台总控官', title: 'SaaS 平台超级管理员', role: 'platform', tenantId: '' };
       const sess = { mode: 'demo', token: 'demo_platform', user, tenant: null };
       setSession(sess);
@@ -1095,7 +1103,7 @@
     if (!cleanUser) return { ok: false, msg: '请输入导师手机号或助教账号' };
     const t = db.tenants.find(x => x.ownerPhone === cleanUser);
     if (t) {
-      if (t.password !== cleanPass) return { ok: false, msg: '工作室登录密码错误（演示密码：8888）' };
+      if (t.password !== cleanPass) return { ok: false, msg: '工作室登录密码错误' };
       const st = calcStatusInfo(t);
       if (!st.ok) return { ok: false, msg: `工作室【${t.studioName}】${st.label}` };
       const user = { userId: `OWNER-${t.tenantId}`, username: t.ownerPhone, name: t.mentorName, title: `${t.studioName} · 主理人`, role: 'tenant_owner', tenantId: t.tenantId };
@@ -1948,6 +1956,12 @@
     if (!sess || !sess.user) throw new Error('请先登录');
     const tid = resolveEffectiveDemoTenantId(targetTenantId);
 
+    const isCloud = getMode() === 'cloud';
+    const isDirectCloudHttp = isCloud && !isUsingLocalProxy();
+    if (isDirectCloudHttp && fileObj.size > 4.5 * 1024 * 1024) {
+      throw new Error('微信云开发直连模式单文件限制 4.5MB 以内，请压缩后上传或填写外部下载链接');
+    }
+
     const base64 = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
@@ -1955,7 +1969,16 @@
       reader.readAsDataURL(fileObj);
     });
 
-    const isCloud = getMode() === 'cloud';
+    if (isDirectCloudHttp) {
+      return await callCloudHttp('pcUploadDeliverable', {
+        targetTenantId: tid,
+        projectId,
+        fileName: fileObj.name || 'deliverable.pdf',
+        contentType: fileObj.type || 'application/octet-stream',
+        base64
+      });
+    }
+
     const headers = { 'Content-Type': 'application/json' };
     if (isCloud && sess.token) headers.Authorization = `Bearer ${sess.token}`;
 
@@ -2200,6 +2223,7 @@
   }
 
   return {
+    isProductionMode: () => PRODUCTION_MODE,
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
     getMode, getSession, setSession, logout, testCloudHealth, login,
     loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant,
