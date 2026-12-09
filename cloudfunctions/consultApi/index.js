@@ -434,6 +434,19 @@ function sanitizePublicProduct(p) {
     summary: p.summary || '',
     unlockMode: p.unlockMode || 'free',
     stages: Array.isArray(p.stages) ? p.stages : [],
+    coverUrl: p.coverUrl || '',
+    coverFileId: p.coverFileId || '',
+    catalogPublic: p.catalogPublic !== false,
+    forbidExpiredWatch: !!p.forbidExpiredWatch,
+    firstPrices: Array.isArray(p.firstPrices) ? p.firstPrices : [],
+    renewPrices: Array.isArray(p.renewPrices) ? p.renewPrices : [],
+    showDetailInIntro: !!p.showDetailInIntro,
+    detailContent: p.detailContent || '',
+    trialStageId: p.trialStageId || '',
+    trialCount: Math.max(1, Number(p.trialCount) || 1),
+    postPayQrUrl: p.postPayQrUrl || '',
+    postPayQrFileId: p.postPayQrFileId || '',
+    postPayGuideText: p.postPayGuideText || '',
     updateTime: p.updateTime || ''
   };
 }
@@ -1547,6 +1560,7 @@ async function handlePcStudioDashboard(payload, auth) {
     tabConfig: { ...defaultSite.tabConfig, ...(tenant.siteConfig.tabConfig || {}) }
   } : defaultSite;
 
+  const hydratedProducts = await hydrateProductImageUrls(stripIdList(products));
   return {
     ok: true,
     user: auth,
@@ -1565,12 +1579,41 @@ async function handlePcStudioDashboard(payload, auth) {
       totalLeads
     },
     visitors: visits,
-    products: stripIdList(products),
+    products: hydratedProducts,
     circles: stripIdList(circles),
     leadMagnets: stripIdList(leadMagnets),
     dispatchLinks: stripIdList(dispatchLinks),
     cases: stripIdList(cases)
   };
+}
+
+async function hydrateProductImageUrls(products) {
+  const list = Array.isArray(products) ? products : [];
+  const fileIds = [];
+  list.forEach(p => {
+    ['coverFileId', 'postPayQrFileId', 'sharePosterFileId'].forEach(k => {
+      if (p && typeof p[k] === 'string' && p[k].startsWith('cloud://') && !fileIds.includes(p[k])) {
+        fileIds.push(p[k]);
+      }
+    });
+  });
+  if (fileIds.length === 0 || typeof cloud.getTempFileURL !== 'function') return list;
+  try {
+    const res = await cloud.getTempFileURL({ fileList: fileIds.slice(0, 50) });
+    const urlMap = {};
+    ((res && res.fileList) || []).forEach(it => {
+      if (it && it.fileID && it.tempFileURL) urlMap[it.fileID] = it.tempFileURL;
+    });
+    return list.map(p => {
+      const next = { ...p };
+      if (p.coverFileId && urlMap[p.coverFileId]) next.coverUrl = urlMap[p.coverFileId];
+      if (p.postPayQrFileId && urlMap[p.postPayQrFileId]) next.postPayQrUrl = urlMap[p.postPayQrFileId];
+      if (p.sharePosterFileId && urlMap[p.sharePosterFileId]) next.sharePosterUrl = urlMap[p.sharePosterFileId];
+      return next;
+    });
+  } catch (e) {
+    return list;
+  }
 }
 
 async function handlePcCreateProject(payload, auth) {
@@ -2144,30 +2187,108 @@ async function handlePcManageProduct(payload, auth) {
   if (existing && existing.tenantId !== tenantId) {
     return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室产品' };
   }
-  const name = String(payload.name || '').trim();
+  const name = String(payload.name || '').trim().slice(0, 20);
   if (!name) return { ok: false, statusCode: 400, msg: '请填写产品名称' };
+  const normalizePriceTiers = arr => (Array.isArray(arr) ? arr : []).map(it => {
+    const chargeType = it && it.chargeType === 'paid' ? 'paid' : 'free';
+    const validityType = it && it.validityType === 'custom' ? 'custom' : 'long';
+    return {
+      id: String((it && it.id) || makeShortId('PRC')),
+      chargeType,
+      price: chargeType === 'paid' ? Math.max(0, Number(it.price) || 0) : 0,
+      validityType,
+      validityDays: validityType === 'custom' ? Math.max(1, Math.floor(Number(it.validityDays) || 1)) : 0,
+      agreement: String((it && it.agreement) || '').trim()
+    };
+  });
+  const hasFirstPrices = Array.isArray(payload.firstPrices);
+  const firstPrices = hasFirstPrices
+    ? normalizePriceTiers(payload.firstPrices)
+    : (existing && Array.isArray(existing.firstPrices) ? existing.firstPrices : []);
+  const hasRenewPrices = Array.isArray(payload.renewPrices);
+  const renewPrices = hasRenewPrices
+    ? normalizePriceTiers(payload.renewPrices)
+    : (existing && Array.isArray(existing.renewPrices) ? existing.renewPrices : []);
+
+  const derivedPrice = firstPrices.length > 0
+    ? (firstPrices[0].chargeType === 'paid' ? firstPrices[0].price : 0)
+    : Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0);
+
   const nowStr = formatNow();
   const doc = {
     ...(existing || {}),
     id,
     tenantId,
     name,
-    price: Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0),
+    price: derivedPrice,
     originalPrice: Math.max(0, Number(payload.originalPrice !== undefined ? payload.originalPrice : (existing ? existing.originalPrice : 0)) || 0),
     category: String(payload.category || (existing && existing.category) || '陪跑全案').trim(),
     isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
     allowTrial: payload.allowTrial !== undefined ? !!payload.allowTrial : (existing ? !!existing.allowTrial : false),
     status: ['online', 'offline'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'online'),
     isLeadMagnet: payload.isLeadMagnet !== undefined ? !!payload.isLeadMagnet : (existing ? !!existing.isLeadMagnet : false),
-    summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim(),
+    summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim().slice(0, 250),
     unlockMode: ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : ((existing && existing.unlockMode) || 'free'),
     stages: Array.isArray(payload.stages) ? payload.stages : ((existing && existing.stages) || []),
+    coverUrl: String(payload.coverUrl !== undefined ? payload.coverUrl : ((existing && existing.coverUrl) || '')).trim(),
+    coverFileId: String(payload.coverFileId !== undefined ? payload.coverFileId : ((existing && existing.coverFileId) || '')).trim(),
+    catalogPublic: payload.catalogPublic !== undefined ? !!payload.catalogPublic : (existing ? existing.catalogPublic !== false : false),
+    forbidExpiredWatch: payload.forbidExpiredWatch !== undefined ? !!payload.forbidExpiredWatch : (existing ? !!existing.forbidExpiredWatch : false),
+    firstPrices,
+    renewPrices,
+    showDetailInIntro: payload.showDetailInIntro !== undefined ? !!payload.showDetailInIntro : (existing ? !!existing.showDetailInIntro : false),
+    detailContent: String(payload.detailContent !== undefined ? payload.detailContent : ((existing && existing.detailContent) || '')),
+    ownerName: String(payload.ownerName !== undefined ? payload.ownerName : ((existing && existing.ownerName) || auth.name || '')).trim(),
+    trialStageId: String(payload.trialStageId !== undefined ? payload.trialStageId : ((existing && existing.trialStageId) || '')).trim(),
+    trialCount: Math.min(1000, Math.max(1, Math.floor(Number(payload.trialCount !== undefined ? payload.trialCount : (existing ? existing.trialCount : 1)) || 1))),
+    postPayQrUrl: String(payload.postPayQrUrl !== undefined ? payload.postPayQrUrl : ((existing && existing.postPayQrUrl) || '')).trim(),
+    postPayQrFileId: String(payload.postPayQrFileId !== undefined ? payload.postPayQrFileId : ((existing && existing.postPayQrFileId) || '')).trim(),
+    postPayGuideText: String(payload.postPayGuideText !== undefined ? payload.postPayGuideText : ((existing && existing.postPayGuideText) || '')).trim().slice(0, 20),
+    sharePosterUrl: String(payload.sharePosterUrl !== undefined ? payload.sharePosterUrl : ((existing && existing.sharePosterUrl) || '')).trim(),
+    sharePosterFileId: String(payload.sharePosterFileId !== undefined ? payload.sharePosterFileId : ((existing && existing.sharePosterFileId) || '')).trim(),
     createTime: (existing && existing.createTime) || nowStr,
     updateTime: nowStr
   };
   delete doc._id;
   await setDoc(COL_PRODUCTS, id, doc);
   return { ok: true, product: doc };
+}
+
+async function handlePcUploadImage(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const dataUrl = String((payload && payload.base64) || '').trim();
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|gif|bmp|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) {
+    return { ok: false, statusCode: 400, msg: '图片格式必须为 png / bmp / jpeg / jpg / gif' };
+  }
+  const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length > 2 * 1024 * 1024) {
+    return { ok: false, statusCode: 400, msg: '单张图片压缩后不能超过 2MB' };
+  }
+  const folder = String((payload && payload.folder) || 'product_assets').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeName = String((payload && payload.fileName) || `img.${ext}`).replace(/[^\w.-]/g, '_');
+  if (typeof cloud.uploadFile !== 'function') {
+    return { ok: true, fileId: '', url: dataUrl, fallback: true };
+  }
+  try {
+    const cloudPath = `studio_assets/${tenantId}/${folder}/${Date.now()}_${safeName}`;
+    const upRes = await cloud.uploadFile({ cloudPath, fileContent: buf });
+    const fileId = (upRes && upRes.fileID) || '';
+    let url = dataUrl;
+    if (fileId && typeof cloud.getTempFileURL === 'function') {
+      try {
+        const tmp = await cloud.getTempFileURL({ fileList: [fileId] });
+        const item = tmp && Array.isArray(tmp.fileList) ? tmp.fileList[0] : null;
+        if (item && item.tempFileURL) url = item.tempFileURL;
+      } catch (e) {}
+    }
+    return { ok: true, fileId, url };
+  } catch (err) {
+    return { ok: true, fileId: '', url: dataUrl, fallback: true };
+  }
 }
 
 async function handlePcManageCircle(payload, auth) {
@@ -2920,6 +3041,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
+      else if (action === 'pcUploadImage') res = await handlePcUploadImage(payload, auth);
       else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
       else if (action === 'pcListInvites') res = await handlePcListInvites(auth);
       else if (action === 'pcCreateInvite') res = await handlePcCreateInvite(payload, auth);

@@ -102,9 +102,9 @@
             <text class="owned-more">›</text>
           </view>
         </view>
-        <button class="hall-outline-btn" bindtap="openProductHall">
+        <view class="hall-outline-btn" bindtap="openProductHall">
           ▤ {{learnConfig.study.hallBtnText || '进入产品大厅'}}
-        </button>
+        </view>
       </block>
 
       <!-- 未领取 / 访客空状态 + 为你推荐产品 -->
@@ -134,7 +134,8 @@
             bindtap="openProductDetail"
             data-id="{{item.id}}">
             <view class="rec-prod-thumb">
-              <text>{{item.thumbChar}}</text>
+              <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill"></image>
+              <text wx:else>{{item.thumbChar}}</text>
             </view>
             <text class="rec-prod-name">{{item.name}}</text>
             <text class="rec-prod-price">{{item.priceLabel}}</text>
@@ -178,9 +179,9 @@
             </view>
           </view>
         </view>
-        <button class="gold-btn circle-center-btn" bindtap="openCircleCenter">
+        <view class="circle-center-btn" bindtap="openCircleCenter">
           💬 {{learnConfig.circle.centerBtnText || '前往圈子中心'}}
-        </button>
+        </view>
       </block>
 
       <block wx:else>
@@ -216,9 +217,9 @@
         </view>
         <view class="rec-empty-tip" wx:else>暂无运营中的圈子</view>
 
-        <button class="gold-btn circle-center-btn" bindtap="openCircleCenter">
+        <view class="circle-center-btn" bindtap="openCircleCenter">
           💬 {{learnConfig.circle.centerBtnText || '前往圈子中心'}}
-        </button>
+        </view>
       </block>
     </view>
   </block>
@@ -340,17 +341,24 @@
         <text class="ld-close" bindtap="closeProductDetail">×</text>
       </view>
       <scroll-view class="ld-scroll" scroll-y="true">
-        <view class="ld-cover">
-          <text class="ld-badge">{{activeProduct.category}}</text>
-          <text class="ld-cover-name">{{activeProduct.name}}</text>
-          <text class="ld-cover-price">{{activeProduct.priceLabel}}</text>
+        <view class="ld-cover {{activeProduct.coverSrc ? 'has-img' : ''}}">
+          <image wx:if="{{activeProduct.coverSrc}}" class="ld-cover-img" src="{{activeProduct.coverSrc}}" mode="aspectFill"></image>
+          <view class="ld-cover-inner">
+            <text class="ld-badge">{{activeProduct.category}}</text>
+            <text class="ld-cover-name">{{activeProduct.name}}</text>
+            <text class="ld-cover-price">{{activeProduct.priceLabel}}</text>
+          </view>
         </view>
         <text class="ld-summary">{{activeProduct.summary}}</text>
+        <view class="ld-detail-box" wx:if="{{activeProduct.showDetailInIntro && activeProduct.detailPlainText}}">
+          <text class="ld-dir-title">详细介绍</text>
+          <text class="ld-detail-text">{{activeProduct.detailPlainText}}</text>
+        </view>
         <view class="ld-circle-entry" bindtap="jumpToCircleFromProduct">
           <text>💬 {{activeProductCircle ? (activeProductCircle.name + ' · ' + (activeProductCircle.postCount || 0) + ' 条动态') : '关联讨论圈子'}}</text>
           <text class="ld-circle-go">浏览圈子 ›</text>
         </view>
-        <view class="ld-dir-block">
+        <view class="ld-dir-block" wx:if="{{activeProduct.catalogPublic}}">
           <text class="ld-dir-title">课程目录 ({{activeProduct.stageCount}} 阶段)</text>
           <view class="ld-stage-item" wx:for="{{activeProduct.stages}}" wx:key="id">
             <text class="ld-stage-name">{{index + 1}}. {{item.title}}</text>
@@ -360,8 +368,8 @@
         </view>
       </scroll-view>
       <view class="ld-footer">
-        <button class="ld-kefu-btn" bindtap="copyWechat">💬 客服</button>
-        <button class="gold-btn ld-cta-btn" bindtap="bookFromProduct">请联系老师 / 立即报名</button>
+        <view class="ld-kefu-btn" bindtap="copyWechat">💬 客服</view>
+        <view class="ld-cta-btn" bindtap="bookFromProduct">请联系老师 / 立即报名</view>
       </view>
     </view>
   </view>
@@ -389,7 +397,10 @@
             wx:key="id"
             bindtap="openProductDetail"
             data-id="{{item.id}}">
-            <view class="rec-prod-thumb"><text>{{item.thumbChar}}</text></view>
+            <view class="rec-prod-thumb">
+              <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill"></image>
+              <text wx:else>{{item.thumbChar}}</text>
+            </view>
             <text class="rec-prod-name">{{item.name}}</text>
             <text class="rec-prod-price">{{item.priceLabel}}</text>
           </view>
@@ -451,8 +462,8 @@
         <view class="rec-empty-tip" wx:else>圈子暂未发布动态，加入后接收更新</view>
       </scroll-view>
       <view class="ld-footer">
-        <button class="gold-btn" style="width:100%;" wx:if="{{!activeCircle.joined}}" bindtap="joinCircleAction" data-id="{{activeCircle.id}}">加入该圈子</button>
-        <button class="gold-btn-outline" style="width:100%;" wx:else bindtap="closeCircleDetail">已加入圈子</button>
+        <view class="ld-full-btn primary" wx:if="{{!activeCircle.joined}}" bindtap="joinCircleAction" data-id="{{activeCircle.id}}">加入该圈子</view>
+        <view class="ld-full-btn outline" wx:else bindtap="closeCircleDetail">已加入圈子</view>
       </view>
     </view>
   </view>

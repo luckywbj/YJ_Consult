@@ -322,12 +322,17 @@
               return `
                 <div class="product-card">
                   <div>
+                    <div class="pc-cover-wrap">
+                      ${p.coverUrl
+                        ? `<img class="pc-cover-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
+                        : `<div class="pc-cover-placeholder"><span>${escapeHtml((p.category || p.name || '课').slice(0, 2))}</span></div>`}
+                      <span class="badge ${p.status === 'online' ? 'badge-done' : 'badge-pending'} pc-cover-badge">${p.status === 'online' ? '已上架' : '已下架'}</span>
+                    </div>
                     <div class="pc-head">
                       <div>
                         <div class="pc-title">${escapeHtml(p.name)}</div>
-                        <div class="pc-price">¥${Number(p.price || 0).toLocaleString()}</div>
+                        <div class="pc-price">${Number(p.price || 0) > 0 ? `¥${Number(p.price).toLocaleString()}` : '免费'}</div>
                       </div>
-                      <span class="badge ${p.status === 'online' ? 'badge-done' : 'badge-pending'}">${p.status === 'online' ? '已上架' : '已下架'}</span>
                     </div>
                     <div style="font-size:12px;color:#7a6f64;margin-bottom:10px;min-height:36px;">${escapeHtml(p.summary || '暂无简介')}</div>
                     <div class="pc-meta-grid">
@@ -397,67 +402,750 @@
     }));
   }
 
+  function openImageCropperModal(ctx, initialUrl, onDone) {
+    const { API, openModal, closeModal, showToast } = ctx;
+    const VIEW_W = 300;
+    const VIEW_H = 240; // 5:4 比例
+    let loadedImg = null;
+    let zoom = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    openModal(
+      '裁剪图片',
+      `
+        <div class="cropper-wrap">
+          <div class="cropper-side-actions">
+            <input type="file" id="cropFileInp" accept="image/png,image/bmp,image/jpeg,image/jpg,image/gif" style="display:none;" />
+            <button type="button" class="btn btn-outline btn-sm" id="btnPickCropFile">选取文件</button>
+            <div style="font-size:11.5px;color:#7a6f64;margin-top:8px;line-height:1.5;">建议尺寸 750 × 600px（5:4）<br/>支持拖动与缩放调整构图</div>
+          </div>
+          <div class="cropper-main">
+            <div class="cropper-stage">
+              <canvas id="cropCanvas" width="${VIEW_W}" height="${VIEW_H}" class="cropper-canvas"></canvas>
+              <div class="cropper-empty-tip" id="cropEmptyTip">${initialUrl ? '正在载入当前封面...' : '点击左侧「选取文件」上传封面图'}</div>
+            </div>
+            <div class="cropper-controls">
+              <span style="font-size:12px;color:#6e6257;">缩放</span>
+              <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" style="flex:1;" />
+            </div>
+            <div class="cropper-rules">
+              <div>图片格式必须为：png,bmp,jpeg,jpg,gif；建议使用png格式图片，以保持最佳效果；</div>
+              <div>图片不允许涉及政治敏感与色情;</div>
+            </div>
+          </div>
+        </div>
+      `,
+      '<button type="button" class="btn btn-outline" id="mCropCancel">取消</button><button type="button" class="btn btn-primary" id="mCropOk">确定</button>'
+    );
+
+    const canvas = document.getElementById('cropCanvas');
+    const cctx = canvas.getContext('2d');
+    const tipEl = document.getElementById('cropEmptyTip');
+    const zoomInp = document.getElementById('cropZoomRange');
+
+    function drawPreview() {
+      cctx.clearRect(0, 0, VIEW_W, VIEW_H);
+      if (!loadedImg) return;
+      const baseScale = Math.max(VIEW_W / loadedImg.width, VIEW_H / loadedImg.height);
+      const scale = baseScale * zoom;
+      const drawW = loadedImg.width * scale;
+      const drawH = loadedImg.height * scale;
+      const cx = (VIEW_W - drawW) / 2 + offsetX;
+      const cy = (VIEW_H - drawH) / 2 + offsetY;
+      cctx.drawImage(loadedImg, cx, cy, drawW, drawH);
+    }
+
+    function loadSrc(src) {
+      if (!src) return;
+      const img = new Image();
+      if (/^https?:\/\//i.test(src)) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        loadedImg = img;
+        zoom = 1;
+        offsetX = 0;
+        offsetY = 0;
+        zoomInp.value = '1';
+        if (tipEl) tipEl.style.display = 'none';
+        drawPreview();
+      };
+      img.onerror = () => {
+        if (tipEl) {
+          tipEl.style.display = 'flex';
+          tipEl.textContent = '请点击左侧「选取文件」选择本地图片裁剪';
+        }
+      };
+      img.src = src;
+    }
+
+    if (initialUrl) loadSrc(initialUrl);
+
+    document.getElementById('btnPickCropFile').addEventListener('click', () => document.getElementById('cropFileInp').click());
+    document.getElementById('cropFileInp').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = ev => loadSrc(ev.target.result);
+      reader.readAsDataURL(f);
+    });
+    zoomInp.addEventListener('input', () => { zoom = Number(zoomInp.value) || 1; drawPreview(); });
+    canvas.addEventListener('mousedown', e => { if (!loadedImg) return; dragging = true; startX = e.clientX; startY = e.clientY; });
+    window.addEventListener('mousemove', e => {
+      if (!dragging || !loadedImg) return;
+      offsetX += (e.clientX - startX);
+      offsetY += (e.clientY - startY);
+      startX = e.clientX;
+      startY = e.clientY;
+      drawPreview();
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    document.getElementById('mCropCancel').addEventListener('click', closeModal);
+    document.getElementById('mCropOk').addEventListener('click', async () => {
+      if (!loadedImg) { showToast('请先选取图片文件'); return; }
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = 750;
+      outCanvas.height = 600;
+      const octx = outCanvas.getContext('2d');
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, 750, 600);
+      const baseScale = Math.max(750 / loadedImg.width, 600 / loadedImg.height);
+      const scale = baseScale * zoom;
+      const ratio = 750 / VIEW_W;
+      const drawW = loadedImg.width * scale;
+      const drawH = loadedImg.height * scale;
+      const cx = (750 - drawW) / 2 + offsetX * ratio;
+      const cy = (600 - drawH) / 2 + offsetY * ratio;
+      octx.drawImage(loadedImg, cx, cy, drawW, drawH);
+      const dataUrl = outCanvas.toDataURL('image/jpeg', 0.84);
+      const btnOk = document.getElementById('mCropOk');
+      btnOk.disabled = true;
+      btnOk.textContent = '上传中...';
+      try {
+        const res = await API.uploadImage(ctx.getActiveTenantId(), {
+          base64: dataUrl,
+          folder: 'product_covers',
+          fileName: 'cover.jpg'
+        });
+        closeModal();
+        if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
+        showToast('封面已裁剪并上传');
+      } catch (err) {
+        btnOk.disabled = false;
+        btnOk.textContent = '确定';
+        showToast(err.message || '上传失败');
+      }
+    });
+  }
+
+  function pickAndUploadSimpleImage(ctx, folder, fileName, onDone) {
+    const { API, showToast } = ctx;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/bmp,image/jpeg,image/jpg,image/gif';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = async () => {
+          const maxSide = 900;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const x = c.getContext('2d');
+          x.fillStyle = '#ffffff';
+          x.fillRect(0, 0, c.width, c.height);
+          x.drawImage(img, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/jpeg', 0.85);
+          try {
+            const res = await API.uploadImage(ctx.getActiveTenantId(), { base64: dataUrl, folder, fileName });
+            if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
+            showToast('图片上传成功');
+          } catch (err) {
+            showToast(err.message || '图片上传失败');
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+    };
+    inp.click();
+  }
+
+  function formatTierLabel(t) {
+    const pText = t && t.chargeType === 'paid' ? `¥${Number(t.price || 0)}` : '免费';
+    const vText = t && t.validityType === 'custom' ? `${Number(t.validityDays || 1)}天` : '长期有效';
+    return `${pText} / ${vText}`;
+  }
+
+  function openPriceTierModal(titleText, existingTier, ctx, onSave) {
+    const { escapeHtml, openModal, closeModal, showToast } = ctx;
+    const tier = existingTier
+      ? { ...existingTier }
+      : { id: 'PRC-' + Date.now().toString(36), chargeType: 'free', price: 9.9, validityType: 'long', validityDays: 1, agreement: '' };
+
+    function paintBody() {
+      const box = document.getElementById('priceTierModalBody');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="tier-modal-notice">ℹ️ 添加后，需点击抽屉【下一步/确定】按钮方可生效。</div>
+        <div class="tier-form-row">
+          <span class="tier-form-lbl">收费方式</span>
+          <div style="flex:1;">
+            <div style="display:flex;gap:18px;align-items:center;">
+              <label class="radio-inline"><input type="radio" name="ptCharge" value="free" ${tier.chargeType === 'free' ? 'checked' : ''} /> 免费</label>
+              <label class="radio-inline"><input type="radio" name="ptCharge" value="paid" ${tier.chargeType === 'paid' ? 'checked' : ''} /> 付费</label>
+            </div>
+            ${tier.chargeType === 'paid' ? `
+              <div class="price-input-prefix" style="margin-top:10px;">
+                <span>￥</span>
+                <input id="ptPriceVal" type="number" min="0" step="0.01" class="form-control" placeholder="价格" value="${Number(tier.price || 0)}" />
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="tier-form-row">
+          <span class="tier-form-lbl">有效期</span>
+          <div style="flex:1;">
+            <div class="segmented-pill-group">
+              <button type="button" class="seg-pill ${tier.validityType === 'long' ? 'active' : ''} js-pt-val" data-v="long">长期有效</button>
+              <button type="button" class="seg-pill ${tier.validityType === 'custom' ? 'active' : ''} js-pt-val" data-v="custom">自定义</button>
+            </div>
+            ${tier.validityType === 'custom' ? `
+              <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+                <div class="num-stepper">
+                  <button type="button" id="ptDayMinus">−</button>
+                  <input id="ptDayVal" type="number" min="1" value="${Math.max(1, Number(tier.validityDays || 1))}" />
+                  <button type="button" id="ptDayPlus">+</button>
+                </div>
+                <span style="font-size:12.5px;color:#5c5249;">天</span>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="tier-form-row" style="margin-bottom:0;">
+          <span class="tier-form-lbl">使用协议</span>
+          <div style="flex:1;">
+            <select id="ptAgree" class="form-control">
+              <option value="" ${!tier.agreement ? 'selected' : ''}>请选择</option>
+              <option value="standard" ${tier.agreement === 'standard' ? 'selected' : ''}>平台标准咨询服务协议</option>
+              <option value="nda" ${tier.agreement === 'nda' ? 'selected' : ''}>高净值商业保密与交付协议</option>
+            </select>
+          </div>
+        </div>
+      `;
+      box.querySelectorAll('input[name="ptCharge"]').forEach(r => r.addEventListener('change', () => {
+        tier.chargeType = r.value;
+        paintBody();
+      }));
+      const pInp = document.getElementById('ptPriceVal');
+      if (pInp) pInp.addEventListener('input', () => { tier.price = Math.max(0, Number(pInp.value) || 0); });
+      box.querySelectorAll('.js-pt-val').forEach(b => b.addEventListener('click', () => {
+        tier.validityType = b.dataset.v;
+        paintBody();
+      }));
+      const dInp = document.getElementById('ptDayVal');
+      if (dInp) {
+        dInp.addEventListener('input', () => { tier.validityDays = Math.max(1, Math.floor(Number(dInp.value) || 1)); });
+        document.getElementById('ptDayMinus').addEventListener('click', () => { tier.validityDays = Math.max(1, (Number(tier.validityDays) || 1) - 1); dInp.value = tier.validityDays; });
+        document.getElementById('ptDayPlus').addEventListener('click', () => { tier.validityDays = (Number(tier.validityDays) || 1) + 1; dInp.value = tier.validityDays; });
+      }
+      const aSel = document.getElementById('ptAgree');
+      if (aSel) aSel.addEventListener('change', () => { tier.agreement = aSel.value; });
+    }
+
+    openModal(
+      escapeHtml(titleText),
+      '<div id="priceTierModalBody"></div>',
+      '<button type="button" class="btn btn-outline" id="ptCancel">取消</button><button type="button" class="btn btn-primary" id="ptConfirm">确定</button>'
+    );
+    paintBody();
+    document.getElementById('ptCancel').addEventListener('click', closeModal);
+    document.getElementById('ptConfirm').addEventListener('click', () => {
+      if (tier.chargeType === 'paid' && Number(tier.price) <= 0) {
+        showToast('付费档位请填写大于 0 的价格');
+        return;
+      }
+      closeModal();
+      onSave(tier);
+    });
+  }
+
   function openProductModal(existing, ctx, forceLeadMagnet) {
     const isEdit = !!existing;
     const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
-    openModal(
-      isEdit ? `编辑产品 · ${existing.name}` : '新建服务产品',
-      `
-        <div class="two-col-grid">
-          <div class="form-group"><label class="form-label">产品名称 *</label><input id="pmName" class="form-control" value="${escapeHtml(isEdit ? existing.name : '')}" placeholder="如：高客单商业操盘全案 / 引流课" /></div>
-          <div class="form-group"><label class="form-label">产品分类</label>
-            <select id="pmCat" class="form-control">
-              ${['引流课', '陪跑全案', '咨询诊断', '训练营'].map(c => `<option value="${c}" ${(isEdit && existing.category === c) ? 'selected' : ''}>${c}</option>`).join('')}
-            </select>
+    const currentUser = (state.studioData && state.studioData.user) || {};
+    const defaultOwner = (currentUser && currentUser.name) || (state.studioData && state.studioData.tenant && state.studioData.tenant.mentorName) || '主理人';
+    const staffOptions = Array.from(new Set(
+      [defaultOwner]
+        .concat(((state.studioData && state.studioData.staffUsers) || []).map(s => s.name))
+        .concat(isEdit && existing.ownerName ? [existing.ownerName] : [])
+        .filter(Boolean)
+    ));
+
+    const initialFirstPrices = (isEdit && Array.isArray(existing.firstPrices) && existing.firstPrices.length)
+      ? JSON.parse(JSON.stringify(existing.firstPrices))
+      : (isEdit ? [{
+        id: 'PRC-INIT',
+        chargeType: Number(existing.price || 0) > 0 ? 'paid' : 'free',
+        price: Math.max(0, Number(existing.price) || 0),
+        validityType: 'long',
+        validityDays: 0,
+        agreement: ''
+      }] : []);
+
+    const draft = {
+      id: isEdit ? existing.id : '',
+      step: 1,
+      fullscreen: false,
+      detailOpen: !!(isEdit && (existing.showDetailInIntro || existing.detailContent)),
+      coverUrl: (isEdit && existing.coverUrl) || '',
+      coverFileId: (isEdit && existing.coverFileId) || '',
+      name: (isEdit && existing.name) || '',
+      summary: (isEdit && existing.summary) || '',
+      catalogPublic: isEdit ? existing.catalogPublic !== false : false,
+      forbidExpiredWatch: isEdit ? !!existing.forbidExpiredWatch : false,
+      firstPrices: initialFirstPrices,
+      renewPrices: (isEdit && Array.isArray(existing.renewPrices)) ? JSON.parse(JSON.stringify(existing.renewPrices)) : [],
+      showDetailInIntro: isEdit ? !!existing.showDetailInIntro : false,
+      detailContent: (isEdit && existing.detailContent) || '',
+      ownerName: (isEdit && existing.ownerName) || defaultOwner,
+      status: (isEdit && existing.status) || 'online',
+      isPublic: isEdit ? existing.isPublic !== false : true,
+      allowTrial: isEdit ? !!existing.allowTrial : false,
+      trialStageId: (isEdit && existing.trialStageId) || '',
+      trialCount: Math.max(1, Number(isEdit && existing.trialCount) || 1),
+      postPayQrUrl: (isEdit && existing.postPayQrUrl) || '',
+      postPayQrFileId: (isEdit && existing.postPayQrFileId) || '',
+      postPayGuideText: (isEdit && existing.postPayGuideText) || '',
+      sharePosterUrl: (isEdit && existing.sharePosterUrl) || '',
+      sharePosterFileId: (isEdit && existing.sharePosterFileId) || '',
+      category: (isEdit && existing.category) || (forceLeadMagnet ? '引流课' : '陪跑全案'),
+      isLeadMagnet: !!(forceLeadMagnet || (isEdit && existing.isLeadMagnet))
+    };
+
+    const existingDrawer = document.getElementById('productDrawerMask');
+    if (existingDrawer) existingDrawer.remove();
+    const mask = document.createElement('div');
+    mask.id = 'productDrawerMask';
+    mask.className = 'drawer-mask';
+    document.body.appendChild(mask);
+
+    function closeDrawer() {
+      mask.remove();
+    }
+
+    function needsRenewRequired() {
+      if (!draft.firstPrices.length) return true;
+      return !draft.firstPrices.some(t => t.validityType === 'long');
+    }
+
+    function syncDetailFromDom() {
+      const editorEl = mask.querySelector('#dpDetailEditor');
+      if (editorEl) draft.detailContent = editorEl.innerHTML;
+    }
+
+    function renderDrawer() {
+      const stages = (isEdit && Array.isArray(existing.stages)) ? existing.stages : [];
+      const renewRequired = needsRenewRequired();
+
+      mask.innerHTML = `
+        <div class="drawer-panel ${draft.fullscreen ? 'fullscreen' : ''}">
+          <div class="drawer-head">
+            <strong style="font-size:17px;">${isEdit ? '编辑产品' : '添加产品'}</strong>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button type="button" class="drawer-icon-btn" id="dpToggleFull" title="${draft.fullscreen ? '退出全屏' : '最大化'}">${draft.fullscreen ? '🗗' : '⛶'}</button>
+              <button type="button" class="drawer-icon-btn" id="dpClose" title="关闭">×</button>
+            </div>
           </div>
-          <div class="form-group"><label class="form-label">售价 (¥)</label><input id="pmPrice" class="form-control" type="number" step="0.1" value="${isEdit ? Number(existing.price || 0) : 9.9}" /></div>
-          <div class="form-group"><label class="form-label">原价 / 划线价 (选填)</label><input id="pmOrig" class="form-control" type="number" step="0.1" value="${isEdit ? Number(existing.originalPrice || 0) : ''}" /></div>
-          <div class="form-group"><label class="form-label">发售范围</label>
-            <select id="pmPublic" class="form-control">
-              <option value="true" ${(!isEdit || existing.isPublic) ? 'selected' : ''}>公开发售</option>
-              <option value="false" ${(isEdit && !existing.isPublic) ? 'selected' : ''}>私密发售（仅链接或定向邀请）</option>
-            </select>
+
+          <div class="drawer-stepper">
+            <button type="button" class="step-pill ${draft.step === 1 ? 'active' : 'done'} js-dp-step" data-step="1">
+              <span class="step-num-dot">${draft.step === 2 ? '✓' : '1'}</span><span>基本信息</span>
+            </button>
+            <div class="step-line"></div>
+            <button type="button" class="step-pill ${draft.step === 2 ? 'active' : (isEdit ? 'done' : '')} js-dp-step" data-step="2">
+              <span class="step-num-dot">${isEdit && draft.step === 1 ? '✓' : '2'}</span><span>运营配置</span>
+            </button>
           </div>
-          <div class="form-group"><label class="form-label">上架状态</label>
-            <select id="pmStatus" class="form-control">
-              <option value="online" ${(!isEdit || existing.status === 'online') ? 'selected' : ''}>立即上架</option>
-              <option value="offline" ${(isEdit && existing.status === 'offline') ? 'selected' : ''}>暂存下架</option>
-            </select>
+
+          <div class="drawer-body">
+            ${draft.step === 1 ? `
+              <div class="drawer-row">
+                <div class="drawer-lbl">封面：</div>
+                <div class="drawer-ctrl">
+                  <div class="cover-upload-box" id="dpCoverBox">
+                    ${draft.coverUrl ? `
+                      <img src="${escapeHtml(draft.coverUrl)}" class="cover-upload-preview" alt="产品封面" />
+                      <span class="cover-replace-tip">点击更换封面</span>
+                    ` : `
+                      <div class="cover-upload-empty">
+                        <div style="font-size:24px;color:#8d6238;margin-bottom:4px;">☁</div>
+                        <div style="font-size:13px;color:#241e1a;font-weight:600;">点击上传封面</div>
+                        <div style="font-size:11px;color:#a29688;margin-top:2px;">*建议尺寸750 X 600px</div>
+                      </div>
+                    `}
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品名称：</div>
+                <div class="drawer-ctrl">
+                  <div class="input-counter-wrap">
+                    <input id="dpName" class="form-control" maxlength="20" value="${escapeHtml(draft.name)}" />
+                    <span class="input-counter" id="dpNameCnt">${draft.name.length}/20</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品简介：</div>
+                <div class="drawer-ctrl">
+                  <div class="textarea-counter-wrap">
+                    <textarea id="dpSummary" class="form-control" maxlength="250" style="min-height:92px;">${escapeHtml(draft.summary)}</textarea>
+                    <span class="textarea-counter" id="dpSumCnt">${draft.summary.length}/250</span>
+                  </div>
+                  <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;">
+                    <label class="chk-inline" title="勾选后，目录将会在产品介绍页对外展示">
+                      <input type="checkbox" id="dpCatalogPublic" ${draft.catalogPublic ? 'checked' : ''} /> 目录公开可见
+                    </label>
+                    <label class="chk-inline" title="过期后不允许观看已购内容，需续费后方可继续学习">
+                      <input type="checkbox" id="dpForbidExpired" ${draft.forbidExpiredWatch ? 'checked' : ''} /> 过期禁止观看已购内容
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 首购价格：</div>
+                <div class="drawer-ctrl">
+                  ${draft.firstPrices.map((t, idx) => `
+                    <div class="price-tier-row">
+                      <span>⋮⋮ ${escapeHtml(formatTierLabel(t))}</span>
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="mini-icon-btn js-tier-edit" data-kind="first" data-idx="${idx}">✎</button>
+                        <button type="button" class="mini-icon-btn js-tier-del" data-kind="first" data-idx="${idx}">🗑</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                  <button type="button" class="add-tier-btn" id="dpAddFirstPrice">+ 添加价格</button>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">${renewRequired ? '<span class="req-star">*</span> ' : ''}续费价格：</div>
+                <div class="drawer-ctrl">
+                  ${draft.renewPrices.map((t, idx) => `
+                    <div class="price-tier-row">
+                      <span>⋮⋮ ${escapeHtml(formatTierLabel(t))}</span>
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="mini-icon-btn js-tier-edit" data-kind="renew" data-idx="${idx}">✎</button>
+                        <button type="button" class="mini-icon-btn js-tier-del" data-kind="renew" data-idx="${idx}">🗑</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                  <button type="button" class="add-tier-btn" id="dpAddRenewPrice">+ 添加价格</button>
+                </div>
+              </div>
+
+              <div class="drawer-row" style="margin-bottom:0;">
+                <div class="drawer-lbl">详细介绍：</div>
+                <div class="drawer-ctrl">
+                  <button type="button" class="btn btn-outline btn-sm" id="dpToggleDetail">${draft.detailOpen ? '收起编辑器 ▴' : '展开编辑器 ▾'}</button>
+                  ${draft.detailOpen ? `
+                    <div class="rich-editor-box">
+                      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid #ede5d8;background:#faf7f1;">
+                        <span style="font-size:12px;color:#5c5249;font-weight:600;">是否在产品介绍页呈现</span>
+                        <label class="switch-toggle"><input type="checkbox" id="dpShowDetail" ${draft.showDetailInIntro ? 'checked' : ''} /><span class="switch-track"></span></label>
+                      </div>
+                      <div class="rich-toolbar">
+                        <button type="button" class="js-rich-cmd" data-cmd="formatBlock" data-val="h2">H2</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="bold"><b>B</b></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="underline"><u>U</u></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="italic"><i>I</i></button>
+                        <button type="button" class="js-rich-cmd" data-cmd="insertUnorderedList">• 列表</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="justifyLeft">左对齐</button>
+                        <button type="button" class="js-rich-cmd" data-cmd="justifyCenter">居中</button>
+                      </div>
+                      <div id="dpDetailEditor" class="rich-editable" contenteditable="true" data-placeholder="请输入内容...">${draft.detailContent || ''}</div>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            ` : `
+              <div class="drawer-row">
+                <div class="drawer-lbl"><span class="req-star">*</span> 产品负责人：</div>
+                <div class="drawer-ctrl">
+                  <select id="dpOwner" class="form-control">
+                    ${staffOptions.map(n => `<option value="${escapeHtml(n)}" ${draft.ownerName === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">是否上架：</div>
+                <div class="drawer-ctrl">
+                  <div style="display:flex;align-items:center;gap:20px;margin-bottom:10px;">
+                    <label class="switch-toggle"><input type="checkbox" id="dpOnline" ${draft.status === 'online' ? 'checked' : ''} /><span class="switch-track"></span></label>
+                    <label class="chk-inline" title="公开发售：所有用户可直接购买"><input type="checkbox" id="dpPublic" ${draft.isPublic ? 'checked' : ''} /> 公开发售</label>
+                  </div>
+                  <div class="trial-sub-box">
+                    <div style="display:flex;align-items:center;gap:14px;">
+                      <span style="font-size:12.5px;color:#5c5249;font-weight:600;">支持试看</span>
+                      <label class="switch-toggle"><input type="checkbox" id="dpTrial" ${draft.allowTrial ? 'checked' : ''} /><span class="switch-track"></span></label>
+                    </div>
+                    ${draft.allowTrial ? `
+                      <div class="two-col-grid" style="margin-top:12px;">
+                        <div class="form-group" style="margin-bottom:0;">
+                          <label class="form-label">试看范围</label>
+                          <select id="dpTrialStage" class="form-control">
+                            <option value="">${stages.length ? '全部前 N 节' : '暂无章节（请在进入设计中编排）'}</option>
+                            ${stages.map(st => `<option value="${escapeHtml(st.id)}" ${draft.trialStageId === st.id ? 'selected' : ''}>${escapeHtml(st.title)}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                          <label class="form-label">试看数量（节）</label>
+                          <input id="dpTrialCount" type="number" min="1" max="1000" class="form-control" value="${draft.trialCount}" />
+                        </div>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">付款后显示：</div>
+                <div class="drawer-ctrl">
+                  <div style="display:flex;align-items:flex-end;gap:12px;margin-bottom:10px;">
+                    <div class="qr-upload-box" id="dpQrBox">
+                      ${draft.postPayQrUrl ? `<img src="${escapeHtml(draft.postPayQrUrl)}" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" />` : '<span>+<br/>上传二维码</span>'}
+                    </div>
+                    <div style="font-size:12px;color:#7a6f64;">
+                      <span>用户付款后展示</span>
+                      <button type="button" class="btn btn-outline btn-sm" id="dpPreviewQr" style="margin-left:8px;padding:3px 10px;">预览</button>
+                    </div>
+                  </div>
+                  <div class="input-counter-wrap">
+                    <input id="dpGuideText" class="form-control" maxlength="20" ${draft.postPayQrUrl ? '' : 'disabled'} placeholder="请输入引导文案" value="${escapeHtml(draft.postPayGuideText)}" />
+                    <span class="input-counter" id="dpGuideCnt">${draft.postPayGuideText.length}/20</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="drawer-row">
+                <div class="drawer-lbl">分享海报：</div>
+                <div class="drawer-ctrl">
+                  <div class="qr-upload-box" id="dpPosterBox">
+                    ${draft.sharePosterUrl ? `<img src="${escapeHtml(draft.sharePosterUrl)}" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" />` : '<span>+<br/>自定义模板</span>'}
+                  </div>
+                  <div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">可在「获客 → 引流品 → 课程」处获取分享海报与推广链接</div>
+                </div>
+              </div>
+
+              <div class="drawer-row" style="margin-bottom:0;">
+                <div class="drawer-lbl">引流设置：</div>
+                <div class="drawer-ctrl">
+                  <label class="chk-inline"><input type="checkbox" id="dpLeadMagnet" ${draft.isLeadMagnet ? 'checked' : ''} /> 同步加入「获客 → 引流品 → 课程」</label>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <div class="drawer-footer">
+            ${draft.step === 1 ? `
+              <button type="button" class="btn btn-outline" id="dpCancel">取消</button>
+              <button type="button" class="btn btn-primary" id="dpNext">下一步</button>
+            ` : `
+              <button type="button" class="btn btn-outline" id="dpPrev">上一步</button>
+              <button type="button" class="btn btn-primary" id="dpSubmit">确定</button>
+            `}
           </div>
         </div>
-        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:14px;">
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
-            <input type="checkbox" id="pmTrial" ${isEdit && existing.allowTrial ? 'checked' : ''} /> 支持学员免费试看第一节
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
-            <input type="checkbox" id="pmLead" ${(forceLeadMagnet || (isEdit && existing.isLeadMagnet)) ? 'checked' : ''} /> 同步加入「获客 → 引流品 → 课程」
-          </label>
-        </div>
-        <div class="form-group"><label class="form-label">产品介绍 / 交付卖点</label><textarea id="pmSum" class="form-control">${escapeHtml(isEdit ? existing.summary || '' : '')}</textarea></div>
-      `,
-      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mSaveProd">${isEdit ? '保存修改' : '确认创建'}</button>`
-    );
-    document.getElementById('mCancel').addEventListener('click', closeModal);
-    document.getElementById('mSaveProd').addEventListener('click', async () => {
-      try {
-        const res = await API.manageProduct(ctx.getActiveTenantId(), 'save', {
-          id: isEdit ? existing.id : '',
-          name: document.getElementById('pmName').value,
-          category: document.getElementById('pmCat').value,
-          price: Number(document.getElementById('pmPrice').value) || 0,
-          originalPrice: Number(document.getElementById('pmOrig').value) || 0,
-          isPublic: document.getElementById('pmPublic').value === 'true',
-          status: document.getElementById('pmStatus').value,
-          allowTrial: document.getElementById('pmTrial').checked,
-          isLeadMagnet: document.getElementById('pmLead').checked,
-          summary: document.getElementById('pmSum').value
+      `;
+
+      mask.addEventListener('click', e => { if (e.target === mask) closeDrawer(); });
+      document.getElementById('dpClose').addEventListener('click', closeDrawer);
+      document.getElementById('dpToggleFull').addEventListener('click', () => {
+        syncDetailFromDom();
+        draft.fullscreen = !draft.fullscreen;
+        renderDrawer();
+      });
+
+      function validateStep1() {
+        syncDetailFromDom();
+        if (!draft.name.trim()) { showToast('请填写产品名称'); return false; }
+        if (!draft.summary.trim()) { showToast('请填写产品简介'); return false; }
+        if (!draft.firstPrices.length) { showToast('请至少添加一条首购价格'); return false; }
+        if (needsRenewRequired() && !draft.renewPrices.length) { showToast('首购非长期有效时请添加续费价格'); return false; }
+        return true;
+      }
+
+      mask.querySelectorAll('.js-dp-step').forEach(b => b.addEventListener('click', () => {
+        const target = Number(b.dataset.step);
+        if (target === draft.step) return;
+        if (target === 2 && !validateStep1()) return;
+        draft.step = target;
+        renderDrawer();
+      }));
+
+      if (draft.step === 1) {
+        document.getElementById('dpCoverBox').addEventListener('click', () => {
+          openImageCropperModal(ctx, draft.coverUrl, ({ url, fileId }) => {
+            draft.coverUrl = url;
+            draft.coverFileId = fileId;
+            renderDrawer();
+          });
         });
-        if (res && res.product) replaceProductInState(state, res.product);
-        closeModal();
-        ctx.renderShell();
-        showToast(isEdit ? '产品已更新' : '产品创建成功');
-      } catch (err) { showToast(err.message); }
-    });
+        const nameInp = document.getElementById('dpName');
+        const nameCnt = document.getElementById('dpNameCnt');
+        nameInp.addEventListener('input', () => {
+          draft.name = nameInp.value.slice(0, 20);
+          if (nameCnt) nameCnt.textContent = `${draft.name.length}/20`;
+        });
+        const sumInp = document.getElementById('dpSummary');
+        const sumCnt = document.getElementById('dpSumCnt');
+        sumInp.addEventListener('input', () => {
+          draft.summary = sumInp.value.slice(0, 250);
+          if (sumCnt) sumCnt.textContent = `${draft.summary.length}/250`;
+        });
+        document.getElementById('dpCatalogPublic').addEventListener('change', e => { draft.catalogPublic = e.target.checked; });
+        document.getElementById('dpForbidExpired').addEventListener('change', e => { draft.forbidExpiredWatch = e.target.checked; });
+
+        document.getElementById('dpAddFirstPrice').addEventListener('click', () => {
+          openPriceTierModal('添加首购价格', null, ctx, tier => { draft.firstPrices.push(tier); renderDrawer(); });
+        });
+        document.getElementById('dpAddRenewPrice').addEventListener('click', () => {
+          openPriceTierModal('添加续费价格', null, ctx, tier => { draft.renewPrices.push(tier); renderDrawer(); });
+        });
+        mask.querySelectorAll('.js-tier-edit').forEach(b => b.addEventListener('click', () => {
+          const list = b.dataset.kind === 'renew' ? draft.renewPrices : draft.firstPrices;
+          const idx = Number(b.dataset.idx);
+          openPriceTierModal(b.dataset.kind === 'renew' ? '编辑续费价格' : '编辑首购价格', list[idx], ctx, tier => {
+            list[idx] = tier;
+            renderDrawer();
+          });
+        }));
+        mask.querySelectorAll('.js-tier-del').forEach(b => b.addEventListener('click', () => {
+          const list = b.dataset.kind === 'renew' ? draft.renewPrices : draft.firstPrices;
+          list.splice(Number(b.dataset.idx), 1);
+          renderDrawer();
+        }));
+        document.getElementById('dpToggleDetail').addEventListener('click', () => {
+          syncDetailFromDom();
+          draft.detailOpen = !draft.detailOpen;
+          renderDrawer();
+        });
+        const showDetChk = document.getElementById('dpShowDetail');
+        if (showDetChk) showDetChk.addEventListener('change', () => { draft.showDetailInIntro = showDetChk.checked; });
+        mask.querySelectorAll('.js-rich-cmd').forEach(b => b.addEventListener('click', () => {
+          const ed = document.getElementById('dpDetailEditor');
+          if (ed) ed.focus();
+          try { document.execCommand(b.dataset.cmd, false, b.dataset.val || null); } catch (e) {}
+          syncDetailFromDom();
+        }));
+        document.getElementById('dpCancel').addEventListener('click', closeDrawer);
+        document.getElementById('dpNext').addEventListener('click', () => {
+          if (!validateStep1()) return;
+          draft.step = 2;
+          renderDrawer();
+        });
+      } else {
+        document.getElementById('dpOwner').addEventListener('change', e => { draft.ownerName = e.target.value; });
+        document.getElementById('dpOnline').addEventListener('change', e => { draft.status = e.target.checked ? 'online' : 'offline'; });
+        document.getElementById('dpPublic').addEventListener('change', e => { draft.isPublic = e.target.checked; });
+        document.getElementById('dpTrial').addEventListener('change', e => { draft.allowTrial = e.target.checked; renderDrawer(); });
+        const ts = document.getElementById('dpTrialStage');
+        if (ts) ts.addEventListener('change', () => { draft.trialStageId = ts.value; });
+        const tc = document.getElementById('dpTrialCount');
+        if (tc) tc.addEventListener('input', () => { draft.trialCount = Math.min(1000, Math.max(1, Number(tc.value) || 1)); });
+
+        document.getElementById('dpQrBox').addEventListener('click', () => {
+          pickAndUploadSimpleImage(ctx, 'post_pay_qr', 'qr.jpg', ({ url, fileId }) => {
+            draft.postPayQrUrl = url;
+            draft.postPayQrFileId = fileId;
+            renderDrawer();
+          });
+        });
+        document.getElementById('dpPreviewQr').addEventListener('click', () => {
+          if (!draft.postPayQrUrl) { showToast('请先上传二维码图片'); return; }
+          openModal(
+            '付款后展示预览',
+            `<div style="text-align:center;padding:12px;"><img src="${escapeHtml(draft.postPayQrUrl)}" style="max-width:220px;border-radius:12px;border:1px solid #eee;" /><div style="margin-top:12px;font-size:13px;color:#5c5249;">${escapeHtml(draft.postPayGuideText || '请扫码联系专属顾问')}</div></div>`,
+            '<button type="button" class="btn btn-primary" id="qrPreviewClose">知道了</button>'
+          );
+          document.getElementById('qrPreviewClose').addEventListener('click', closeModal);
+        });
+        const guideInp = document.getElementById('dpGuideText');
+        const guideCnt = document.getElementById('dpGuideCnt');
+        guideInp.addEventListener('input', () => {
+          draft.postPayGuideText = guideInp.value.slice(0, 20);
+          if (guideCnt) guideCnt.textContent = `${draft.postPayGuideText.length}/20`;
+        });
+        document.getElementById('dpPosterBox').addEventListener('click', () => {
+          pickAndUploadSimpleImage(ctx, 'share_posters', 'poster.jpg', ({ url, fileId }) => {
+            draft.sharePosterUrl = url;
+            draft.sharePosterFileId = fileId;
+            renderDrawer();
+          });
+        });
+        document.getElementById('dpLeadMagnet').addEventListener('change', e => { draft.isLeadMagnet = e.target.checked; });
+
+        document.getElementById('dpPrev').addEventListener('click', () => { draft.step = 1; renderDrawer(); });
+        document.getElementById('dpSubmit').addEventListener('click', async () => {
+          const btnSub = document.getElementById('dpSubmit');
+          btnSub.disabled = true;
+          btnSub.textContent = '保存中...';
+          try {
+            const first = draft.firstPrices[0];
+            const calcPrice = first ? (first.chargeType === 'paid' ? Number(first.price || 0) : 0) : 0;
+            const res = await API.manageProduct(ctx.getActiveTenantId(), 'save', {
+              id: draft.id,
+              name: draft.name.trim(),
+              category: draft.category || (calcPrice > 0 ? '陪跑全案' : '引流课'),
+              price: calcPrice,
+              isPublic: draft.isPublic,
+              status: draft.status,
+              allowTrial: draft.allowTrial,
+              isLeadMagnet: draft.isLeadMagnet,
+              summary: draft.summary.trim(),
+              coverUrl: draft.coverUrl,
+              coverFileId: draft.coverFileId,
+              catalogPublic: draft.catalogPublic,
+              forbidExpiredWatch: draft.forbidExpiredWatch,
+              firstPrices: draft.firstPrices,
+              renewPrices: draft.renewPrices,
+              showDetailInIntro: draft.showDetailInIntro,
+              detailContent: draft.detailContent,
+              ownerName: draft.ownerName,
+              trialStageId: draft.trialStageId,
+              trialCount: draft.trialCount,
+              postPayQrUrl: draft.postPayQrUrl,
+              postPayQrFileId: draft.postPayQrFileId,
+              postPayGuideText: draft.postPayGuideText,
+              sharePosterUrl: draft.sharePosterUrl,
+              sharePosterFileId: draft.sharePosterFileId
+            });
+            if (res && res.product) replaceProductInState(state, res.product);
+            closeDrawer();
+            ctx.renderShell();
+            showToast(isEdit ? '产品已更新' : '产品创建成功');
+          } catch (err) {
+            btnSub.disabled = false;
+            btnSub.textContent = '确定';
+            showToast(err.message || '保存失败');
+          }
+        });
+      }
+    }
+
+    renderDrawer();
   }
 
   // ==================== 3. 产品设计器（进入设计） ====================

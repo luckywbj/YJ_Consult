@@ -509,7 +509,7 @@
             <strong style="font-size:13.5px;color:var(--pv-ink);">产品介绍</strong>
             <span style="width:36px;"></span>
           </div>
-          <div class="mp-prod-detail-cover">
+          <div class="mp-prod-detail-cover" style="${prod.coverUrl ? `background-image:linear-gradient(180deg, rgba(18,14,10,0.38) 0%, rgba(18,14,10,0.82) 100%), url('${escapeHtml(prod.coverUrl)}');background-size:cover;background-position:center;` : ''}">
             <div class="mp-prod-cover-badge">${escapeHtml(prod.category || '高客单产品')}</div>
             <div style="font-size:16px;font-weight:700;">${escapeHtml(prod.name)}</div>
             <div style="font-size:11px;opacity:0.86;margin-top:4px;">${Number(prod.price || 0) > 0 ? `¥${Number(prod.price).toLocaleString()}` : '免费领取'}</div>
@@ -556,7 +556,9 @@
           <div class="mp-learn-prod-grid">
             ${hallList.map(p => `
               <button type="button" class="mp-learn-prod-card js-pv-open-product" data-id="${escapeHtml(p.id)}">
-                <div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>
+                ${p.coverUrl
+                  ? `<img class="mp-learn-prod-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
+                  : `<div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>`}
                 <div class="mp-learn-prod-name">${escapeHtml(p.name)}</div>
                 <div class="mp-learn-prod-price">${Number(p.price || 0) > 0 ? `￥${Number(p.price)}` : '免费'}</div>
               </button>
@@ -608,7 +610,9 @@
               <div class="mp-learn-prod-grid">
                 ${filteredRecs.map(p => `
                   <button type="button" class="mp-learn-prod-card js-pv-open-product" data-id="${escapeHtml(p.id)}">
-                    <div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>
+                    ${p.coverUrl
+                      ? `<img class="mp-learn-prod-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
+                      : `<div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>`}
                     <div class="mp-learn-prod-name">${escapeHtml(p.name)}</div>
                     <div class="mp-learn-prod-price">${Number(p.price || 0) > 0 ? `￥${Number(p.price)}` : '免费'}</div>
                   </button>
@@ -621,7 +625,9 @@
               <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
                 ${ownedList.map(p => `
                   <button type="button" class="mp-learn-owned-item js-pv-open-product" data-id="${escapeHtml(p.id)}">
-                    <div class="mp-owned-thumb">${escapeHtml((p.category || '课').slice(0, 1))}</div>
+                    ${p.coverUrl
+                      ? `<img class="mp-owned-thumb-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
+                      : `<div class="mp-owned-thumb">${escapeHtml((p.category || '课').slice(0, 1))}</div>`}
                     <div style="flex:1;min-width:0;text-align:left;">
                       <div style="font-size:13px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
                       <div style="font-size:11px;color:var(--pv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeHtml(p.summary || '已加入我的学习空间')}</div>

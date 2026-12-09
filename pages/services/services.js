@@ -1,20 +1,37 @@
 // pages/services/services.js
 const consultStore = require('../../utils/consultStore');
 
+function stripHtmlText(html) {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function mapProductForLearnView(p) {
   const priceNum = Math.max(0, Number(p.price) || 0);
   const name = String(p.name || '商业咨询产品').trim();
   const cat = String(p.category || p.tier || '课程').trim();
   const stages = Array.isArray(p.stages) ? p.stages : [];
+  const coverSrc = p.coverFileId || p.coverUrl || '';
+  const postPayQrSrc = p.postPayQrFileId || p.postPayQrUrl || '';
   return {
     id: p.id,
     name,
     category: cat,
     thumbChar: cat.slice(0, 2) || name.slice(0, 2),
+    coverSrc,
     price: priceNum,
     isFree: priceNum <= 0,
     priceLabel: priceNum > 0 ? `￥${priceNum.toLocaleString()}` : '免费',
     summary: p.summary || p.target || '体系化陪跑与交付产品',
+    catalogPublic: p.catalogPublic !== false,
+    showDetailInIntro: !!p.showDetailInIntro,
+    detailPlainText: stripHtmlText(p.detailContent),
+    postPayQrSrc,
+    postPayGuideText: p.postPayGuideText || '',
     unlockMode: p.unlockMode || 'free',
     stages,
     stageCount: stages.length

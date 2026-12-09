@@ -1612,25 +1612,59 @@
       saveDemoDb(db);
       return { ok: true, product: p };
     }
-    const name = String(payload.name || '').trim();
+    const name = String(payload.name || '').trim().slice(0, 20);
     if (!name) throw new Error('请填写产品名称');
     const existing = payload.id ? db.products.find(x => x.id === payload.id && x.tenantId === tid) : null;
     if (payload.id && !existing) throw new Error('产品不存在或无权修改');
+    const normalizeTiers = arr => (Array.isArray(arr) ? arr : []).map(it => {
+      const chargeType = it && it.chargeType === 'paid' ? 'paid' : 'free';
+      const validityType = it && it.validityType === 'custom' ? 'custom' : 'long';
+      return {
+        id: String((it && it.id) || makeDemoShortId('PRC')),
+        chargeType,
+        price: chargeType === 'paid' ? Math.max(0, Number(it.price) || 0) : 0,
+        validityType,
+        validityDays: validityType === 'custom' ? Math.max(1, Math.floor(Number(it.validityDays) || 1)) : 0,
+        agreement: String((it && it.agreement) || '').trim()
+      };
+    });
+    const firstPrices = Array.isArray(payload.firstPrices) ? normalizeTiers(payload.firstPrices) : ((existing && existing.firstPrices) || []);
+    const renewPrices = Array.isArray(payload.renewPrices) ? normalizeTiers(payload.renewPrices) : ((existing && existing.renewPrices) || []);
+    const derivedPrice = firstPrices.length > 0
+      ? (firstPrices[0].chargeType === 'paid' ? firstPrices[0].price : 0)
+      : Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0);
+
     const doc = {
       ...(existing || {}),
       id: existing ? existing.id : makeDemoShortId('PROD'),
       tenantId: tid,
       name,
-      price: Math.max(0, Number(payload.price !== undefined ? payload.price : (existing ? existing.price : 0)) || 0),
+      price: derivedPrice,
       originalPrice: Math.max(0, Number(payload.originalPrice !== undefined ? payload.originalPrice : (existing ? existing.originalPrice : 0)) || 0),
       category: String(payload.category || (existing && existing.category) || '陪跑全案').trim(),
       isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
       allowTrial: payload.allowTrial !== undefined ? !!payload.allowTrial : (existing ? !!existing.allowTrial : false),
       status: ['online', 'offline'].includes(payload.status) ? payload.status : ((existing && existing.status) || 'online'),
       isLeadMagnet: payload.isLeadMagnet !== undefined ? !!payload.isLeadMagnet : (existing ? !!existing.isLeadMagnet : false),
-      summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim(),
+      summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim().slice(0, 250),
       unlockMode: ['free', 'pass', 'manual'].includes(payload.unlockMode) ? payload.unlockMode : ((existing && existing.unlockMode) || 'free'),
       stages: Array.isArray(payload.stages) ? payload.stages : ((existing && existing.stages) || []),
+      coverUrl: String(payload.coverUrl !== undefined ? payload.coverUrl : ((existing && existing.coverUrl) || '')).trim(),
+      coverFileId: String(payload.coverFileId !== undefined ? payload.coverFileId : ((existing && existing.coverFileId) || '')).trim(),
+      catalogPublic: payload.catalogPublic !== undefined ? !!payload.catalogPublic : (existing ? existing.catalogPublic !== false : false),
+      forbidExpiredWatch: payload.forbidExpiredWatch !== undefined ? !!payload.forbidExpiredWatch : (existing ? !!existing.forbidExpiredWatch : false),
+      firstPrices,
+      renewPrices,
+      showDetailInIntro: payload.showDetailInIntro !== undefined ? !!payload.showDetailInIntro : (existing ? !!existing.showDetailInIntro : false),
+      detailContent: String(payload.detailContent !== undefined ? payload.detailContent : ((existing && existing.detailContent) || '')),
+      ownerName: String(payload.ownerName !== undefined ? payload.ownerName : ((existing && existing.ownerName) || '')).trim(),
+      trialStageId: String(payload.trialStageId !== undefined ? payload.trialStageId : ((existing && existing.trialStageId) || '')).trim(),
+      trialCount: Math.min(1000, Math.max(1, Math.floor(Number(payload.trialCount !== undefined ? payload.trialCount : (existing ? existing.trialCount : 1)) || 1))),
+      postPayQrUrl: String(payload.postPayQrUrl !== undefined ? payload.postPayQrUrl : ((existing && existing.postPayQrUrl) || '')).trim(),
+      postPayQrFileId: String(payload.postPayQrFileId !== undefined ? payload.postPayQrFileId : ((existing && existing.postPayQrFileId) || '')).trim(),
+      postPayGuideText: String(payload.postPayGuideText !== undefined ? payload.postPayGuideText : ((existing && existing.postPayGuideText) || '')).trim().slice(0, 20),
+      sharePosterUrl: String(payload.sharePosterUrl !== undefined ? payload.sharePosterUrl : ((existing && existing.sharePosterUrl) || '')).trim(),
+      sharePosterFileId: String(payload.sharePosterFileId !== undefined ? payload.sharePosterFileId : ((existing && existing.sharePosterFileId) || '')).trim(),
       createTime: (existing && existing.createTime) || nowStr(),
       updateTime: nowStr()
     };
@@ -2152,6 +2186,13 @@
     return { ok: true, tenant: safeTenant, studioLoginAccount: phone, portalPath: '/pages/index/index?tenantId=' + tenantId };
   }
 
+  async function uploadImage(targetTenantId, { base64, folder = 'product_assets', fileName = 'cover.jpg' } = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcUploadImage', { targetTenantId, base64, folder, fileName });
+    }
+    return { ok: true, fileId: '', url: String(base64 || ''), demoMode: true };
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -2164,7 +2205,7 @@
     loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
-    uploadDeliverableFile, getFileTempUrl, generateWxacode, resetDemoDb,
+    uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
     saveSiteConfig, manageProduct, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
