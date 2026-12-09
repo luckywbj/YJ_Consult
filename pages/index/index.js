@@ -5,6 +5,8 @@ Page({
   data: {
     showModal: false,
     brand: {},
+    siteConfig: {},
+    themeClass: 'theme-gold_luxury',
     auth: { role: 'guest' },
     mentorsList: [],
     mentorPickerOptions: [],
@@ -30,27 +32,48 @@ Page({
     this.refreshLatestProject();
   },
 
+  onPullDownRefresh() {
+    consultStore.syncFromCloud().finally(() => {
+      this.refreshLatestProject();
+      if (typeof wx.stopPullDownRefresh === 'function') {
+        wx.stopPullDownRefresh();
+      }
+    });
+  },
+
   onShareAppMessage() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
+    const title = (!brand.isPlatformDefault && siteConfig && siteConfig.shareCoverTitle)
+      ? siteConfig.shareCoverTitle
+      : `${brand.navTitle} · ${brand.philosophy}`;
     return {
-      title: `${brand.navTitle} · ${brand.philosophy}`,
+      title,
       path: consultStore.getPortalPath()
     };
   },
 
   refreshLatestProject() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
     const auth = consultStore.getAuthSession();
     const visibleProjects = consultStore.getVisibleProjects();
     const mentorsList = consultStore.getPublicMentors();
     const mentorPickerOptions = ['由臻言平台顾问智能匹配'].concat(
       mentorsList.map(m => `${m.mentorName} · ${m.studioName}`)
     );
-    if (brand && brand.navTitle) {
-      wx.setNavigationBarTitle({ title: brand.navTitle });
+    const navTitle = (!brand.isPlatformDefault && siteConfig && siteConfig.navTitle)
+      ? siteConfig.navTitle
+      : (brand && brand.navTitle);
+    if (navTitle) {
+      wx.setNavigationBarTitle({ title: navTitle });
     }
+    consultStore.applySiteThemeChrome(siteConfig, true);
+    const themeClass = `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`;
     this.setData({
       brand,
+      siteConfig,
+      themeClass,
       auth,
       mentorsList,
       mentorPickerOptions,

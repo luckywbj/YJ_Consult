@@ -1,11 +1,11 @@
 <!-- pages/index/index.wxml -->
-<view class="index-container">
+<view class="index-container {{themeClass}}">
   <!-- 顶部奢华暖金渐变背景装饰 -->
   <view class="header-glow"></view>
 
   <!-- 已进入具体导师工作室时，顶部显示轻量工作室位置条 -->
   <view class="studio-context-strip" wx:if="{{!brand.isPlatformDefault}}">
-    <text class="scs-name">📍 {{brand.navTitle}}</text>
+    <text class="scs-name">📍 {{siteConfig.navTitle || brand.navTitle}}</text>
     <text class="scs-exit" wx:if="{{auth.role !== 'admin'}}" bindtap="exitCurrentStudio">返回臻言广场 ›</text>
   </view>
 
@@ -17,7 +17,7 @@
   </view>
 
   <!-- 使命 / 愿景 / 理念 卡片（动态配置） -->
-  <view class="value-card luxury-card">
+  <view class="value-card luxury-card" wx:if="{{(brand.isPlatformDefault || siteConfig.enabled !== false) && (brand.isPlatformDefault || siteConfig.homeModules.companyIntro)}}">
     <view class="value-item">
       <view class="value-label-box">
         <view class="gold-bar"></view>
@@ -46,10 +46,10 @@
   </view>
 
   <!-- 电子宣传单与获客名片入口 -->
-  <view class="brochure-entry-card" bindtap="goToBrochure">
+  <view class="brochure-entry-card" bindtap="goToBrochure" wx:if="{{(brand.isPlatformDefault || siteConfig.enabled !== false) && (brand.isPlatformDefault || siteConfig.homeModules.brochureBanner)}}">
     <view class="be-left">
       <text class="be-badge">{{brand.isPlatformDefault ? '臻言咨询官方名片' : '工作室电子名片'}}</text>
-      <text class="be-title">📖 {{brand.isPlatformDefault ? '臻言咨询 · 平台电子宣传单' : (brand.navTitle + ' · 简介宣传单')}}</text>
+      <text class="be-title">📖 {{brand.isPlatformDefault ? '臻言咨询 · 平台电子宣传单' : ((siteConfig.navTitle || brand.navTitle) + ' · 简介宣传单')}}</text>
       <text class="be-sub">含顾问联系名片与一键转发好友卡片</text>
     </view>
     <view class="be-btn">查看/转发 ›</view>
@@ -121,8 +121,14 @@
     </view>
   </view>
 
+  <!-- 工作室官网暂未对外启用提示（不影响已登录客户与导师） -->
+  <view class="site-closed-card luxury-card" wx:if="{{!brand.isPlatformDefault && siteConfig.enabled === false}}">
+    <text class="scc-title">当前工作室官网暂未对外展示</text>
+    <text class="scc-desc">已签约客户或工作室团队请前往「我的」页面登录后查看专属咨询过程与交付方案。</text>
+  </view>
+
   <!-- 服务对比区域 -->
-  <view class="comparison-section">
+  <view class="comparison-section" wx:if="{{(brand.isPlatformDefault || siteConfig.enabled !== false) && (brand.isPlatformDefault || siteConfig.homeModules.serviceCompare)}}">
     <view class="section-header">
       <text class="section-title">服务对比</text>
       <view class="section-indicator"></view>
@@ -134,9 +140,7 @@
       <view class="before-card">
         <text class="before-title">服务前</text>
         <view class="before-items">
-          <text class="before-text">客单低</text>
-          <text class="before-text">很辛苦</text>
-          <text class="before-text">不赚钱</text>
+          <text class="before-text" wx:for="{{siteConfig.beforeItems}}" wx:key="*this">{{item}}</text>
         </view>
       </view>
 
@@ -145,36 +149,13 @@
         <text class="after-title">服务后</text>
 
         <view class="service-features">
-          <!-- 特性 1：亿万营销 -->
-          <view class="feature-row">
+          <view class="feature-row" wx:for="{{siteConfig.afterItems}}" wx:key="index">
             <view class="icon-circle">
-              <image class="icon-img" src="/images/icons/car.png" mode="aspectFit"></image>
+              <image class="icon-img" src="{{item.iconSrc}}" mode="aspectFit"></image>
             </view>
             <view class="feature-content">
-              <text class="feature-title">亿万营销</text>
-              <text class="feature-desc">高客单的销售体系打造</text>
-            </view>
-          </view>
-
-          <!-- 特性 2：奢侈品全案 -->
-          <view class="feature-row">
-            <view class="icon-circle">
-              <image class="icon-img" src="/images/icons/plane.png" mode="aspectFit"></image>
-            </view>
-            <view class="feature-content">
-              <text class="feature-title">奢侈品全案</text>
-              <text class="feature-desc">10倍利润商业模式操盘</text>
-            </view>
-          </view>
-
-          <!-- 特性 3：战略股东 -->
-          <view class="feature-row">
-            <view class="icon-circle">
-              <image class="icon-img" src="/images/icons/bell.png" mode="aspectFit"></image>
-            </view>
-            <view class="feature-content">
-              <text class="feature-title">战略股东</text>
-              <text class="feature-desc">千万级组织搭建和运作</text>
+              <text class="feature-title">{{item.title}}</text>
+              <text class="feature-desc">{{item.desc}}</text>
             </view>
           </view>
         </view>
@@ -183,7 +164,7 @@
   </view>
 
   <!-- 导师背书与认知专栏（仅在进入具体导师工作室后展示，平台中性态不展示个人头像） -->
-  <view class="mentor-section luxury-card" wx:if="{{!brand.isPlatformDefault}}">
+  <view class="mentor-section luxury-card" wx:if="{{!brand.isPlatformDefault && siteConfig.enabled !== false && siteConfig.homeModules.mentorCard}}">
     <view class="mentor-header">
       <image class="mentor-avatar" src="/images/avatar.png" mode="aspectFill"></image>
       <view class="mentor-meta">
@@ -213,12 +194,12 @@
   </view>
 
   <!-- 底部预约咨询引导 -->
-  <view class="cta-banner">
+  <view class="cta-banner" wx:if="{{(brand.isPlatformDefault || siteConfig.enabled !== false) && (brand.isPlatformDefault || siteConfig.homeModules.ctaBanner)}}">
     <view class="cta-text-wrap">
-      <text class="cta-main">打破低客单内卷，重构你的商业底盘</text>
-      <text class="cta-sub">仅限创始人 / 转型期企业主 / 高净值IP申请</text>
+      <text class="cta-main">{{siteConfig.ctaBanner.main || '打破低客单内卷，重构你的商业底盘'}}</text>
+      <text class="cta-sub">{{siteConfig.ctaBanner.sub || '仅限创始人 / 转型期企业主 / 高净值IP申请'}}</text>
     </view>
-    <button class="gold-btn" bindtap="openConsultModal">预约 1V1 深度问诊</button>
+    <button class="gold-btn" bindtap="openConsultModal">{{siteConfig.ctaBanner.btnText || '预约 1V1 深度问诊'}}</button>
   </view>
 
   <!-- 弹窗：预约咨询登记 -->

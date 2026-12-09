@@ -22,8 +22,25 @@ App({
     consultStore.getTenants();
     consultStore.getProjects();
     this.applyTenantFromOptions(options);
-    consultStore.syncFromCloud().then(res => {
+    this.syncCloudAndRefreshTopPage(true);
+  },
+
+  // 热启动（从分享卡片或太阳码再次进入）时也要切换到对应工作室并拉取最新官网装修
+  onShow(options) {
+    const hasScanTenant = this.applyTenantFromOptions(options);
+    this.syncCloudAndRefreshTopPage(hasScanTenant);
+  },
+
+  syncCloudAndRefreshTopPage(force = false) {
+    const now = Date.now();
+    if (this._syncInFlight) return this._syncInFlight;
+    if (!force && this.globalData.lastSyncAt && (now - this.globalData.lastSyncAt < 3000)) {
+      return Promise.resolve({ ok: true, skipped: true });
+    }
+    this._syncInFlight = consultStore.syncFromCloud().then(res => {
+      this._syncInFlight = null;
       if (res && res.ok) {
+        this.globalData.lastSyncAt = Date.now();
         const pendingTid = this.globalData && this.globalData.pendingTenantId;
         if (pendingTid) {
           consultStore.setCurrentTenant(pendingTid);
@@ -34,12 +51,12 @@ App({
           top.onShow();
         }
       }
+      return res;
+    }).catch(() => {
+      this._syncInFlight = null;
+      return { ok: false };
     });
-  },
-
-  // 热启动（从分享卡片或太阳码再次进入）时也要切换到对应工作室
-  onShow(options) {
-    this.applyTenantFromOptions(options);
+    return this._syncInFlight;
   },
 
   applyTenantFromOptions(options) {
@@ -47,12 +64,15 @@ App({
     if (tenantId) {
       this.globalData.pendingTenantId = tenantId;
       consultStore.setCurrentTenant(tenantId);
+      return true;
     }
+    return false;
   },
 
   globalData: {
     platformName: '臻言咨询',
     platformSubtitle: 'ZHENYAN ADVISORY PLATFORM',
-    pendingTenantId: ''
+    pendingTenantId: '',
+    lastSyncAt: 0
   }
 });

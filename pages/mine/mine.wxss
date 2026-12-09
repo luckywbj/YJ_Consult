@@ -813,3 +813,270 @@
   background: #8D6238;
   color: #FFFFFF;
 }
+
+/* ==================== 主题 2：静奢画廊 (ivory_minimal) ==================== */
+.mine-container.theme-ivory_minimal {
+  background-color: #FFFFFF;
+}
+.theme-ivory_minimal .luxury-card,
+.theme-ivory_minimal .auth-status-card,
+.theme-ivory_minimal .profile-card,
+.theme-ivory_minimal .section-block,
+.theme-ivory_minimal .menu-group,
+.theme-ivory_minimal .faq-block {
+  background: #FAF9F7;
+  border-color: #E8E6E1;
+  box-shadow: 0 8rpx 26rpx rgba(23, 23, 23, 0.05);
+}
+.theme-ivory_minimal .auth-avatar.guest {
+  background: #F1ECE5;
+  color: #6E5840;
+}
+.theme-ivory_minimal .auth-title,
+.theme-ivory_minimal .user-name,
+.theme-ivory_minimal .block-title,
+.theme-ivory_minimal .menu-label,
+.theme-ivory_minimal .faq-title,
+.theme-ivory_minimal .faq-q,
+.theme-ivory_minimal .item-type {
+  color: #171717;
+}
+.theme-ivory_minimal .auth-desc,
+.theme-ivory_minimal .user-title,
+.theme-ivory_minimal .kpi-txt,
+.theme-ivory_minimal .detail-line,
+.theme-ivory_minimal .faq-a {
+  color: #6E6D6A;
+}
+.theme-ivory_minimal .auth-action-btn.primary,
+.theme-ivory_minimal .act-btn.primary {
+  background: linear-gradient(135deg, #2D2B29 0%, #171717 100%);
+}
+.theme-ivory_minimal .auth-action-btn.admin-outline {
+  background: #FFFFFF;
+  color: #171717;
+  border-color: #D8D4CC;
+}
+.theme-ivory_minimal .top-order-link,
+.theme-ivory_minimal .ss-open,
+.theme-ivory_minimal .kpi-num,
+.theme-ivory_minimal .menu-val,
+.theme-ivory_minimal .faq-arrow,
+.theme-ivory_minimal .identity-tag,
+.theme-ivory_minimal .slogan-line {
+  color: #6E5840;
+}
+.theme-ivory_minimal .slogan-line {
+  background: #FFFFFF;
+  border-left-color: #6E5840;
+}
+.theme-ivory_minimal .identity-tag {
+  background: #F1ECE5;
+  border-color: rgba(110, 88, 64, 0.22);
+}
+.theme-ivory_minimal .studio-strip {
+  background: #F3F1EC;
+}
+.theme-ivory_minimal .ss-txt {
+  color: #171717;
+}
+.theme-ivory_minimal .auth-btn-group,
+.theme-ivory_minimal .kpi-grid,
+.theme-ivory_minimal .menu-divider,
+.theme-ivory_minimal .faq-item {
+  border-color: #E8E6E1;
+  background-color: transparent;
+}
+.theme-ivory_minimal .menu-divider,
+.theme-ivory_minimal .kpi-split {
+  background: #E8E6E1;
+}
+.theme-ivory_minimal .faq-a {
+  background: #FFFFFF;
+}
+
+/* ==================== 主题 3：极夜黑钻 (obsidian_pro) ==================== */
+.mine-container.theme-obsidian_pro {
+  background-color: #13110F;
+}
+.theme-obsidian_pro .luxury-card,
+.theme-obsidian_pro .auth-status-card,
+.theme-obsidian_pro .profile-card,
+.theme-obsidian_pro .section-block,
+.theme-obsidian_pro .menu-group,
+.theme-obsidian_pro .faq-block {
+  background: #1E1A17;
+  border-color: #332B23;
+  box-shadow: 0 12rpx 34rpx rgba(0, 0, 0, 0.36);
+}
+.theme-obsidian_pro .auth-avatar.guest {
+  background: rgba(223, 182, 118, 0.14);
+  color: #DFB676;
+}
+.theme-obsidian_pro .auth-title,
+.theme-obsidian_pro .user-name,
+.theme-obsidian_pro .block-title,
+.theme-obsidian_pro .menu-label,
+.theme-obsidian_pro .faq-title,
+.theme-obsidian_pro .faq-q,
+.theme-obsidian_pro .item-type,
+.theme-obsidian_pro .lock-title {
+  color: #F5EDE2;
+}
+.theme-obsidian_pro .auth-desc,
+.theme-obsidian_pro .user-title,
+.theme-obsidian_pro .kpi-txt,
+.theme-obsidian_pro .detail-line,
+.theme-obsidian_pro .lock-sub,
+.theme-obsidian_pro .copyright-bar text {
+  color: #A99D8E;
+}
+.theme-obsidian_pro .auth-btn-group,
+.theme-obsidian_pro .kpi-grid,
+.theme-obsidian_pro .faq-item,
+.theme-obsidian_pro .item-actions {
+  border-color: #332B23;
+}
+.theme-obsidian_pro .menu-divider,
+.theme-obsidian_pro .kpi-split {
+  background: #332B23;
+}
+.theme-obsidian_pro .auth-action-btn.primary,
+.theme-obsidian_pro .act-btn.primary {
+  background: linear-gradient(135deg, #E2B877 0%, #B48342 100%);
+  color: #1A140F;
+}
+.theme-obsidian_pro .auth-action-btn.admin-outline {
+  background: #28221D;
+  color: #F5EDE2;
+  border-color: #4A3E31;
+}
+.theme-obsidian_pro .top-order-link,
+.theme-obsidian_pro .ss-open,
+.theme-obsidian_pro .kpi-num,
+.theme-obsidian_pro .menu-val,
+.theme-obsidian_pro .faq-arrow,
+.theme-obsidian_pro .logout-link {
+  color: #DFB676;
+}
+.theme-obsidian_pro .logout-link {
+  border-color: #4A3E31;
+}
+.theme-obsidian_pro .studio-strip {
+  background: #241F1A;
+  border: 1rpx solid #332B23;
+}
+.theme-obsidian_pro .ss-txt {
+  color: #D9CCB9;
+}
+.theme-obsidian_pro .avatar-img {
+  border-color: #4A3E31;
+}
+.theme-obsidian_pro .identity-tag {
+  background: rgba(223, 182, 118, 0.14);
+  color: #DFB676;
+  border-color: rgba(223, 182, 118, 0.3);
+}
+.theme-obsidian_pro .slogan-line {
+  background: #26211C;
+  color: #DFB676;
+  border-left-color: #DFB676;
+}
+.theme-obsidian_pro .faq-a {
+  background: #26211C;
+  color: #CFC3B4;
+}
+.theme-obsidian_pro .menu-arrow {
+  color: #7D7062;
+}
+.theme-obsidian_pro .appointment-item,
+.theme-obsidian_pro .privacy-lock-box {
+  background: #26211C;
+  border-color: #4A3E31;
+}
+.theme-obsidian_pro .stat-pill {
+  background: #332B23;
+  color: #DFB676;
+}
+
+/* ==================== 主题 4：青黛书院 (celadon_atelier) ==================== */
+.mine-container.theme-celadon_atelier {
+  background-color: #F3F6F4;
+}
+.theme-celadon_atelier .luxury-card,
+.theme-celadon_atelier .auth-status-card,
+.theme-celadon_atelier .profile-card,
+.theme-celadon_atelier .section-block,
+.theme-celadon_atelier .menu-group,
+.theme-celadon_atelier .faq-block {
+  background: #FFFFFF;
+  border-color: #DCE5DF;
+  box-shadow: 0 10rpx 32rpx rgba(23, 43, 38, 0.06);
+}
+.theme-celadon_atelier .auth-avatar.guest {
+  background: #E5F0EB;
+  color: #225447;
+}
+.theme-celadon_atelier .auth-title,
+.theme-celadon_atelier .user-name,
+.theme-celadon_atelier .block-title,
+.theme-celadon_atelier .menu-label,
+.theme-celadon_atelier .faq-title,
+.theme-celadon_atelier .faq-q,
+.theme-celadon_atelier .item-type {
+  color: #172B26;
+}
+.theme-celadon_atelier .auth-desc,
+.theme-celadon_atelier .user-title,
+.theme-celadon_atelier .kpi-txt,
+.theme-celadon_atelier .detail-line,
+.theme-celadon_atelier .faq-a {
+  color: #5C706A;
+}
+.theme-celadon_atelier .auth-action-btn.primary,
+.theme-celadon_atelier .act-btn.primary {
+  background: linear-gradient(135deg, #2D6B5B 0%, #1F4E42 100%);
+}
+.theme-celadon_atelier .auth-action-btn.admin-outline {
+  background: #F6FAF7;
+  color: #172B26;
+  border-color: #C7D8CF;
+}
+.theme-celadon_atelier .top-order-link,
+.theme-celadon_atelier .ss-open,
+.theme-celadon_atelier .kpi-num,
+.theme-celadon_atelier .menu-val,
+.theme-celadon_atelier .faq-arrow {
+  color: #225447;
+}
+.theme-celadon_atelier .studio-strip {
+  background: #E5EFE9;
+}
+.theme-celadon_atelier .ss-txt {
+  color: #172B26;
+}
+.theme-celadon_atelier .avatar-img {
+  border-color: #DCE5DF;
+}
+.theme-celadon_atelier .identity-tag {
+  background: #E5F0EB;
+  color: #225447;
+  border-color: rgba(34, 84, 71, 0.22);
+}
+.theme-celadon_atelier .slogan-line {
+  background: #F3F8F5;
+  color: #225447;
+  border-left-color: #225447;
+}
+.theme-celadon_atelier .auth-btn-group,
+.theme-celadon_atelier .kpi-grid,
+.theme-celadon_atelier .faq-item {
+  border-color: #E3ECE7;
+}
+.theme-celadon_atelier .menu-divider,
+.theme-celadon_atelier .kpi-split {
+  background: #E3ECE7;
+}
+.theme-celadon_atelier .faq-a {
+  background: #F5F9F7;
+}

@@ -1,4 +1,5 @@
 {
   "usingComponents": {},
-  "navigationBarTitleText": "实战案例"
+  "navigationBarTitleText": "实战案例",
+  "enablePullDownRefresh": true
 }

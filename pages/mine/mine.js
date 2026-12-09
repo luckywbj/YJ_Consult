@@ -4,6 +4,9 @@ const consultStore = require('../../utils/consultStore');
 Page({
   data: {
     brand: {},
+    siteConfig: {},
+    mineConfig: {},
+    themeClass: 'theme-gold_luxury',
     auth: { role: 'guest' },
     appointments: [],
     demoClients: [],
@@ -51,21 +54,54 @@ Page({
     }
   },
 
+  onPullDownRefresh() {
+    consultStore.syncFromCloud().finally(() => {
+      this.refreshState();
+      if (typeof wx.stopPullDownRefresh === 'function') {
+        wx.stopPullDownRefresh();
+      }
+    });
+  },
+
   refreshState() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
+    const mineConfig = (siteConfig && siteConfig.mineConfig) || {};
     const auth = consultStore.getAuthSession();
     const visibleList = consultStore.getVisibleProjects();
     const demoClients = consultStore.getDemoClientHints();
     const tenantsList = consultStore.getTenants();
-    if (brand && brand.navTitle) {
-      wx.setNavigationBarTitle({ title: `${brand.navTitle} · 我的` });
+    const navTitle = (!brand.isPlatformDefault && siteConfig && siteConfig.navTitle)
+      ? siteConfig.navTitle
+      : (brand && brand.navTitle);
+    if (navTitle) {
+      wx.setNavigationBarTitle({ title: `${navTitle} · 我的` });
     }
+    consultStore.applySiteThemeChrome(siteConfig, true);
+
+    const prevOpenMap = {};
+    (this.data.faqList || []).forEach(it => {
+      if (it && it.q) prevOpenMap[it.q] = !!it.open;
+    });
+    const sourceFaq = Array.isArray(mineConfig.faqList) && mineConfig.faqList.length
+      ? mineConfig.faqList
+      : this.data.faqList;
+    const mergedFaq = sourceFaq.map(it => ({
+      q: it.q,
+      a: it.a,
+      open: Object.prototype.hasOwnProperty.call(prevOpenMap, it.q) ? prevOpenMap[it.q] : !!it.open
+    }));
+
     this.setData({
       brand,
+      siteConfig,
+      mineConfig,
+      themeClass: `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`,
       auth,
       appointments: visibleList,
       demoClients,
-      tenantsList
+      tenantsList,
+      faqList: mergedFaq
     });
   },
 
@@ -82,8 +118,12 @@ Page({
 
   onShareAppMessage() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
+    const title = (!brand.isPlatformDefault && siteConfig && siteConfig.shareCoverTitle)
+      ? siteConfig.shareCoverTitle
+      : `${brand.navTitle} · ${brand.philosophy}`;
     return {
-      title: `${brand.navTitle} · ${brand.philosophy}`,
+      title,
       path: consultStore.getPortalPath()
     };
   },

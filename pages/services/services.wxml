@@ -1,88 +1,230 @@
 <!-- pages/services/services.wxml -->
-<view class="container services-container">
-  <!-- 顶部轻奢标题 -->
-  <view class="page-header">
-    <text class="page-title">核 心 服 务 矩 阵</text>
-    <view class="section-indicator"></view>
-    <text class="page-subtitle">在线下单立项 · 全程记录每次咨询推演与可衡量交付成果</text>
-  </view>
+<view class="container services-container {{themeClass}}">
+  <!-- ==================== 平台中性态：核心服务矩阵与 5 步交付 ==================== -->
+  <block wx:if="{{brand.isPlatformDefault}}">
+    <view class="page-header">
+      <text class="page-title">核 心 服 务 矩 阵</text>
+      <view class="section-indicator"></view>
+      <text class="page-subtitle">在线下单立项 · 全程记录每次咨询推演与可衡量交付成果</text>
+    </view>
 
-  <!-- 三大核心服务方案列表 -->
-  <view class="products-list">
-    <view 
-      class="service-card luxury-card {{currentPlan === index ? 'selected' : ''}}" 
-      wx:for="{{servicesList}}" 
-      wx:key="id"
-      bindtap="selectPlan"
-      data-index="{{index}}">
-      
-      <view class="service-badge-row">
-        <text class="tier-name">{{item.tier}}</text>
-        <text class="quota-text">{{item.quota}}</text>
-      </view>
-
-      <text class="service-name">{{item.name}}</text>
-
-      <!-- 价格与立项定金展示行 -->
-      <view class="price-banner">
-        <view class="price-main">
-          <text class="price-label">尊享全案价</text>
-          <text class="price-val">{{item.priceText}}</text>
+    <view class="products-list">
+      <view
+        class="service-card luxury-card {{currentPlan === index ? 'selected' : ''}}"
+        wx:for="{{servicesList}}"
+        wx:key="id"
+        bindtap="selectPlan"
+        data-index="{{index}}">
+        <view class="service-badge-row">
+          <text class="tier-name">{{item.tier}}</text>
+          <text class="quota-text">{{item.quota}}</text>
         </view>
-        <view class="price-deposit">
-          <text class="deposit-tag">立项定金 {{item.depositText}}</text>
+        <text class="service-name">{{item.name}}</text>
+        <view class="price-banner">
+          <view class="price-main">
+            <text class="price-label">尊享全案价</text>
+            <text class="price-val">{{item.priceText}}</text>
+          </view>
+          <view class="price-deposit">
+            <text class="deposit-tag">立项定金 {{item.depositText}}</text>
+          </view>
+        </view>
+        <text class="service-target">适合：{{item.target}}</text>
+        <view class="service-divider"></view>
+        <view class="deliverables-list">
+          <view class="del-item" wx:for="{{item.deliverables}}" wx:for-item="del" wx:key="*this">
+            <text class="del-icon">✓</text>
+            <text class="del-text">{{del}}</text>
+          </view>
+        </view>
+        <view class="digital-guarantee">
+          <text class="dg-icon">✦</text>
+          <text class="dg-text">下单即开通专属交付空间：全程记录每次咨询纪要、行动清单与交付文档</text>
+        </view>
+        <view class="card-action-bar two-btns">
+          <button class="gold-btn-outline plan-btn-half" catchtap="appointSpecificPlan" data-name="{{item.name}}" data-mode="audit">申请资质初审</button>
+          <button class="gold-btn plan-btn-half" catchtap="appointSpecificPlan" data-name="{{item.name}}" data-mode="deposit">立即下单立项</button>
         </view>
       </view>
+    </view>
 
-      <text class="service-target">适合：{{item.target}}</text>
-      <view class="service-divider"></view>
-
-      <!-- 核心交付项 -->
-      <view class="deliverables-list">
-        <view class="del-item" wx:for="{{item.deliverables}}" wx:for-item="del" wx:key="*this">
-          <text class="del-icon">✓</text>
-          <text class="del-text">{{del}}</text>
+    <view class="process-section luxury-card">
+      <view class="process-title-box">
+        <text class="process-title">{{brand.navTitle}} · 5 步全闭环数字化交付</text>
+        <text class="process-sub">每一阶段过程与交付物均在小程序内实时留档可查</text>
+      </view>
+      <view class="steps-wrapper">
+        <view class="step-node" wx:for="{{steps}}" wx:key="step">
+          <view class="step-num">{{item.code}}</view>
+          <view class="step-info">
+            <text class="step-name">{{item.title}}</text>
+            <text class="step-desc">{{item.desc}}</text>
+          </view>
         </view>
       </view>
+    </view>
+  </block>
 
-      <!-- 数字化交付保障标签 -->
-      <view class="digital-guarantee">
-        <text class="dg-icon">✦</text>
-        <text class="dg-text">下单即开通专属交付空间：全程记录每次咨询纪要、行动清单与交付文档</text>
+  <!-- ==================== 工作室态：1:1 同步 PC「官网 → 学习」双子页签 ==================== -->
+  <block wx:else>
+    <!-- 顶部二级子页签：我的学习 | 我的圈子 -->
+    <view class="learn-top-tabs">
+      <view
+        class="learn-top-tab {{learnSubTab === 'study' ? 'active' : ''}}"
+        bindtap="switchLearnTab"
+        data-tab="study">
+        {{learnConfig.study.moduleTitle || '我的学习'}}
       </view>
+      <view
+        class="learn-top-tab {{learnSubTab === 'circle' ? 'active' : ''}}"
+        bindtap="switchLearnTab"
+        data-tab="circle">
+        {{learnConfig.circle.moduleTitle || '我的圈子'}}
+      </view>
+    </view>
 
-      <!-- 预约/下单当前方案按钮组 -->
-      <view class="card-action-bar two-btns">
-        <button class="gold-btn-outline plan-btn-half" catchtap="appointSpecificPlan" data-name="{{item.name}}" data-mode="audit">
-          申请资质初审
+    <!-- 子页 1：我的学习 -->
+    <view class="learn-panel" wx:if="{{learnSubTab === 'study'}}">
+      <!-- 已领取 / 已立项项目列表 -->
+      <block wx:if="{{ownedProjects.length > 0}}">
+        <view class="owned-list">
+          <view
+            class="owned-card luxury-card"
+            wx:for="{{ownedProjects}}"
+            wx:key="id"
+            bindtap="openOwnedProject"
+            data-id="{{item.id}}">
+            <view class="owned-thumb">{{item.currentStep}}/5</view>
+            <view class="owned-info">
+              <text class="owned-title">{{item.type}}</text>
+              <text class="owned-sub">{{item.stepName}} · {{item.status}}</text>
+            </view>
+            <text class="owned-more">›</text>
+          </view>
+        </view>
+        <button class="hall-outline-btn" bindtap="openProductHall">
+          ▤ {{learnConfig.study.hallBtnText || '进入产品大厅'}}
         </button>
-        <button class="gold-btn plan-btn-half" catchtap="appointSpecificPlan" data-name="{{item.name}}" data-mode="deposit">
-          立即下单立项
-        </button>
-      </view>
-    </view>
-  </view>
+      </block>
 
-  <!-- 咨询交付 5 步流程 -->
-  <view class="process-section luxury-card">
-    <view class="process-title-box">
-      <text class="process-title">{{brand.navTitle}} · 5 步全闭环数字化交付</text>
-      <text class="process-sub">每一阶段过程与交付物均在小程序内实时留档可查</text>
-    </view>
-
-    <view class="steps-wrapper">
-      <view class="step-node" wx:for="{{steps}}" wx:key="step">
-        <view class="step-num">{{item.code}}</view>
-        <view class="step-info">
-          <text class="step-name">{{item.title}}</text>
-          <text class="step-desc">{{item.desc}}</text>
+      <!-- 未领取 / 访客空状态 + 为你推荐产品 -->
+      <block wx:else>
+        <view class="learn-empty-box">
+          <view class="learn-empty-icon">📦</view>
+          <view class="learn-empty-copy">
+            <text class="learn-empty-line">您还没有领取任何产品</text>
+            <text class="learn-empty-line">看看下方为你推荐的内容吧~</text>
+          </view>
         </view>
+
+        <view class="rec-header">
+          <text class="rec-title">{{learnConfig.study.recommendTitle || '为你推荐'}}</text>
+          <view class="rec-filter-pills">
+            <text class="rec-pill {{priceFilter === 'all' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="all">全部</text>
+            <text class="rec-pill {{priceFilter === 'free' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="free">免费</text>
+            <text class="rec-pill {{priceFilter === 'paid' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="paid">付费</text>
+          </view>
+        </view>
+
+        <view class="rec-prod-grid" wx:if="{{filteredRecProducts.length > 0}}">
+          <view
+            class="rec-prod-card luxury-card"
+            wx:for="{{filteredRecProducts}}"
+            wx:key="id"
+            bindtap="openProductDetail"
+            data-id="{{item.id}}">
+            <view class="rec-prod-thumb">
+              <text>{{item.thumbChar}}</text>
+            </view>
+            <text class="rec-prod-name">{{item.name}}</text>
+            <text class="rec-prod-price">{{item.priceLabel}}</text>
+          </view>
+        </view>
+        <view class="rec-empty-tip" wx:else>暂无符合条件的产品</view>
+
+        <view class="hall-link-bar" bindtap="openProductHall">
+          <text>{{learnConfig.study.hallBtnText || '进入产品大厅'}} ›</text>
+        </view>
+      </block>
+
+      <!-- 快捷展开在线预约立项入口 -->
+      <view class="studio-order-toggle luxury-card" bindtap="toggleBookingForm">
+        <view>
+          <text class="sot-title">📝 在线下单立项 / 预约 1V1 问诊</text>
+          <text class="sot-sub">直接提交企业需求建档并开通专属交付空间</text>
+        </view>
+        <text class="sot-arrow">{{showBookingForm ? '收起 ▴' : '展开 ▾'}}</text>
       </view>
     </view>
-  </view>
 
-  <!-- 在线下单 & 意向预约表单 -->
-  <view class="appointment-form-card luxury-card" id="appointment-form">
+    <!-- 子页 2：我的圈子 -->
+    <view class="learn-panel" wx:else>
+      <block wx:if="{{joinedCircles.length > 0}}">
+        <view class="circle-list">
+          <view
+            class="circle-row luxury-card"
+            wx:for="{{joinedCircles}}"
+            wx:key="id"
+            bindtap="openCircleDetail"
+            data-id="{{item.id}}">
+            <view class="circle-thumb">{{item.thumbChar}}</view>
+            <view class="circle-meta">
+              <text class="circle-name">{{item.name}}</text>
+              <view class="circle-stats">
+                <text>💬 {{item.postCount || 0}}</text>
+                <text>👥 {{item.memberCount || 0}}</text>
+                <text wx:if="{{item.isTop}}">⬆️</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <button class="gold-btn circle-center-btn" bindtap="openCircleCenter">
+          💬 {{learnConfig.circle.centerBtnText || '前往圈子中心'}}
+        </button>
+      </block>
+
+      <block wx:else>
+        <view class="learn-empty-box">
+          <view class="learn-empty-icon">💬</view>
+          <view class="learn-empty-copy">
+            <text class="learn-empty-line">您还没有加入任何圈子</text>
+            <text class="learn-empty-line">看看下方为你推荐的圈子吧~</text>
+          </view>
+        </view>
+
+        <view class="rec-header">
+          <text class="rec-title">{{learnConfig.circle.recommendTitle || '为你推荐'}}</text>
+        </view>
+
+        <view class="circle-list" wx:if="{{studioCircles.length > 0}}">
+          <view
+            class="circle-row luxury-card"
+            wx:for="{{studioCircles}}"
+            wx:key="id"
+            bindtap="openCircleDetail"
+            data-id="{{item.id}}">
+            <view class="circle-thumb">{{item.thumbChar}}</view>
+            <view class="circle-meta">
+              <text class="circle-name">{{item.name}}</text>
+              <view class="circle-stats">
+                <text>💬 {{item.postCount || 0}}</text>
+                <text>👥 {{item.memberCount || 0}}</text>
+              </view>
+            </view>
+            <text class="circle-join-tag" catchtap="joinCircleAction" data-id="{{item.id}}">+ 加入</text>
+          </view>
+        </view>
+        <view class="rec-empty-tip" wx:else>暂无运营中的圈子</view>
+
+        <button class="gold-btn circle-center-btn" bindtap="openCircleCenter">
+          💬 {{learnConfig.circle.centerBtnText || '前往圈子中心'}}
+        </button>
+      </block>
+    </view>
+  </block>
+
+  <!-- 在线下单 & 意向预约表单（平台态常驻，工作室态展开即用） -->
+  <view class="appointment-form-card luxury-card" id="appointment-form" wx:if="{{brand.isPlatformDefault || showBookingForm}}">
     <view class="form-header">
       <text class="form-title">在线下单立项 / 咨询建档</text>
       <text class="form-tip">填写企业基准信息后即可下单开启专属咨询交付空间，实时追踪每次咨询过程与交付结果。</text>
@@ -187,6 +329,131 @@
     <view class="contact-item" bindtap="copyWechat">
       <text class="contact-icon">💬</text>
       <text class="contact-text">加顾问微信</text>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：产品介绍详情 ==================== -->
+  <view class="learn-drawer-mask" wx:if="{{activeProduct}}" bindtap="closeProductDetail">
+    <view class="learn-drawer" catchtap="preventBubble">
+      <view class="ld-head">
+        <text class="ld-title">产品介绍</text>
+        <text class="ld-close" bindtap="closeProductDetail">×</text>
+      </view>
+      <scroll-view class="ld-scroll" scroll-y="true">
+        <view class="ld-cover">
+          <text class="ld-badge">{{activeProduct.category}}</text>
+          <text class="ld-cover-name">{{activeProduct.name}}</text>
+          <text class="ld-cover-price">{{activeProduct.priceLabel}}</text>
+        </view>
+        <text class="ld-summary">{{activeProduct.summary}}</text>
+        <view class="ld-circle-entry" bindtap="jumpToCircleFromProduct">
+          <text>💬 {{activeProductCircle ? (activeProductCircle.name + ' · ' + (activeProductCircle.postCount || 0) + ' 条动态') : '关联讨论圈子'}}</text>
+          <text class="ld-circle-go">浏览圈子 ›</text>
+        </view>
+        <view class="ld-dir-block">
+          <text class="ld-dir-title">课程目录 ({{activeProduct.stageCount}} 阶段)</text>
+          <view class="ld-stage-item" wx:for="{{activeProduct.stages}}" wx:key="id">
+            <text class="ld-stage-name">{{index + 1}}. {{item.title}}</text>
+            <text class="ld-stage-nodes">共 {{item.nodes ? item.nodes.length : 0}} 个交付节点</text>
+          </view>
+          <text class="ld-empty-nodes" wx:if="{{activeProduct.stageCount === 0}}">购买或联系导师后解锁全套交付内容</text>
+        </view>
+      </scroll-view>
+      <view class="ld-footer">
+        <button class="ld-kefu-btn" bindtap="copyWechat">💬 客服</button>
+        <button class="gold-btn ld-cta-btn" bindtap="bookFromProduct">请联系老师 / 立即报名</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：产品大厅 ==================== -->
+  <view class="learn-drawer-mask" wx:if="{{hallVisible}}" bindtap="closeProductHall">
+    <view class="learn-drawer" catchtap="preventBubble">
+      <view class="ld-head">
+        <text class="ld-title">产品大厅</text>
+        <text class="ld-close" bindtap="closeProductHall">×</text>
+      </view>
+      <view class="rec-header">
+        <text class="rec-title">全部公开上架产品 ({{filteredRecProducts.length}})</text>
+        <view class="rec-filter-pills">
+          <text class="rec-pill {{priceFilter === 'all' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="all">全部</text>
+          <text class="rec-pill {{priceFilter === 'free' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="free">免费</text>
+          <text class="rec-pill {{priceFilter === 'paid' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="paid">付费</text>
+        </view>
+      </view>
+      <scroll-view class="ld-scroll" scroll-y="true">
+        <view class="rec-prod-grid" wx:if="{{filteredRecProducts.length > 0}}">
+          <view
+            class="rec-prod-card luxury-card"
+            wx:for="{{filteredRecProducts}}"
+            wx:key="id"
+            bindtap="openProductDetail"
+            data-id="{{item.id}}">
+            <view class="rec-prod-thumb"><text>{{item.thumbChar}}</text></view>
+            <text class="rec-prod-name">{{item.name}}</text>
+            <text class="rec-prod-price">{{item.priceLabel}}</text>
+          </view>
+        </view>
+        <view class="rec-empty-tip" wx:else>暂无公开上架产品</view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：圈子中心 ==================== -->
+  <view class="learn-drawer-mask" wx:if="{{circleCenterVisible}}" bindtap="closeCircleCenter">
+    <view class="learn-drawer" catchtap="preventBubble">
+      <view class="ld-head">
+        <text class="ld-title">圈子中心</text>
+        <text class="ld-close" bindtap="closeCircleCenter">×</text>
+      </view>
+      <scroll-view class="ld-scroll" scroll-y="true">
+        <view class="circle-list" wx:if="{{studioCircles.length > 0}}">
+          <view
+            class="circle-row luxury-card"
+            wx:for="{{studioCircles}}"
+            wx:key="id"
+            bindtap="openCircleDetail"
+            data-id="{{item.id}}">
+            <view class="circle-thumb">{{item.thumbChar}}</view>
+            <view class="circle-meta">
+              <text class="circle-name">{{item.name}}</text>
+              <view class="circle-stats">
+                <text>💬 {{item.postCount || 0}}</text>
+                <text>👥 {{item.memberCount || 0}}</text>
+              </view>
+            </view>
+            <text class="circle-join-tag" catchtap="joinCircleAction" data-id="{{item.id}}">
+              {{item.joined ? '已加入' : '+ 加入'}}
+            </text>
+          </view>
+        </view>
+        <view class="rec-empty-tip" wx:else>暂无运营中的圈子</view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：圈子动态详情 ==================== -->
+  <view class="learn-drawer-mask" wx:if="{{activeCircle}}" bindtap="closeCircleDetail">
+    <view class="learn-drawer" catchtap="preventBubble">
+      <view class="ld-head">
+        <text class="ld-title">{{activeCircle.name}}</text>
+        <text class="ld-close" bindtap="closeCircleDetail">×</text>
+      </view>
+      <scroll-view class="ld-scroll" scroll-y="true">
+        <text class="ld-summary" wx:if="{{activeCircle.description}}">{{activeCircle.description}}</text>
+        <text class="ld-dir-title" style="margin-bottom:16rpx;display:block;">圈子动态 ({{activeCircle.posts.length}})</text>
+        <view class="ld-post-list" wx:if="{{activeCircle.posts.length > 0}}">
+          <view class="ld-post-card" wx:for="{{activeCircle.posts}}" wx:key="id">
+            <text class="ld-post-author">{{item.author || '导师'}} · {{item.createTime || ''}}</text>
+            <text class="ld-post-content">{{item.content}}</text>
+          </view>
+        </view>
+        <view class="rec-empty-tip" wx:else>圈子暂未发布动态，加入后接收更新</view>
+      </scroll-view>
+      <view class="ld-footer">
+        <button class="gold-btn" style="width:100%;" wx:if="{{!activeCircle.joined}}" bindtap="joinCircleAction" data-id="{{activeCircle.id}}">加入该圈子</button>
+        <button class="gold-btn-outline" style="width:100%;" wx:else bindtap="closeCircleDetail">已加入圈子</button>
+      </view>
     </view>
   </view>
 </view>

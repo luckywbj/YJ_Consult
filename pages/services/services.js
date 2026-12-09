@@ -1,9 +1,50 @@
 // pages/services/services.js
 const consultStore = require('../../utils/consultStore');
 
+function mapProductForLearnView(p) {
+  const priceNum = Math.max(0, Number(p.price) || 0);
+  const name = String(p.name || '商业咨询产品').trim();
+  const cat = String(p.category || p.tier || '课程').trim();
+  const stages = Array.isArray(p.stages) ? p.stages : [];
+  return {
+    id: p.id,
+    name,
+    category: cat,
+    thumbChar: cat.slice(0, 2) || name.slice(0, 2),
+    price: priceNum,
+    isFree: priceNum <= 0,
+    priceLabel: priceNum > 0 ? `￥${priceNum.toLocaleString()}` : '免费',
+    summary: p.summary || p.target || '体系化陪跑与交付产品',
+    unlockMode: p.unlockMode || 'free',
+    stages,
+    stageCount: stages.length
+  };
+}
+
 Page({
   data: {
     brand: {},
+    siteConfig: {},
+    learnConfig: {
+      tabTitle: '学习',
+      study: { moduleTitle: '我的学习', recommendTitle: '为你推荐', hallBtnText: '进入产品大厅' },
+      circle: { moduleTitle: '我的圈子', recommendTitle: '为你推荐', centerBtnText: '前往圈子中心' }
+    },
+    themeClass: 'theme-gold_luxury',
+    auth: { role: 'guest' },
+    learnSubTab: 'study', // 'study' | 'circle'
+    priceFilter: 'all', // 'all' | 'free' | 'paid'
+    studioProducts: [],
+    filteredRecProducts: [],
+    ownedProjects: [],
+    studioCircles: [],
+    joinedCircles: [],
+    activeProduct: null,
+    activeProductCircle: null,
+    hallVisible: false,
+    circleCenterVisible: false,
+    activeCircle: null,
+    showBookingForm: false,
     currentPlan: 0,
     typeIndex: 0,
     payMode: 'deposit',
@@ -28,26 +69,207 @@ Page({
     this.syncBrandServices();
   },
 
+  onPullDownRefresh() {
+    consultStore.syncFromCloud().finally(() => {
+      this.syncBrandServices();
+      if (typeof wx.stopPullDownRefresh === 'function') {
+        wx.stopPullDownRefresh();
+      }
+    });
+  },
+
   syncBrandServices() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
+    const learnConfig = (siteConfig && siteConfig.learnConfig) || this.data.learnConfig;
+    const themeClass = `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`;
+    const auth = consultStore.getAuthSession();
     const servicesList = brand.services || consultStore.SERVICES_CATALOG;
-    if (brand && brand.navTitle) {
-      wx.setNavigationBarTitle({ title: `${brand.navTitle} · 服务` });
+
+    if (brand.isPlatformDefault) {
+      if (brand.navTitle) {
+        wx.setNavigationBarTitle({ title: `${brand.navTitle} · 服务` });
+      }
+    } else {
+      wx.setNavigationBarTitle({ title: learnConfig.tabTitle || '学习' });
     }
+    consultStore.applySiteThemeChrome(siteConfig, true);
+
+    const cloudProducts = consultStore.getStudioProducts();
+    const studioProducts = cloudProducts.length > 0
+      ? cloudProducts.map(mapProductForLearnView)
+      : servicesList.map(s => mapProductForLearnView({
+          id: s.id,
+          name: s.name,
+          price: s.price,
+          category: '全案陪跑',
+          summary: s.target,
+          stages: []
+        }));
+
+    const ownedProjects = (auth && auth.role !== 'guest') ? consultStore.getVisibleProjects() : [];
+    const joinedIds = consultStore.getJoinedCircleIds();
+    const rawCircles = consultStore.getStudioCircles();
+    const studioCircles = rawCircles.map((c, idx) => ({
+      ...c,
+      thumbChar: String(c.name || '圈').slice(0, 1) || '圈',
+      isTop: idx === 0,
+      joined: auth.role === 'admin' || joinedIds.includes(c.id),
+      posts: Array.isArray(c.posts) ? c.posts : []
+    }));
+    const joinedCircles = studioCircles.filter(c => c.joined);
+
     this.setData({
       brand,
+      siteConfig,
+      learnConfig,
+      themeClass,
+      auth,
       servicesList,
-      typeOptions: servicesList.map(s => s.name)
+      typeOptions: servicesList.map(s => s.name),
+      studioProducts,
+      ownedProjects,
+      studioCircles,
+      joinedCircles
+    }, () => {
+      this.filterRecProducts();
     });
+  },
+
+  filterRecProducts() {
+    const { studioProducts, priceFilter } = this.data;
+    const list = studioProducts.filter(p => {
+      if (priceFilter === 'free') return p.isFree;
+      if (priceFilter === 'paid') return !p.isFree;
+      return true;
+    });
+    this.setData({ filteredRecProducts: list });
   },
 
   onShareAppMessage() {
     const brand = consultStore.getBrandConfig();
+    const siteConfig = consultStore.getSiteConfig();
+    const titleSuffix = brand.isPlatformDefault
+      ? '核心服务矩阵'
+      : ((siteConfig && siteConfig.learnConfig && siteConfig.learnConfig.tabTitle) || '学习');
     return {
-      title: `${brand.navTitle} · 核心服务矩阵`,
+      title: `${brand.navTitle} · ${titleSuffix}`,
       path: consultStore.getPortalPath()
     };
   },
+
+  switchLearnTab(e) {
+    const tab = e.currentTarget.dataset.tab === 'circle' ? 'circle' : 'study';
+    this.setData({ learnSubTab: tab });
+  },
+
+  switchPriceFilter(e) {
+    const filter = e.currentTarget.dataset.filter || 'all';
+    this.setData({ priceFilter: filter }, () => {
+      this.filterRecProducts();
+    });
+  },
+
+  openProductDetail(e) {
+    const id = e.currentTarget.dataset.id;
+    const prod = (this.data.studioProducts || []).find(p => p.id === id);
+    if (!prod) return;
+    const linked = (this.data.studioCircles || []).find(c => c.productId === prod.id) || null;
+    this.setData({
+      activeProduct: prod,
+      activeProductCircle: linked
+    });
+  },
+
+  closeProductDetail() {
+    this.setData({ activeProduct: null, activeProductCircle: null });
+  },
+
+  jumpToCircleFromProduct() {
+    const linked = this.data.activeProductCircle;
+    this.setData({
+      activeProduct: null,
+      activeProductCircle: null,
+      hallVisible: false,
+      learnSubTab: 'circle'
+    });
+    if (linked) {
+      this.setData({ activeCircle: linked });
+    }
+  },
+
+  openProductHall() {
+    this.setData({ hallVisible: true });
+  },
+
+  closeProductHall() {
+    this.setData({ hallVisible: false });
+  },
+
+  openCircleCenter() {
+    this.setData({ circleCenterVisible: true });
+  },
+
+  closeCircleCenter() {
+    this.setData({ circleCenterVisible: false });
+  },
+
+  openCircleDetail(e) {
+    const id = e.currentTarget.dataset.id;
+    const cir = (this.data.studioCircles || []).find(c => c.id === id);
+    if (cir) {
+      this.setData({ activeCircle: cir });
+    }
+  },
+
+  closeCircleDetail() {
+    this.setData({ activeCircle: null });
+  },
+
+  joinCircleAction(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id) return;
+    consultStore.joinStudioCircle(id);
+    this.syncBrandServices();
+    const updated = (this.data.studioCircles || []).find(c => c.id === id);
+    if (updated && this.data.activeCircle && this.data.activeCircle.id === id) {
+      this.setData({ activeCircle: updated });
+    }
+    wx.showToast({ title: '已加入圈子', icon: 'success' });
+  },
+
+  openOwnedProject(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id) return;
+    wx.navigateTo({ url: `/pages/project/project?id=${id}` });
+  },
+
+  toggleBookingForm() {
+    const next = !this.data.showBookingForm;
+    this.setData({ showBookingForm: next }, () => {
+      if (next) {
+        wx.pageScrollTo({ selector: '#appointment-form', duration: 250 });
+      }
+    });
+  },
+
+  bookFromProduct() {
+    const prod = this.data.activeProduct;
+    this.setData({
+      activeProduct: null,
+      activeProductCircle: null,
+      hallVisible: false,
+      showBookingForm: true
+    }, () => {
+      if (prod && this.data.typeOptions.includes(prod.name)) {
+        const idx = this.data.typeOptions.indexOf(prod.name);
+        this.setData({ typeIndex: idx, currentPlan: idx });
+      }
+      wx.pageScrollTo({ selector: '#appointment-form', duration: 300 });
+    });
+  },
+
+  preventBubble() {},
 
   selectPlan(e) {
     const idx = e.currentTarget.dataset.index;

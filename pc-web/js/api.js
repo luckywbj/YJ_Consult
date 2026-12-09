@@ -425,9 +425,51 @@
       shareCoverDesc: b.philosophy || '所有行业都值得用奢侈品思维重做一遍',
       homeModules: {
         companyIntro: true,
+        brochureBanner: true,
+        serviceCompare: true,
+        mentorCard: true,
+        ctaBanner: true,
         featuredProducts: true,
-        brandHonors: true,
-        serviceCompare: true
+        brandHonors: true
+      },
+      beforeItems: ['客单低', '很辛苦', '不赚钱'],
+      afterItems: [
+        { icon: 'car', title: '亿万营销', desc: '高客单的销售体系打造' },
+        { icon: 'plane', title: '奢侈品全案', desc: '10倍利润商业模式操盘' },
+        { icon: 'bell', title: '战略股东', desc: '千万级组织搭建和运作' }
+      ],
+      ctaBanner: {
+        main: '打破低客单内卷，重构你的商业底盘',
+        sub: '仅限创始人 / 转型期企业主 / 高净值IP申请',
+        btnText: '预约 1V1 深度问诊'
+      },
+      mineConfig: {
+        authTitle: '当前权限：未登录访客',
+        authDesc: '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案',
+        clientBtnText: '客户账号登录',
+        adminBtnText: '导师工作室登录',
+        orderLinkText: '尚未立项？前往「服务」页在线下单 ›',
+        showStudioStrip: true,
+        showProfileCard: true,
+        showPlatformEntries: true,
+        showFaq: true,
+        faqList: [
+          {
+            q: '我的商业咨询记录和交付方案会被其他人看到吗？',
+            a: '绝对不会！系统实行「工作室隔离 + 一客一档」双重加密隔离。未登录访客无法查看任何项目；您使用下单手机号登录后，仅能查阅您本人名下的咨询过程与交付方案，其他客户与其他工作室均无法访问。',
+            open: true
+          },
+          {
+            q: '导师入驻需要自己注册微信小程序和买服务器吗？',
+            a: '完全不需要！导师只需在小程序内开通一个工作室账号（10秒即开），即可拥有独立品牌门户、套餐定价、案例库与交付后台，并支持生成专属分享链接发送给自己的客户。',
+            open: false
+          },
+          {
+            q: '下单立项后如何查看每次咨询过程与交付结果？',
+            a: '您在线下单后系统会自动绑定您的手机号并开通「专属咨询交付空间」，点击上方订单即可查看 5 步里程碑进度、每次咨询的痛点诊断与破局方案、课后行动打卡清单以及阶段交付文档。',
+            open: false
+          }
+        ]
       },
       honors: [
         '高客单商业操盘认证导师机构',
@@ -439,6 +481,25 @@
         { dim: '成果留档', normal: '聊天记录零散，无法复盘', ours: '专属交付驾驶舱 + 战果指标量化对比' },
         { dim: '客单提升', normal: '依赖低价内卷获客', ours: '高定产品重构 + 私享发售脚本落地' }
       ],
+      casesConfig: {
+        tabTitle: '案例',
+        featuredClientTitle: '优秀学员',
+        successCaseTitle: '成功案例',
+        excellentCaseIds: []
+      },
+      learnConfig: {
+        tabTitle: '学习',
+        study: {
+          moduleTitle: '我的学习',
+          recommendTitle: '为你推荐',
+          hallBtnText: '进入产品大厅'
+        },
+        circle: {
+          moduleTitle: '我的圈子',
+          recommendTitle: '为你推荐',
+          centerBtnText: '前往圈子中心'
+        }
+      },
       tabConfig: { home: true, cases: true, learn: true, mine: true }
     };
   }
@@ -1465,11 +1526,41 @@
     const defSite = buildDefaultSiteConfig(t);
     const prevSite = t.siteConfig || defSite;
     const inc = payload.siteConfig || {};
+    const prevCases = prevSite.casesConfig || {};
+    const incCases = inc.casesConfig || {};
+    const mergedCases = { ...defSite.casesConfig, ...prevCases, ...incCases };
+    mergedCases.tabTitle = String(mergedCases.tabTitle || '案例').trim().slice(0, 2) || '案例';
+    mergedCases.featuredClientTitle = String(mergedCases.featuredClientTitle || '优秀学员').trim().slice(0, 6) || '优秀学员';
+    mergedCases.successCaseTitle = String(mergedCases.successCaseTitle || '成功案例').trim().slice(0, 6) || '成功案例';
+    mergedCases.excellentCaseIds = Array.from(new Set((Array.isArray(mergedCases.excellentCaseIds) ? mergedCases.excellentCaseIds : []).map(id => String(id || '').trim()).filter(Boolean)));
+
+    const prevLearn = prevSite.learnConfig || {};
+    const incLearn = inc.learnConfig || {};
+    const study = { ...defSite.learnConfig.study, ...(prevLearn.study || {}), ...(incLearn.study || {}) };
+    const circle = { ...defSite.learnConfig.circle, ...(prevLearn.circle || {}), ...(incLearn.circle || {}) };
+    const mergedLearn = {
+      tabTitle: String(incLearn.tabTitle !== undefined ? incLearn.tabTitle : (prevLearn.tabTitle || defSite.learnConfig.tabTitle)).trim().slice(0, 2) || '学习',
+      study: {
+        moduleTitle: String(study.moduleTitle || '我的学习').trim().slice(0, 6) || '我的学习',
+        recommendTitle: String(study.recommendTitle || '为你推荐').trim().slice(0, 6) || '为你推荐',
+        hallBtnText: String(study.hallBtnText || '进入产品大厅').trim().slice(0, 6) || '进入产品大厅'
+      },
+      circle: {
+        moduleTitle: String(circle.moduleTitle || '我的圈子').trim().slice(0, 6) || '我的圈子',
+        recommendTitle: String(circle.recommendTitle || '为你推荐').trim().slice(0, 6) || '为你推荐',
+        centerBtnText: String(circle.centerBtnText || '前往圈子中心').trim().slice(0, 6) || '前往圈子中心'
+      }
+    };
+
     t.siteConfig = {
       ...defSite,
       ...prevSite,
       ...inc,
       homeModules: { ...defSite.homeModules, ...(prevSite.homeModules || {}), ...(inc.homeModules || {}) },
+      ctaBanner: { ...defSite.ctaBanner, ...(prevSite.ctaBanner || {}), ...(inc.ctaBanner || {}) },
+      mineConfig: { ...defSite.mineConfig, ...(prevSite.mineConfig || {}), ...(inc.mineConfig || {}) },
+      casesConfig: mergedCases,
+      learnConfig: mergedLearn,
       tabConfig: { ...defSite.tabConfig, ...(prevSite.tabConfig || {}), ...(inc.tabConfig || {}) }
     };
     if (Array.isArray(payload.caseTags)) {

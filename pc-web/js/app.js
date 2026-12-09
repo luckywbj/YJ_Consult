@@ -46,8 +46,19 @@
     // 获客模块状态（无分销）
     acqSiteTopTab: 'content', // 'content' | 'skin'
     acqSiteSubTab: 'home', // 'home' | 'cases' | 'learn' | 'mine'
-    acqSiteSelectedSection: 'hero', // 'hero' | 'companyIntro' | 'featuredProducts' | 'brandHonors' | 'serviceCompare' | 'brochure'
-    acqSiteSelectedMineSection: 'mineHero', // 'mineHero' | 'mineQuick' | 'mineAdvisor' | 'mineTools'
+    acqSiteSelectedSection: 'hero', // 'hero' | 'companyIntro' | 'brochure' | 'serviceCompare' | 'mentorCard' | 'ctaBanner'
+    acqSiteSelectedMineSection: 'mineAuth', // 'mineAuth' | 'mineProfile' | 'mineMenu' | 'mineFaq'
+    acqSiteCaseSort: 'recommend', // 'recommend' | 'latest'
+    acqSiteCaseSearchOpen: false,
+    acqSiteCaseSearchType: 'content', // 'content' | 'nickname'
+    acqSiteCaseSearchKw: '',
+    acqSiteCaseClientDetailId: '',
+    acqSiteLearnSubTab: 'study', // 'study' | 'circle'
+    acqSiteLearnPreviewMode: 'empty', // 'empty' | 'owned'
+    acqSiteCirclePreviewMode: 'joined', // 'joined' | 'empty'
+    acqSiteLearnPriceFilter: 'all', // 'all' | 'free' | 'paid'
+    acqSiteLearnSubPage: '', // '' | 'productDetail' | 'productHall' | 'circleCenter'
+    acqSiteLearnDetailProductId: '',
     acqSiteDirty: false,
     acqSiteDraft: null,
     acqSurveySearch: '',

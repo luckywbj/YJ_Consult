@@ -749,3 +749,339 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 官网暂未对外展示提示卡 */
+.site-closed-card {
+  position: relative;
+  z-index: 2;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 44rpx 32rpx;
+  text-align: center;
+  margin-bottom: 40rpx;
+}
+
+.scc-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #241E1A;
+  margin-bottom: 12rpx;
+}
+
+.scc-desc {
+  display: block;
+  font-size: 24rpx;
+  color: #7A7067;
+  line-height: 1.6;
+}
+
+/* ==================== 主题 2：静奢画廊 (ivory_minimal) ==================== */
+.index-container.theme-ivory_minimal {
+  background-color: #FFFFFF;
+}
+.theme-ivory_minimal .header-glow {
+  background: linear-gradient(180deg, #F3F2EE 0%, rgba(255, 255, 255, 0) 100%);
+}
+.theme-ivory_minimal .studio-context-strip {
+  background: #FAF9F7;
+  border-color: #E8E6E1;
+}
+.theme-ivory_minimal .scs-name {
+  color: #171717;
+}
+.theme-ivory_minimal .scs-exit {
+  color: #6E5840;
+}
+.theme-ivory_minimal .brand-title {
+  color: #171717;
+}
+.theme-ivory_minimal .brand-subtitle {
+  color: #6E5840;
+}
+.theme-ivory_minimal .value-card,
+.theme-ivory_minimal .mentor-section,
+.theme-ivory_minimal .site-closed-card {
+  background: #FAF9F7;
+  border-color: #E8E6E1;
+  box-shadow: 0 8rpx 28rpx rgba(23, 23, 23, 0.05);
+}
+.theme-ivory_minimal .gold-bar {
+  background: #6E5840;
+}
+.theme-ivory_minimal .value-label,
+.theme-ivory_minimal .section-title,
+.theme-ivory_minimal .mentor-name,
+.theme-ivory_minimal .feature-title {
+  color: #171717;
+}
+.theme-ivory_minimal .value-desc,
+.theme-ivory_minimal .feature-desc,
+.theme-ivory_minimal .mentor-motto,
+.theme-ivory_minimal .stat-tag {
+  color: #6E6D6A;
+}
+.theme-ivory_minimal .divider,
+.theme-ivory_minimal .mentor-stats,
+.theme-ivory_minimal .stat-line {
+  background-color: #E8E6E1;
+  border-color: #E8E6E1;
+}
+.theme-ivory_minimal .brochure-entry-card,
+.theme-ivory_minimal .cta-banner {
+  background: linear-gradient(135deg, #1A1A1A 0%, #2F2E2C 100%);
+  border-color: rgba(214, 193, 163, 0.35);
+}
+.theme-ivory_minimal .be-badge {
+  background: #D6C1A3;
+  color: #171717;
+}
+.theme-ivory_minimal .be-btn {
+  border-color: #D6C1A3;
+  color: #F4E9D8;
+  background: rgba(214, 193, 163, 0.16);
+}
+.theme-ivory_minimal .section-indicator {
+  background-color: #171717;
+}
+.theme-ivory_minimal .before-card {
+  background: #B8B2AA;
+}
+.theme-ivory_minimal .after-card {
+  background: #FFFFFF;
+  border-color: #E8E6E1;
+  box-shadow: 0 14rpx 40rpx rgba(23, 23, 23, 0.08);
+}
+.theme-ivory_minimal .after-title,
+.theme-ivory_minimal .stat-num {
+  color: #6E5840;
+}
+.theme-ivory_minimal .icon-circle {
+  background: #1A1A1A;
+  box-shadow: 0 4rpx 14rpx rgba(23, 23, 23, 0.18);
+}
+.theme-ivory_minimal .mentor-badge {
+  color: #6E5840;
+  background: #F1ECE5;
+  border-color: rgba(110, 88, 64, 0.25);
+}
+.theme-ivory_minimal .cta-banner .gold-btn {
+  background: linear-gradient(135deg, #8B7154 0%, #6E5840 100%);
+}
+
+/* ==================== 主题 3：极夜黑钻 (obsidian_pro) ==================== */
+.index-container.theme-obsidian_pro {
+  background-color: #13110F;
+}
+.theme-obsidian_pro .header-glow {
+  background: linear-gradient(180deg, rgba(217, 178, 115, 0.22) 0%, rgba(19, 17, 15, 0) 100%);
+}
+.theme-obsidian_pro .studio-context-strip {
+  background: rgba(30, 26, 23, 0.92);
+  border-color: #332B23;
+}
+.theme-obsidian_pro .scs-name {
+  color: #F5EDE2;
+}
+.theme-obsidian_pro .scs-exit {
+  color: #DFB676;
+}
+.theme-obsidian_pro .brand-title {
+  color: #F5EDE2;
+}
+.theme-obsidian_pro .brand-subtitle {
+  color: #DFB676;
+}
+.theme-obsidian_pro .value-card,
+.theme-obsidian_pro .mentor-section,
+.theme-obsidian_pro .site-closed-card {
+  background: #1E1A17;
+  border-color: #332B23;
+  box-shadow: 0 12rpx 36rpx rgba(0, 0, 0, 0.35);
+}
+.theme-obsidian_pro .gold-bar {
+  background: #DFB676;
+}
+.theme-obsidian_pro .value-label,
+.theme-obsidian_pro .section-title,
+.theme-obsidian_pro .mentor-name,
+.theme-obsidian_pro .feature-title,
+.theme-obsidian_pro .scc-title {
+  color: #F5EDE2;
+}
+.theme-obsidian_pro .value-desc,
+.theme-obsidian_pro .feature-desc,
+.theme-obsidian_pro .mentor-motto,
+.theme-obsidian_pro .stat-tag,
+.theme-obsidian_pro .scc-desc {
+  color: #A99D8E;
+}
+.theme-obsidian_pro .divider,
+.theme-obsidian_pro .mentor-stats,
+.theme-obsidian_pro .stat-line {
+  background-color: #332B23;
+  border-color: #332B23;
+}
+.theme-obsidian_pro .brochure-entry-card,
+.theme-obsidian_pro .cta-banner {
+  background: linear-gradient(135deg, #28211A 0%, #181410 100%);
+  border: 1rpx solid rgba(230, 193, 132, 0.38);
+}
+.theme-obsidian_pro .be-badge {
+  background: #DFB676;
+  color: #181410;
+}
+.theme-obsidian_pro .be-title,
+.theme-obsidian_pro .cta-main {
+  color: #FFF5E6;
+}
+.theme-obsidian_pro .be-sub,
+.theme-obsidian_pro .cta-sub {
+  color: #B4A696;
+}
+.theme-obsidian_pro .be-btn {
+  border-color: #E6C184;
+  color: #FFE7C2;
+  background: rgba(223, 182, 118, 0.16);
+}
+.theme-obsidian_pro .section-indicator {
+  background-color: #DFB676;
+}
+.theme-obsidian_pro .before-card {
+  background: #2C251F;
+  border: 1rpx solid #3E342A;
+}
+.theme-obsidian_pro .before-title,
+.theme-obsidian_pro .before-text {
+  color: #CFC3B4;
+}
+.theme-obsidian_pro .after-card {
+  background: #1E1A17;
+  border-color: #463A2E;
+  box-shadow: 0 18rpx 48rpx rgba(0, 0, 0, 0.48);
+}
+.theme-obsidian_pro .after-title,
+.theme-obsidian_pro .stat-num {
+  color: #DFB676;
+}
+.theme-obsidian_pro .icon-circle {
+  background: linear-gradient(135deg, #DFB676 0%, #A97A3E 100%);
+  box-shadow: 0 4rpx 16rpx rgba(223, 182, 118, 0.25);
+}
+.theme-obsidian_pro .mentor-avatar {
+  border-color: #463A2E;
+}
+.theme-obsidian_pro .mentor-badge {
+  color: #DFB676;
+  background: rgba(223, 182, 118, 0.14);
+  border-color: rgba(223, 182, 118, 0.3);
+}
+.theme-obsidian_pro .cta-banner .gold-btn {
+  background: linear-gradient(135deg, #E2B877 0%, #B48342 100%);
+  color: #1A140F;
+  font-weight: 600;
+}
+
+/* ==================== 主题 4：青黛书院 (celadon_atelier) ==================== */
+.index-container.theme-celadon_atelier {
+  background-color: #F3F6F4;
+}
+.theme-celadon_atelier .header-glow {
+  background: linear-gradient(180deg, #D8E4DD 0%, rgba(243, 246, 244, 0) 100%);
+}
+.theme-celadon_atelier .studio-context-strip {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #DCE5DF;
+}
+.theme-celadon_atelier .scs-name {
+  color: #172B26;
+}
+.theme-celadon_atelier .scs-exit {
+  color: #225447;
+}
+.theme-celadon_atelier .brand-title {
+  color: #172B26;
+}
+.theme-celadon_atelier .brand-subtitle {
+  color: #225447;
+}
+.theme-celadon_atelier .value-card,
+.theme-celadon_atelier .mentor-section,
+.theme-celadon_atelier .site-closed-card {
+  background: #FFFFFF;
+  border-color: #DCE5DF;
+  box-shadow: 0 10rpx 34rpx rgba(23, 43, 38, 0.06);
+}
+.theme-celadon_atelier .gold-bar {
+  background: #225447;
+}
+.theme-celadon_atelier .value-label,
+.theme-celadon_atelier .section-title,
+.theme-celadon_atelier .mentor-name,
+.theme-celadon_atelier .feature-title {
+  color: #172B26;
+}
+.theme-celadon_atelier .value-desc,
+.theme-celadon_atelier .feature-desc,
+.theme-celadon_atelier .mentor-motto,
+.theme-celadon_atelier .stat-tag {
+  color: #5C706A;
+}
+.theme-celadon_atelier .divider,
+.theme-celadon_atelier .mentor-stats,
+.theme-celadon_atelier .stat-line {
+  background-color: #E3ECE7;
+  border-color: #E3ECE7;
+}
+.theme-celadon_atelier .brochure-entry-card,
+.theme-celadon_atelier .cta-banner {
+  background: linear-gradient(135deg, #142B25 0%, #214239 100%);
+  border-color: rgba(207, 168, 110, 0.4);
+}
+.theme-celadon_atelier .be-badge {
+  background: #CFA86E;
+  color: #142B25;
+}
+.theme-celadon_atelier .be-title,
+.theme-celadon_atelier .cta-main {
+  color: #F2F7F4;
+}
+.theme-celadon_atelier .be-sub,
+.theme-celadon_atelier .cta-sub {
+  color: #B4C8C1;
+}
+.theme-celadon_atelier .be-btn {
+  border-color: #CFA86E;
+  color: #F4E2C1;
+  background: rgba(207, 168, 110, 0.16);
+}
+.theme-celadon_atelier .section-indicator {
+  background-color: #225447;
+}
+.theme-celadon_atelier .before-card {
+  background: #9FB1AA;
+}
+.theme-celadon_atelier .after-card {
+  background: #FFFFFF;
+  border-color: #DCE5DF;
+  box-shadow: 0 16rpx 44rpx rgba(20, 43, 37, 0.12);
+}
+.theme-celadon_atelier .after-title,
+.theme-celadon_atelier .stat-num {
+  color: #225447;
+}
+.theme-celadon_atelier .icon-circle {
+  background: #225447;
+  box-shadow: 0 4rpx 14rpx rgba(34, 84, 71, 0.25);
+}
+.theme-celadon_atelier .mentor-avatar {
+  border-color: #DCE5DF;
+}
+.theme-celadon_atelier .mentor-badge {
+  color: #225447;
+  background: #E5F0EB;
+  border-color: rgba(34, 84, 71, 0.22);
+}
+.theme-celadon_atelier .cta-banner .gold-btn {
+  background: linear-gradient(135deg, #2D6B5B 0%, #1F4E42 100%);
+}

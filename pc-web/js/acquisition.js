@@ -9,12 +9,32 @@
     return arr;
   }
 
+  const DEFAULT_FAQ_LIST = [
+    {
+      q: '我的商业咨询记录和交付方案会被其他人看到吗？',
+      a: '绝对不会！系统实行「工作室隔离 + 一客一档」双重加密隔离。未登录访客无法查看任何项目；您使用下单手机号登录后，仅能查阅您本人名下的咨询过程与交付方案，其他客户与其他工作室均无法访问。',
+      open: true
+    },
+    {
+      q: '导师入驻需要自己注册微信小程序和买服务器吗？',
+      a: '完全不需要！导师只需在小程序内开通一个工作室账号（10秒即开），即可拥有独立品牌门户、套餐定价、案例库与交付后台，并支持生成专属分享链接发送给自己的客户。',
+      open: false
+    },
+    {
+      q: '下单立项后如何查看每次咨询过程与交付结果？',
+      a: '您在线下单后系统会自动绑定您的手机号并开通「专属咨询交付空间」，点击上方订单即可查看 5 步里程碑进度、每次咨询的痛点诊断与破局方案、课后行动打卡清单以及阶段交付文档。',
+      open: false
+    }
+  ];
+
   function ensureSiteDraft(state) {
     if (state.acqSiteDraft) return state.acqSiteDraft;
     const t = state.studioData.tenant || {};
     const b = state.studioData.brandConfig || {};
     const br = state.studioData.brochureConfig || {};
     const s = state.studioData.siteConfig || {};
+    const sm = s.homeModules || {};
+    const mc = s.mineConfig || {};
     state.acqSiteDraft = {
       enabled: s.enabled !== false,
       navTitle: s.navTitle || b.navTitle || t.studioName || '',
@@ -22,10 +42,22 @@
       shareCoverTitle: s.shareCoverTitle || `${b.navTitle || t.studioName || '工作室'} · 商业咨询主页`,
       shareCoverDesc: s.shareCoverDesc || b.philosophy || '',
       homeModules: {
-        companyIntro: s.homeModules ? s.homeModules.companyIntro !== false : true,
-        featuredProducts: s.homeModules ? s.homeModules.featuredProducts !== false : true,
-        brandHonors: s.homeModules ? s.homeModules.brandHonors !== false : true,
-        serviceCompare: s.homeModules ? s.homeModules.serviceCompare !== false : true
+        companyIntro: sm.companyIntro !== false,
+        brochureBanner: sm.brochureBanner !== false,
+        serviceCompare: sm.serviceCompare !== false,
+        mentorCard: sm.mentorCard !== false,
+        ctaBanner: sm.ctaBanner !== false
+      },
+      beforeItems: (Array.isArray(s.beforeItems) && s.beforeItems.length) ? s.beforeItems.slice() : ['客单低', '很辛苦', '不赚钱'],
+      afterItems: (Array.isArray(s.afterItems) && s.afterItems.length) ? JSON.parse(JSON.stringify(s.afterItems)) : [
+        { icon: 'car', title: '亿万营销', desc: '高客单的销售体系打造' },
+        { icon: 'plane', title: '奢侈品全案', desc: '10倍利润商业模式操盘' },
+        { icon: 'bell', title: '战略股东', desc: '千万级组织搭建和运作' }
+      ],
+      ctaBanner: {
+        main: (s.ctaBanner && s.ctaBanner.main) || '打破低客单内卷，重构你的商业底盘',
+        sub: (s.ctaBanner && s.ctaBanner.sub) || '仅限创始人 / 转型期企业主 / 高净值IP申请',
+        btnText: (s.ctaBanner && s.ctaBanner.btnText) || '预约 1V1 深度问诊'
       },
       honors: Array.isArray(s.honors) ? s.honors.slice() : ['高客单商业操盘认证导师机构', '年度行业实战陪跑标杆案例库'],
       compareRows: Array.isArray(s.compareRows) ? JSON.parse(JSON.stringify(s.compareRows)) : [
@@ -42,9 +74,17 @@
         brandName: b.brandName || '',
         brandSubtitle: b.brandSubtitle || 'PRIVATE CONSULTING STUDIO',
         mentorName: b.mentorName || t.mentorName || '',
+        mentorBadge: b.mentorBadge || '严选入驻导师',
         mentorTitle: b.mentorTitle || '',
-        wechat: b.wechat || '',
-        phone: b.phone || '',
+        mentorMotto: b.mentorMotto || '“把每次咨询过程留档成确定性业绩战果。”',
+        stat1Num: b.stat1Num || '100+',
+        stat1Tag: b.stat1Tag || '深度陪跑学员',
+        stat2Num: b.stat2Num || '5倍+',
+        stat2Tag: b.stat2Tag || '平均客单提升',
+        stat3Num: b.stat3Num || '98%',
+        stat3Tag: b.stat3Tag || '交付好评率',
+        wechat: b.wechat || 'zhenyan_advisory',
+        phone: b.phone || t.ownerPhone || '400-880-6699',
         mission: b.mission || '',
         vision: b.vision || '',
         philosophy: b.philosophy || ''
@@ -54,60 +94,114 @@
         greeting: br.greeting || ''
       },
       mineConfig: {
-        welcomeTitle: (s.mineConfig && s.mineConfig.welcomeTitle) || '尊享学员中心',
-        memberTag: (s.mineConfig && s.mineConfig.memberTag) || '高客单私董会员',
-        memberSubtext: (s.mineConfig && s.mineConfig.memberSubtext) || '随时查看您的陪跑进度与专属资料',
-        showQuickEntries: s.mineConfig ? s.mineConfig.showQuickEntries !== false : true,
-        showAdvisorCard: s.mineConfig ? s.mineConfig.showAdvisorCard !== false : true,
-        showToolsCard: s.mineConfig ? s.mineConfig.showToolsCard !== false : true,
-        showSharePreview: s.mineConfig ? s.mineConfig.showSharePreview !== false : true,
-        serviceHotlineLabel: (s.mineConfig && s.mineConfig.serviceHotlineLabel) || '工作日 09:30 - 21:00 顾问团队在线响应'
-      }
+        authTitle: mc.authTitle || '当前权限：未登录访客',
+        authDesc: mc.authDesc || '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案',
+        clientBtnText: mc.clientBtnText || '客户账号登录',
+        adminBtnText: mc.adminBtnText || '导师工作室登录',
+        orderLinkText: mc.orderLinkText || '尚未立项？前往「服务」页在线下单 ›',
+        showStudioStrip: mc.showStudioStrip !== false,
+        showProfileCard: mc.showProfileCard !== false,
+        showPlatformEntries: mc.showPlatformEntries !== false,
+        showFaq: mc.showFaq !== false,
+        faqList: (Array.isArray(mc.faqList) && mc.faqList.length) ? JSON.parse(JSON.stringify(mc.faqList)) : JSON.parse(JSON.stringify(DEFAULT_FAQ_LIST))
+      },
+      casesConfig: (() => {
+        const cc = s.casesConfig || {};
+        return {
+          tabTitle: cc.tabTitle || '案例',
+          featuredClientTitle: cc.featuredClientTitle || '优秀学员',
+          successCaseTitle: cc.successCaseTitle || '成功案例',
+          excellentCaseIds: Array.isArray(cc.excellentCaseIds) ? cc.excellentCaseIds.slice() : []
+        };
+      })(),
+      learnConfig: (() => {
+        const lc = s.learnConfig || {};
+        const st = lc.study || {};
+        const ci = lc.circle || {};
+        return {
+          tabTitle: lc.tabTitle || '学习',
+          study: {
+            moduleTitle: st.moduleTitle || '我的学习',
+            recommendTitle: st.recommendTitle || '为你推荐',
+            hallBtnText: st.hallBtnText || '进入产品大厅'
+          },
+          circle: {
+            moduleTitle: ci.moduleTitle || '我的圈子',
+            recommendTitle: ci.recommendTitle || '为你推荐',
+            centerBtnText: ci.centerBtnText || '前往圈子中心'
+          }
+        };
+      })()
     };
     return state.acqSiteDraft;
   }
 
   const SITE_THEMES = [
-    { key: 'gold_luxury', name: '黑金私董', desc: '暖象牙底配香槟金与深棕卡，高客单咨询经典质感', swatches: ['#F8F6F2', '#211B17', '#9A6B3B'] },
-    { key: 'ivory_minimal', name: '静奢画廊', desc: '纯白画廊级留白与炭黑排版，克制利落的高净值审美', swatches: ['#FFFFFF', '#171717', '#6E5840'] },
+    { key: 'gold_luxury', name: '黑金私董（小程序原版）', desc: '暖杏顶栏 #E7D5BF 配象牙白与香槟金，1:1 还原真机视觉', swatches: ['#E7D5BF', '#F8F6F2', '#8D6238'] },
+    { key: 'ivory_minimal', name: '静奢画廊', desc: '纯白画廊级留白与炭黑排版，克制利落的高净值审美', swatches: ['#FFFFFF', '#FAF9F7', '#6E5840'] },
     { key: 'obsidian_pro', name: '极夜黑钻', desc: '深邃黑曜石界面配鎏金细线，私密黑卡与闭门俱乐部首选', swatches: ['#13110F', '#DFB676', '#332B23'] },
-    { key: 'celadon_atelier', name: '青黛书院', desc: '清雅青瓷底配深黛绿与暖金，财税、法律与东方美学首选', swatches: ['#F3F6F4', '#142B25', '#225447'] }
+    { key: 'celadon_atelier', name: '青黛书院', desc: '清雅青瓷底配深黛绿与暖金，财税、法律与东方美学首选', swatches: ['#DCE7E0', '#142B25', '#225447'] }
   ];
 
   const HOME_SECTIONS = [
-    { key: 'hero', title: '品牌头图与名片卡', sub: 'Logo · 大标题 · 主理人 · CTA', toggleKey: null },
-    { key: 'companyIntro', title: '机构介绍', sub: '使命 · 愿景 · 核心理念', toggleKey: 'companyIntro' },
-    { key: 'featuredProducts', title: '精选服务产品', sub: '同步上架且公开发售产品', toggleKey: 'featuredProducts' },
-    { key: 'brandHonors', title: '品牌荣誉背书', sub: '权威资质与标杆认证', toggleKey: 'brandHonors' },
-    { key: 'serviceCompare', title: '服务对比矩阵', sub: '服务前 vs 服务后跃迁对比', toggleKey: 'serviceCompare' },
-    { key: 'brochure', title: '电子宣传单入口', sub: '直达电子名片与一键转发', toggleKey: null }
+    { key: 'hero', title: '品牌抬头与位置条', sub: '工作室名 · 奢华大标题 · 英文副标', toggleKey: null },
+    { key: 'companyIntro', title: '使命 / 愿景 / 理念', sub: '横向三行金条白卡', toggleKey: 'companyIntro' },
+    { key: 'brochure', title: '工作室电子名片横幅', sub: '黑金宣传单入口与一键转发', toggleKey: 'brochureBanner' },
+    { key: 'serviceCompare', title: '服务对比（错层卡）', sub: '服务前 3 项 vs 服务后 3 项', toggleKey: 'serviceCompare' },
+    { key: 'mentorCard', title: '导师名片与战绩卡', sub: '头像 · 徽章 · 金句 · 3项战绩', toggleKey: 'mentorCard' },
+    { key: 'ctaBanner', title: '底部预约深色引导卡', sub: '转化主标 · 人群副标 · 预约按钮', toggleKey: 'ctaBanner' }
   ];
 
   const MINE_SECTIONS = [
-    { key: 'mineHero', title: '会员身份头卡', sub: '身份标签 · 课程与圈子数据', toggleKey: null },
-    { key: 'mineQuick', title: '快捷服务入口', sub: '交付空间 · 课程 · 圈子 · 预约', toggleKey: 'showQuickEntries' },
-    { key: 'mineAdvisor', title: '专属顾问与名片', sub: '主理人介绍 · 微信与电话直连', toggleKey: 'showAdvisorCard' },
-    { key: 'mineTools', title: '常用功能与转发卡', sub: '功能菜单 · 微信分享卡片预览', toggleKey: 'showToolsCard' }
+    { key: 'mineAuth', title: '顶部权限与登录卡', sub: '访客提示 · 双端登录按钮 · 下单引导', toggleKey: null },
+    { key: 'mineProfile', title: '首席顾问 IP 名片卡', sub: '头像 · 头衔 · 理念引言 · 3项战绩', toggleKey: 'showProfileCard' },
+    { key: 'mineMenu', title: '官方服务与联系菜单', sub: '电子名片 · 微信 · 专线 · 入驻入口', toggleKey: null },
+    { key: 'mineFaq', title: '常见问题 FAQ 与版权', sub: '折叠问答列表 · 底部版权信息', toggleKey: 'showFaq' }
   ];
 
   function pvSvg(name) {
     const icons = {
       home: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>',
-      cases: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 14.8 8.6 21 9.5l-4.5 4.4 1.1 6.2L12 17.2 6.4 20.1l1.1-6.2L3 9.5l6.2-.9L12 3z"/></svg>',
-      learn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+      cases: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>',
+      services: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
       mine: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.8 5-5.5 8-5.5s6.4 1.7 8 5.5"/></svg>',
-      crest: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 5.2L20 8l-4 4 .9 5.6L12 15l-4.9 2.6.9-5.6-4-4 5.6-.8L12 2z"/></svg>',
-      laurel: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5 7 21l5-2.5L17 21l-1.5-7.5"/></svg>',
-      compass: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>',
-      circle: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
-      calendar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-      chat: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
-      phone: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
-      share: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
-      info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-      switchUser: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>'
+      car: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-1a1.5 1.5 0 0 1-3 0H8a1.5 1.5 0 0 1-3 0H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h1zm2.2 0h9.6l-.9-3H8.1l-.9 3z"/></svg>',
+      plane: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>',
+      bell: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a2 2 0 0 1 2 2c3.3.7 5 3.4 5 7v5l2 2v1H3v-1l2-2v-5c0-3.6 1.7-6.3 5-7a2 2 0 0 1 2-2zm-2.5 18h5a2.5 2.5 0 0 1-5 0z"/></svg>',
+      avatarBust: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.6" fill="#FFFFFF" stroke="currentColor"/><path d="M5.5 20.5c1.2-3.6 3.6-5.2 6.5-5.2s5.3 1.6 6.5 5.2" fill="currentColor"/></svg>',
+      search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+      emptyBox: '<svg width="46" height="40" viewBox="0 0 64 56" fill="none"><path d="M10 18 18 8h28l8 10v24a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V18z" fill="#F2F3F5" stroke="#DCDFE6" stroke-width="2"/><path d="M10 18h14a8 8 0 0 0 16 0h14" stroke="#DCDFE6" stroke-width="2"/><rect x="24" y="29" width="16" height="3" rx="1.5" fill="#E4E7ED"/></svg>',
+      msgBubble: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+      users: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+      pinTop: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/><path d="M5 4h14"/></svg>'
     };
     return icons[name] || '';
+  }
+
+  function renderCounterInput(id, value, maxLen, extraClass = '', dataAttr = '') {
+    const val = String(value == null ? '' : value);
+    return `
+      <div class="input-counter-wrap">
+        <input ${id ? `id="${id}"` : ''} class="form-control ${extraClass}" ${dataAttr} maxlength="${maxLen}" placeholder="请输入" value="${String(val).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}" />
+        <span class="input-counter">${val.length}/${maxLen}</span>
+      </div>
+    `;
+  }
+
+  function renderLearnEffectHelp(modeTitle, hintText, previewHtml, switchAttr) {
+    return `
+      <div class="cfg-hint-box">
+        <span>${hintText}</span>
+        <span class="effect-help-wrap">
+          <button type="button" class="effect-help-btn js-effect-help-btn" title="查看展示效果">?</button>
+          <div class="effect-popover">
+            <div class="effect-popover-title">${modeTitle}</div>
+            ${previewHtml}
+            ${switchAttr ? `<button type="button" class="btn btn-outline btn-sm js-switch-preview-mode" ${switchAttr} style="width:100%;margin-top:8px;font-size:11px;padding:4px 8px;">在中间画布查看此状态 ›</button>` : ''}
+          </div>
+        </span>
+      </div>
+    `;
   }
 
   function wrapPreviewSection(secKey, label, isSelected, innerHtml) {
@@ -124,103 +218,97 @@
     const bp = draft.brandPatch;
     const hm = draft.homeModules;
     const subTab = state.acqSiteSubTab || 'home';
-    const selSec = state.acqSiteSelectedSection || 'hero';
+    const selSec = HOME_SECTIONS.some(x => x.key === state.acqSiteSelectedSection) ? state.acqSiteSelectedSection : 'hero';
     const onlinePublicProducts = (state.studioData.products || []).filter(p => p.status === 'online' && p.isPublic);
     const approvedCases = (state.studioData.cases || []).filter(c => c.status === 'approved' && c.featuredOnSite);
-    const activeCircles = (state.studioData.circles || []).filter(c => c.status === 'active');
 
     let bodyHtml = '';
     if (subTab === 'home') {
       if (!draft.enabled) {
         bodyHtml = `
-          <div class="pv-card" style="text-align:center;padding:42px 18px;">
+          <div class="mp-value-card" style="text-align:center;padding:42px 18px;">
             <div style="font-size:14px;font-weight:700;margin-bottom:6px;">首页展示已关闭</div>
-            <div style="font-size:11.5px;color:var(--pv-muted);line-height:1.6;">可在左侧结构栏或右侧属性面板重新开启「启用首页」。</div>
+            <div style="font-size:11.5px;color:var(--pv-muted);line-height:1.6;">可在左侧结构栏重新开启「启用首页」。</div>
           </div>
         `;
       } else {
         const heroInner = `
-          <div class="pv-hero">
-            <div class="pv-monogram">${pvSvg('crest')}</div>
-            <div class="pv-hero-title">${escapeHtml(bp.brandName || draft.navTitle || '咨询工作室')}</div>
-            <div class="pv-hero-sub">${escapeHtml(bp.brandSubtitle || 'PRIVATE CONSULTING STUDIO')}</div>
-            <div class="pv-hero-mentor">主理导师 · ${escapeHtml(bp.mentorName || '首席顾问')}${bp.mentorTitle ? ` ｜ ${escapeHtml(bp.mentorTitle)}` : ''}</div>
-            <div class="pv-hero-cta">预约 1V1 商业诊断</div>
+          <div>
+            <div class="mp-studio-strip">
+              <span style="font-weight:600;">📍 ${escapeHtml(draft.navTitle || '岩姐咨询')}</span>
+              <span style="color:var(--pv-accent);font-weight:600;">返回臻言广场 ›</span>
+            </div>
+            <div class="mp-brand-section">
+              <div class="mp-brand-title">${escapeHtml(bp.brandName || draft.navTitle || '咨询工作室')}</div>
+              <div class="mp-brand-subtitle">${escapeHtml(bp.brandSubtitle || 'PRIVATE CONSULTING STUDIO')}</div>
+            </div>
           </div>
         `;
-        bodyHtml += wrapPreviewSection('hero', '品牌头图', selSec === 'hero', heroInner);
+        bodyHtml += wrapPreviewSection('hero', '品牌抬头', selSec === 'hero', heroInner);
 
-        if (hm.companyIntro) {
+        if (hm.companyIntro !== false) {
           const introInner = `
-            <div class="pv-card">
-              <div class="pv-sec-heading"><span>机构介绍</span></div>
-              <div class="pv-value-row">
-                <div class="pv-value-lbl"><span class="pv-bar-mark"></span>使命</div>
-                <div class="pv-value-txt">${escapeHtml(bp.mission || '让每个商业体构建高溢价交付闭环')}</div>
+            <div class="mp-value-card">
+              <div class="mp-value-item">
+                <div class="mp-value-label-box"><span class="mp-gold-bar"></span><span class="mp-value-label">使命</span></div>
+                <div class="mp-value-desc">${escapeHtml(bp.mission || '让高价值品牌与知识IP打造可持续增长的商业闭环')}</div>
               </div>
-              <div class="pv-value-row">
-                <div class="pv-value-lbl"><span class="pv-bar-mark"></span>愿景</div>
-                <div class="pv-value-txt">${escapeHtml(bp.vision || '成为细分行业最受信任的咨询工作室')}</div>
+              <div class="mp-divider"></div>
+              <div class="mp-value-item">
+                <div class="mp-value-label-box"><span class="mp-gold-bar"></span><span class="mp-value-label">愿景</span></div>
+                <div class="mp-value-desc">${escapeHtml(bp.vision || '让每一份专业经验都实现高溢价精准变现')}</div>
               </div>
-              <div class="pv-value-row">
-                <div class="pv-value-lbl"><span class="pv-bar-mark"></span>理念</div>
-                <div class="pv-value-txt">${escapeHtml(bp.philosophy || '所有行业都值得用奢侈品思维重做一遍')}</div>
+              <div class="mp-divider"></div>
+              <div class="mp-value-item">
+                <div class="mp-value-label-box"><span class="mp-gold-bar"></span><span class="mp-value-label">理念</span></div>
+                <div class="mp-value-desc">${escapeHtml(bp.philosophy || '所有行业都值得用奢侈品思维重做一遍')}</div>
               </div>
             </div>
           `;
-          bodyHtml += wrapPreviewSection('companyIntro', '机构介绍', selSec === 'companyIntro', introInner);
+          bodyHtml += wrapPreviewSection('companyIntro', '使命愿景理念', selSec === 'companyIntro', introInner);
         }
 
-        if (hm.featuredProducts) {
-          const prodInner = `
-            <div class="pv-card">
-              <div class="pv-sec-heading"><span>精选产品</span><span style="font-size:11px;color:var(--pv-muted);font-weight:500;">共 ${onlinePublicProducts.length} 款</span></div>
-              ${onlinePublicProducts.slice(0, 3).map(p => `
-                <div class="pv-product-item">
-                  <div class="pv-prod-tile">${escapeHtml((p.name || '课').slice(0, 1))}</div>
-                  <div style="flex:1;min-width:0;">
-                    <div style="font-size:12.5px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
-                    <div style="font-size:11px;color:var(--pv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeHtml(p.summary || p.category || '高客单标准交付服务')}</div>
-                  </div>
-                  <div style="text-align:right;flex-shrink:0;">
-                    <div class="pv-prod-price">¥${Number(p.price || 0).toLocaleString()}</div>
-                    <div style="font-size:10px;color:var(--pv-muted);margin-top:2px;">查看详情 ›</div>
-                  </div>
-                </div>
-              `).join('') || '<div style="font-size:11.5px;color:var(--pv-muted);">暂无上架且公开发售的产品</div>'}
+        if (hm.brochureBanner !== false) {
+          const broInner = `
+            <div class="mp-brochure-card">
+              <div style="flex:1;min-width:0;">
+                <span class="mp-be-badge">工作室电子名片</span>
+                <div style="font-size:13.5px;font-weight:600;color:#FFF7EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📖 ${escapeHtml(draft.brochurePatch.title || `${draft.navTitle} · 简介宣传单`)}</div>
+                <div style="font-size:10.5px;color:#C7B9A8;margin-top:2px;">含顾问联系名片与一键转发好友卡片</div>
+              </div>
+              <div class="mp-be-btn">查看/转发 ›</div>
             </div>
           `;
-          bodyHtml += wrapPreviewSection('featuredProducts', '精选产品', selSec === 'featuredProducts', prodInner);
+          bodyHtml += wrapPreviewSection('brochure', '电子名片横幅', selSec === 'brochure', broInner);
         }
 
-        if (hm.brandHonors) {
-          const honorInner = `
-            <div class="pv-card">
-              <div class="pv-sec-heading"><span>品牌荣誉</span></div>
-              ${(draft.honors || []).map(h => `
-                <div class="pv-honor-row">
-                  <span style="color:var(--pv-accent);margin-top:1px;flex-shrink:0;">${pvSvg('laurel')}</span>
-                  <span>${escapeHtml(h)}</span>
-                </div>
-              `).join('') || '<div style="font-size:11.5px;color:var(--pv-muted);">暂未添加荣誉资质</div>'}
-            </div>
-          `;
-          bodyHtml += wrapPreviewSection('brandHonors', '品牌荣誉', selSec === 'brandHonors', honorInner);
-        }
-
-        if (hm.serviceCompare) {
-          const rows = draft.compareRows || [];
+        if (hm.serviceCompare !== false) {
+          const befores = draft.beforeItems || ['客单低', '很辛苦', '不赚钱'];
+          const afters = draft.afterItems || [];
           const cmpInner = `
-            <div class="pv-card">
-              <div class="pv-sec-heading"><span>服务对比</span></div>
-              <div class="pv-compare-wrap">
-                <div class="pv-cmp-before">
-                  <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:var(--pv-muted);">传统做法</div>
-                  ${rows.map(r => `<div style="margin-top:5px;line-height:1.4;">• ${escapeHtml(r.normal)}</div>`).join('')}
+            <div>
+              <div class="mp-section-header">
+                <div class="mp-section-title">服务对比</div>
+                <div class="mp-section-indicator"></div>
+              </div>
+              <div class="mp-contrast-wrapper">
+                <div class="mp-before-card">
+                  <div class="mp-before-title">服务前</div>
+                  <div class="mp-before-items">
+                    ${befores.map(txt => `<div>${escapeHtml(txt)}</div>`).join('')}
+                  </div>
                 </div>
-                <div class="pv-cmp-after">
-                  <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:var(--pv-dark-accent);">本工作室全案交付</div>
-                  ${rows.map(r => `<div style="margin-top:5px;line-height:1.4;">✦ ${escapeHtml(r.ours)}</div>`).join('')}
+                <div class="mp-after-card">
+                  <div class="mp-after-title">服务后</div>
+                  ${afters.map(item => `
+                    <div class="mp-feature-row">
+                      <div class="mp-icon-circle">${pvSvg(item.icon || 'car')}</div>
+                      <div>
+                        <div class="mp-feature-title">${escapeHtml(item.title)}</div>
+                        <div class="mp-feature-desc">${escapeHtml(item.desc)}</div>
+                      </div>
+                    </div>
+                  `).join('')}
                 </div>
               </div>
             </div>
@@ -228,168 +316,517 @@
           bodyHtml += wrapPreviewSection('serviceCompare', '服务对比', selSec === 'serviceCompare', cmpInner);
         }
 
-        const broInner = `
-          <div class="pv-brochure-banner">
-            <div style="min-width:0;flex:1;">
-              <div style="font-size:10px;color:var(--pv-dark-accent);letter-spacing:0.6px;">工作室电子名片</div>
-              <div style="font-size:13px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(draft.brochurePatch.title || `${draft.navTitle} · 简介宣传单`)}</div>
-              <div style="font-size:10.5px;opacity:0.78;margin-top:2px;">微信 ${escapeHtml(bp.wechat || '-')} ｜ ${escapeHtml(bp.phone || '-')}</div>
+        if (hm.mentorCard !== false) {
+          const mentorInner = `
+            <div class="mp-mentor-card">
+              <div style="display:flex;align-items:center;gap:12px;">
+                <div class="mp-avatar-circle">${pvSvg('avatarBust')}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                    <span style="font-size:18px;font-weight:600;color:var(--pv-ink);">${escapeHtml(bp.mentorName || '岩姐')}</span>
+                    <span class="mp-mentor-badge">${escapeHtml(bp.mentorBadge || '严选入驻导师')}</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--pv-muted);font-style:italic;line-height:1.4;">${escapeHtml(bp.mentorMotto || '“把每次咨询过程留档成确定性业绩战果。”')}</div>
+                </div>
+              </div>
+              <div class="mp-stats-row">
+                <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat1Num || '100+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat1Tag || '深度陪跑学员')}</div></div>
+                <div class="mp-stat-split"></div>
+                <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat2Num || '5倍+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat2Tag || '平均客单提升')}</div></div>
+                <div class="mp-stat-split"></div>
+                <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat3Num || '98%')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat3Tag || '交付好评率')}</div></div>
+              </div>
             </div>
-            <div style="font-size:11px;padding:5px 11px;border-radius:999px;border:1px solid var(--pv-dark-accent);color:var(--pv-dark-accent);flex-shrink:0;">查看名片 ›</div>
-          </div>
-        `;
-        bodyHtml += wrapPreviewSection('brochure', '电子宣传单', selSec === 'brochure', broInner);
+          `;
+          bodyHtml += wrapPreviewSection('mentorCard', '导师背书卡', selSec === 'mentorCard', mentorInner);
+        }
+
+        if (hm.ctaBanner !== false) {
+          const cta = draft.ctaBanner || {};
+          const ctaInner = `
+            <div class="mp-cta-banner">
+              <div style="font-size:16px;font-weight:500;color:#EBDCCB;letter-spacing:1px;margin-bottom:5px;">${escapeHtml(cta.main || '打破低客单内卷，重构你的商业底盘')}</div>
+              <div style="font-size:11px;color:#A39689;">${escapeHtml(cta.sub || '仅限创始人 / 转型期企业主 / 高净值IP申请')}</div>
+              <div class="mp-gold-btn">${escapeHtml(cta.btnText || '预约 1V1 深度问诊')}</div>
+            </div>
+          `;
+          bodyHtml += wrapPreviewSection('ctaBanner', '底部预约卡', selSec === 'ctaBanner', ctaInner);
+        }
       }
     } else if (subTab === 'cases') {
-      bodyHtml = `
-        <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:var(--pv-ink);">实战战果案例 (${approvedCases.length})</div>
-        ${approvedCases.map(c => `
-          <div class="pv-card" style="margin-bottom:10px;">
-            <div style="font-size:13px;font-weight:700;color:var(--pv-ink);">${escapeHtml(c.title)}</div>
-            <div style="font-size:11px;color:var(--pv-accent);font-weight:600;margin:4px 0;">${escapeHtml(c.nickname)}${c.metricHighlight ? ` ｜ ${escapeHtml(c.metricHighlight)}` : ''}</div>
-            <div style="font-size:11.5px;color:var(--pv-muted);line-height:1.55;">${escapeHtml((c.content || '').slice(0, 76))}...</div>
+      const cc = draft.casesConfig || {};
+      const allApproved = (state.studioData.cases || []).filter(c => c.status === 'approved');
+      const excellentSet = new Set(cc.excellentCaseIds || []);
+      const excellentCases = allApproved.filter(c => excellentSet.has(c.id));
+      const siteTags = Array.isArray(state.studioData.caseTags) ? state.studioData.caseTags : [];
+      const clientDetailCase = state.acqSiteCaseClientDetailId ? allApproved.find(c => c.id === state.acqSiteCaseClientDetailId) : null;
+
+      if (state.acqSiteCaseSearchOpen) {
+        const sType = state.acqSiteCaseSearchType || 'content';
+        const kw = (state.acqSiteCaseSearchKw || '').trim().toLowerCase();
+        const searchHits = kw ? allApproved.filter(c => {
+          if (sType === 'nickname') return String(c.nickname || '').toLowerCase().includes(kw);
+          return `${c.title || ''} ${c.content || ''} ${(c.tags || []).join(' ')} ${c.productName || ''}`.toLowerCase().includes(kw);
+        }) : [];
+        bodyHtml = `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-case-back">‹ 返回</button>
+            <strong style="font-size:13.5px;color:var(--pv-ink);">案例搜索</strong>
+            <span style="width:36px;"></span>
           </div>
-        `).join('') || '<div class="pv-card" style="color:var(--pv-muted);text-align:center;padding:24px;">暂未勾选在官网展示的案例</div>'}
-      `;
-    } else if (subTab === 'learn') {
-      bodyHtml = `
-        <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:var(--pv-ink);">课程中心 (${onlinePublicProducts.length})</div>
-        ${onlinePublicProducts.map(p => `
-          <div class="pv-card" style="margin-bottom:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:13px;">${escapeHtml(p.name)}</strong>
-              <span class="pv-prod-price">¥${Number(p.price || 0).toLocaleString()}</span>
+          <div class="mp-case-search-row">
+            <select id="pvCaseSearchType" class="mp-case-search-select">
+              <option value="content" ${sType === 'content' ? 'selected' : ''}>按内容</option>
+              <option value="nickname" ${sType === 'nickname' ? 'selected' : ''}>按昵称</option>
+            </select>
+            <input id="pvCaseSearchInput" class="mp-case-search-input" placeholder="请输入搜索关键词" value="${escapeHtml(state.acqSiteCaseSearchKw || '')}" />
+          </div>
+          ${kw ? `
+            <div style="font-size:12px;font-weight:700;color:var(--pv-ink);margin:10px 0 8px;">搜索结果 (${searchHits.length})</div>
+            ${searchHits.length ? searchHits.map(c => `
+              <div class="mp-value-card" style="margin-bottom:8px;padding:12px;">
+                <div style="font-size:13px;font-weight:700;color:var(--pv-ink);">${escapeHtml(c.title)}</div>
+                <div style="font-size:11px;color:var(--pv-accent);margin:3px 0;">${escapeHtml(c.nickname)}${c.metricHighlight ? ` · ${escapeHtml(c.metricHighlight)}` : ''}</div>
+                <div style="font-size:11px;color:var(--pv-muted);line-height:1.5;">${escapeHtml((c.content || '').slice(0, 68))}...</div>
+              </div>
+            `).join('') : '<div class="mp-empty-hint">暂无数据</div>'}
+          ` : `
+            <div class="mp-search-block">
+              <div class="mp-search-block-title">热门标签</div>
+              ${siteTags.length ? `<div class="mp-tag-pills">${siteTags.map(t => `<button type="button" class="mp-tag-pill js-pv-search-kw" data-kw="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join('')}</div>` : '<div class="mp-empty-hint">暂无数据</div>'}
             </div>
-            <div style="font-size:11px;color:var(--pv-muted);margin-top:4px;line-height:1.5;">${escapeHtml((p.summary || '').slice(0, 56))}</div>
+            <div class="mp-search-block">
+              <div class="mp-search-block-title">产品案例</div>
+              ${onlinePublicProducts.length ? `<div class="mp-tag-pills">${onlinePublicProducts.map(p => `<button type="button" class="mp-tag-pill js-pv-search-kw" data-kw="${escapeHtml(p.name)}">${escapeHtml(p.name)}</button>`).join('')}</div>` : '<div class="mp-empty-hint">暂无数据</div>'}
+            </div>
+          `}
+        `;
+      } else if (clientDetailCase) {
+        const clientCases = allApproved.filter(c => c.nickname === clientDetailCase.nickname || c.id === clientDetailCase.id);
+        bodyHtml = `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-client-back">‹ 返回</button>
+            <strong style="font-size:13.5px;color:var(--pv-ink);">优秀学员名片</strong>
+            <span style="width:36px;"></span>
           </div>
-        `).join('') || '<div class="pv-card" style="color:var(--pv-muted);">暂无上架产品</div>'}
-        <div style="font-size:14px;font-weight:700;margin:12px 0 8px;color:var(--pv-ink);">私域交流圈 (${activeCircles.length})</div>
-        ${activeCircles.map(c => `
-          <div class="pv-card" style="margin-bottom:8px;">
-            <div style="font-size:13px;font-weight:700;">${escapeHtml(c.name)}</div>
-            <div style="font-size:11px;color:var(--pv-muted);margin-top:3px;">${Number(c.memberCount || 0)} 位成员 · ${Number(c.postCount || (c.posts || []).length)} 条动态</div>
-          </div>
-        `).join('')}
-      `;
-    } else {
-      const mc = draft.mineConfig || {};
-      const selMine = state.acqSiteSelectedMineSection || 'mineHero';
-      const mineHeroInner = `
-        <div class="pv-mine-hero">
-          <div class="pv-mine-user-row">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-              <div class="pv-mine-avatar">${pvSvg('mine')}</div>
-              <div style="min-width:0;">
-                <div style="display:flex;align-items:center;flex-wrap:wrap;">
-                  <strong style="font-size:14.5px;color:var(--pv-dark-ink);">${escapeHtml(mc.welcomeTitle || '尊享学员中心')}</strong>
-                  <span class="pv-mine-tier">${escapeHtml(mc.memberTag || '私董会员')}</span>
+          <div class="mp-mentor-card" style="margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="mp-avatar-circle" style="width:46px;height:46px;">${pvSvg('avatarBust')}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <strong style="font-size:14.5px;color:var(--pv-ink);">${escapeHtml(clientDetailCase.nickname)}</strong>
+                  <span class="mp-mentor-badge">${escapeHtml(cc.featuredClientTitle || '优秀学员')}</span>
                 </div>
-                <div style="font-size:11px;opacity:0.78;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(mc.memberSubtext || '随时查看您的陪跑进度与专属资料')}</div>
+                <div style="font-size:11px;color:var(--pv-muted);margin-top:2px;">${escapeHtml(clientDetailCase.industry || '商业实战学员')}</div>
               </div>
             </div>
-            <span style="font-size:11px;color:var(--pv-dark-accent);flex-shrink:0;">登录 / 切换 ›</span>
+            ${clientDetailCase.metricHighlight ? `<div class="mp-slogan-line" style="margin:10px 0 0;">战果亮点：${escapeHtml(clientDetailCase.metricHighlight)}</div>` : ''}
           </div>
-          <div class="pv-mine-stats">
-            <div><div class="pv-mine-stat-num">${onlinePublicProducts.length}</div><div class="pv-mine-stat-lbl">在售课程产品</div></div>
-            <div><div class="pv-mine-stat-num">12</div><div class="pv-mine-stat-lbl">陪跑交付板块</div></div>
-            <div><div class="pv-mine-stat-num">${activeCircles.length}</div><div class="pv-mine-stat-lbl">私域交流圈</div></div>
-          </div>
-        </div>
-      `;
-      bodyHtml += wrapPreviewSection('mineHero', '会员头卡', selMine === 'mineHero', mineHeroInner);
-
-      if (mc.showQuickEntries !== false) {
-        const quickInner = `
-          <div class="pv-card">
-            <div class="pv-mine-quick-grid">
-              <div class="pv-quick-item"><div class="pv-quick-icon">${pvSvg('compass')}</div><span>交付空间</span></div>
-              <div class="pv-quick-item"><div class="pv-quick-icon">${pvSvg('learn')}</div><span>我的课程</span></div>
-              <div class="pv-quick-item"><div class="pv-quick-icon">${pvSvg('circle')}</div><span>私域圈子</span></div>
-              <div class="pv-quick-item"><div class="pv-quick-icon">${pvSvg('calendar')}</div><span>预约诊断</span></div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--pv-ink);margin:8px 0;">TA 发布的案例 (${clientCases.length})</div>
+          ${clientCases.map(c => `
+            <div class="mp-value-card" style="margin-bottom:8px;padding:12px;">
+              <div style="font-size:13px;font-weight:700;color:var(--pv-ink);">${escapeHtml(c.title)}</div>
+              <div style="font-size:11.5px;color:var(--pv-muted);margin-top:4px;line-height:1.5;">${escapeHtml((c.content || '').slice(0, 72))}...</div>
             </div>
-          </div>
+          `).join('')}
         `;
-        bodyHtml += wrapPreviewSection('mineQuick', '快捷入口', selMine === 'mineQuick', quickInner);
-      }
+      } else {
+        const sortMode = state.acqSiteCaseSort === 'latest' ? 'latest' : 'recommend';
+        const sortedCases = approvedCases.slice().sort((a, b) => {
+          if (sortMode === 'latest') {
+            return String(b.updateTime || b.createTime || '').localeCompare(String(a.updateTime || a.createTime || ''));
+          }
+          return (Number(b.likes || 0) - Number(a.likes || 0)) || String(b.updateTime || '').localeCompare(String(a.updateTime || ''));
+        });
 
-      if (mc.showAdvisorCard !== false) {
-        const advisorInner = `
-          <div class="pv-card">
-            <div class="pv-mine-advisor-top">
-              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-                <div class="pv-prod-tile" style="border-radius:50%;">${escapeHtml((bp.mentorName || draft.navTitle || '顾').slice(0, 1))}</div>
-                <div style="min-width:0;">
-                  <div style="font-size:13px;font-weight:700;color:var(--pv-ink);">${escapeHtml(bp.mentorName || '首席顾问')} <span style="font-size:10.5px;color:var(--pv-accent);font-weight:600;margin-left:4px;">主理人</span></div>
-                  <div style="font-size:11px;color:var(--pv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeHtml(bp.mentorTitle || draft.navTitle || '商业咨询工作室')}</div>
-                </div>
-              </div>
-              <span style="font-size:11px;color:var(--pv-accent);font-weight:600;flex-shrink:0;">电子名片 ›</span>
-            </div>
-            <div class="pv-mine-quote">${escapeHtml(draft.brochurePatch.greeting || '欢迎对接 1V1 商业诊断与深度陪跑。')}</div>
-            <div class="pv-mine-contact-row">
-              <div class="pv-contact-btn">${pvSvg('chat')}<span>微信：${escapeHtml(bp.wechat || '未设置')}</span></div>
-              <div class="pv-contact-btn">${pvSvg('phone')}<span>致电：${escapeHtml(bp.phone || '未设置')}</span></div>
-            </div>
-            <div style="font-size:10.5px;color:var(--pv-muted);margin-top:8px;text-align:center;">${escapeHtml(mc.serviceHotlineLabel || '工作日 09:30 - 21:00 在线响应')}</div>
-          </div>
-        `;
-        bodyHtml += wrapPreviewSection('mineAdvisor', '专属顾问', selMine === 'mineAdvisor', advisorInner);
-      }
+        bodyHtml = `
+          <div class="mp-case-canvas">
+            <button type="button" class="mp-case-search-bar js-pv-open-case-search">
+              <span>${pvSvg('search')}</span>
+              <span style="font-size:12px;color:#9a8f84;">搜索学员昵称 / 战果关键词</span>
+            </button>
 
-      if (mc.showToolsCard !== false) {
-        const toolsInner = `
-          <div class="pv-card">
-            <div class="pv-sec-heading"><span>常用功能与转发</span></div>
-            <div class="pv-mine-menu-row">
-              <span style="display:inline-flex;align-items:center;gap:8px;"><span style="color:var(--pv-accent);">${pvSvg('share')}</span>推荐工作室给好友</span>
-              <span style="font-size:11px;color:var(--pv-muted);">转发名片 ›</span>
-            </div>
-            <div class="pv-mine-menu-row">
-              <span style="display:inline-flex;align-items:center;gap:8px;"><span style="color:var(--pv-accent);">${pvSvg('info')}</span>关于 ${escapeHtml(draft.navTitle || '本工作室')}</span>
-              <span style="font-size:11px;color:var(--pv-muted);">机构简介 ›</span>
-            </div>
-            <div class="pv-mine-menu-row">
-              <span style="display:inline-flex;align-items:center;gap:8px;"><span style="color:var(--pv-accent);">${pvSvg('switchUser')}</span>切换身份 / 助教工作台</span>
-              <span style="font-size:11px;color:var(--pv-muted);">前往登录 ›</span>
-            </div>
-            ${mc.showSharePreview !== false ? `
-              <div class="pv-wx-share-card">
-                <div style="padding:9px 11px;">
-                  <div style="font-size:10px;color:var(--pv-accent);font-weight:700;">微信转发卡片预览</div>
-                  <div style="font-size:12.5px;font-weight:700;color:var(--pv-ink);margin-top:3px;">${escapeHtml(draft.shareCoverTitle)}</div>
-                  <div style="font-size:11px;color:var(--pv-muted);margin-top:2px;line-height:1.45;">${escapeHtml(draft.shareCoverDesc)}</div>
+            ${excellentCases.length > 0 ? `
+              <div style="margin-bottom:14px;">
+                <div class="mp-case-head-row" style="margin-bottom:8px;">
+                  <strong class="mp-case-sec-title">${escapeHtml(cc.featuredClientTitle || '优秀学员')}</strong>
+                  <span style="font-size:11px;color:var(--pv-muted);">点击查看名片与案例</span>
                 </div>
-                <div style="background:var(--pv-dark-bg);color:var(--pv-dark-accent);padding:7px 11px;font-size:10.5px;display:flex;justify-content:space-between;align-items:center;">
-                  <span>小程序 · ${escapeHtml(draft.navTitle || '咨询工作室')}</span>
-                  <span>点击进入 ›</span>
+                <div class="mp-excellent-list">
+                  ${excellentCases.map(c => `
+                    <button type="button" class="mp-excellent-card js-pv-open-client" data-id="${escapeHtml(c.id)}">
+                      <div class="mp-exc-avatar">${escapeHtml((c.nickname || '学').slice(0, 1))}</div>
+                      <div class="mp-exc-name">${escapeHtml(c.nickname)}</div>
+                      <div class="mp-exc-sub">${escapeHtml(c.metricHighlight || c.industry || '标杆学员')}</div>
+                    </button>
+                  `).join('')}
                 </div>
               </div>
             ` : ''}
+
+            <div class="mp-case-head-row">
+              <strong class="mp-case-sec-title">${escapeHtml(cc.successCaseTitle || '成功案例')}</strong>
+              <div class="mp-case-sort-tabs">
+                <button type="button" class="mp-case-sort-tab ${sortMode === 'recommend' ? 'active' : ''} js-pv-case-sort" data-sort="recommend">推荐</button>
+                <button type="button" class="mp-case-sort-tab ${sortMode === 'latest' ? 'active' : ''} js-pv-case-sort" data-sort="latest">最新</button>
+              </div>
+            </div>
+
+            ${sortedCases.length ? sortedCases.map(c => `
+              <div class="mp-value-card" style="margin-bottom:10px;padding:13px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                  <div style="font-size:13.5px;font-weight:700;color:var(--pv-ink);">${escapeHtml(c.title)}</div>
+                  ${c.featuredOnSite ? '<span class="mp-case-chip">精选</span>' : ''}
+                </div>
+                <div style="font-size:11px;color:var(--pv-accent);font-weight:600;margin:4px 0;">${escapeHtml(c.nickname)}${c.metricHighlight ? ` ｜ ${escapeHtml(c.metricHighlight)}` : ''}</div>
+                <div style="font-size:11.5px;color:var(--pv-muted);line-height:1.55;">${escapeHtml((c.content || '').slice(0, 72))}...</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:10.5px;color:var(--pv-muted);">
+                  <span>${(c.tags || []).slice(0, 2).map(t => `#${escapeHtml(t)}`).join(' ')}</span>
+                  <span>👍 ${Number(c.likes || 0)}</span>
+                </div>
+              </div>
+            `).join('') : '<div class="mp-empty-hint" style="padding:26px 0;">没有更多数据了</div>'}
+
+            <div class="mp-tech-footer">臻言咨询提供技术支持</div>
+            <button type="button" class="mp-case-fab js-pv-case-fab" title="客户提交案例入口">+</button>
           </div>
         `;
-        bodyHtml += wrapPreviewSection('mineTools', '常用功能', selMine === 'mineTools', toolsInner);
       }
+    } else if (subTab === 'learn') {
+      const lc = draft.learnConfig || {};
+      const stCfg = lc.study || {};
+      const ciCfg = lc.circle || {};
+      const learnTab = state.acqSiteLearnSubTab === 'circle' ? 'circle' : 'study';
+      const activeCircles = (state.studioData.circles || []).filter(c => c.status === 'active');
+      const allCircles = state.studioData.circles || [];
+
+      if (state.acqSiteLearnSubPage === 'productDetail') {
+        const prod = onlinePublicProducts.find(p => p.id === state.acqSiteLearnDetailProductId) || onlinePublicProducts[0] || (state.studioData.products || [])[0];
+        const linkedCircle = prod ? allCircles.find(c => c.productId === prod.id) : null;
+        bodyHtml = prod ? `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-learn-back">‹ 返回</button>
+            <strong style="font-size:13.5px;color:var(--pv-ink);">产品介绍</strong>
+            <span style="width:36px;"></span>
+          </div>
+          <div class="mp-prod-detail-cover">
+            <div class="mp-prod-cover-badge">${escapeHtml(prod.category || '高客单产品')}</div>
+            <div style="font-size:16px;font-weight:700;">${escapeHtml(prod.name)}</div>
+            <div style="font-size:11px;opacity:0.86;margin-top:4px;">${Number(prod.price || 0) > 0 ? `¥${Number(prod.price).toLocaleString()}` : '免费领取'}</div>
+          </div>
+          <div class="mp-value-card" style="padding:12px;margin-bottom:10px;">
+            <div style="font-size:14px;font-weight:700;color:var(--pv-ink);">${escapeHtml(prod.name)}</div>
+            <div style="font-size:11.5px;color:var(--pv-muted);margin-top:4px;line-height:1.5;">${escapeHtml(prod.summary || '体系化陪跑产品交付路径')}</div>
+            <div class="mp-prod-circle-entry js-pv-jump-circle">
+              <span>💬 ${linkedCircle ? `${escapeHtml(linkedCircle.name)} · ${Number(linkedCircle.postCount || 0)} 条动态` : '关联讨论圈子 · 0 条动态'}</span>
+              <span style="color:var(--pv-accent);font-weight:600;">浏览圈子 ›</span>
+            </div>
+          </div>
+          <div class="mp-value-card" style="padding:12px;margin-bottom:12px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--pv-ink);margin-bottom:8px;">目录 (${(prod.stages || []).length} 阶段)</div>
+            ${(prod.stages || []).length ? (prod.stages || []).map((st, idx) => `
+              <div style="padding:6px 0;border-bottom:1px dashed var(--pv-card-border);font-size:11.5px;">
+                <strong style="color:var(--pv-ink);">${idx + 1}. ${escapeHtml(st.title)}</strong>
+                <div style="color:var(--pv-muted);margin-top:2px;">共 ${(st.nodes || []).length} 个交付节点</div>
+              </div>
+            `).join('') : '<div style="font-size:11.5px;color:var(--pv-muted);">可在「服务 → 产品设计器」编排阶段目录</div>'}
+          </div>
+          <div class="mp-prod-detail-footer">
+            <button type="button" class="mp-kefu-btn js-pv-contact-teacher">💬 客服</button>
+            <button type="button" class="mp-learn-cta-btn js-pv-contact-teacher" style="flex:1;margin-top:0;">请联系老师</button>
+          </div>
+        ` : '<div class="mp-empty-hint">暂无产品</div>';
+      } else if (state.acqSiteLearnSubPage === 'productHall') {
+        const pf = state.acqSiteLearnPriceFilter || 'all';
+        const hallList = onlinePublicProducts.filter(p => pf === 'free' ? Number(p.price || 0) <= 0 : (pf === 'paid' ? Number(p.price || 0) > 0 : true));
+        bodyHtml = `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-learn-back">‹ 返回</button>
+            <strong style="font-size:13.5px;color:var(--pv-ink);">产品大厅</strong>
+            <span style="width:36px;"></span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:12px;color:var(--pv-muted);">公开上架产品 (${hallList.length})</span>
+            <div class="mp-learn-filter-pills">
+              <button type="button" class="mp-filter-pill ${pf === 'all' ? 'active' : ''} js-pv-learn-filter" data-filter="all">全部</button>
+              <button type="button" class="mp-filter-pill ${pf === 'free' ? 'active' : ''} js-pv-learn-filter" data-filter="free">免费</button>
+              <button type="button" class="mp-filter-pill ${pf === 'paid' ? 'active' : ''} js-pv-learn-filter" data-filter="paid">付费</button>
+            </div>
+          </div>
+          <div class="mp-learn-prod-grid">
+            ${hallList.map(p => `
+              <button type="button" class="mp-learn-prod-card js-pv-open-product" data-id="${escapeHtml(p.id)}">
+                <div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>
+                <div class="mp-learn-prod-name">${escapeHtml(p.name)}</div>
+                <div class="mp-learn-prod-price">${Number(p.price || 0) > 0 ? `￥${Number(p.price)}` : '免费'}</div>
+              </button>
+            `).join('') || '<div class="mp-empty-hint" style="grid-column:1/-1;">暂无符合条件的产品</div>'}
+          </div>
+        `;
+      } else if (state.acqSiteLearnSubPage === 'circleCenter') {
+        bodyHtml = `
+          <div class="mp-subpage-bar">
+            <button type="button" class="mp-back-btn js-pv-learn-back">‹ 返回</button>
+            <strong style="font-size:13.5px;color:var(--pv-ink);">圈子中心</strong>
+            <span style="width:36px;"></span>
+          </div>
+          <div style="font-size:12px;color:var(--pv-muted);margin-bottom:10px;">全部运营中的圈子 (${activeCircles.length})</div>
+          ${activeCircles.map(c => `
+            <div class="mp-learn-circle-item" style="margin-bottom:9px;">
+              <div class="mp-circle-thumb">${escapeHtml((c.name || '圈').slice(0, 1))}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:13px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.name)}</div>
+                <div class="mp-circle-stats">
+                  <span>${pvSvg('msgBubble')} ${Number(c.postCount || 0)}</span>
+                  <span>${pvSvg('users')} ${Number(c.memberCount || 0)}</span>
+                </div>
+              </div>
+              <span class="mp-case-chip">进入</span>
+            </div>
+          `).join('') || '<div class="mp-empty-hint">暂无运营中圈子</div>'}
+        `;
+      } else {
+        let learnInner = '';
+        if (learnTab === 'study') {
+          const studyMode = state.acqSiteLearnPreviewMode === 'owned' ? 'owned' : 'empty';
+          const pf = state.acqSiteLearnPriceFilter || 'all';
+          const filteredRecs = onlinePublicProducts.filter(p => pf === 'free' ? Number(p.price || 0) <= 0 : (pf === 'paid' ? Number(p.price || 0) > 0 : true));
+          if (studyMode === 'empty') {
+            learnInner = `
+              <div class="mp-learn-empty">
+                <div>${pvSvg('emptyBox')}</div>
+                <div class="mp-learn-empty-text">您还没有领取任何产品<br/>看看下方为你推荐的内容吧~</div>
+              </div>
+              <div class="mp-case-head-row" style="margin-bottom:10px;">
+                <strong class="mp-case-sec-title">${escapeHtml(stCfg.recommendTitle || '为你推荐')}</strong>
+                <div class="mp-learn-filter-pills">
+                  <button type="button" class="mp-filter-pill ${pf === 'all' ? 'active' : ''} js-pv-learn-filter" data-filter="all">全部</button>
+                  <button type="button" class="mp-filter-pill ${pf === 'free' ? 'active' : ''} js-pv-learn-filter" data-filter="free">免费</button>
+                  <button type="button" class="mp-filter-pill ${pf === 'paid' ? 'active' : ''} js-pv-learn-filter" data-filter="paid">付费</button>
+                </div>
+              </div>
+              <div class="mp-learn-prod-grid">
+                ${filteredRecs.map(p => `
+                  <button type="button" class="mp-learn-prod-card js-pv-open-product" data-id="${escapeHtml(p.id)}">
+                    <div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>
+                    <div class="mp-learn-prod-name">${escapeHtml(p.name)}</div>
+                    <div class="mp-learn-prod-price">${Number(p.price || 0) > 0 ? `￥${Number(p.price)}` : '免费'}</div>
+                  </button>
+                `).join('') || '<div class="mp-empty-hint" style="grid-column:1/-1;">暂无上架产品</div>'}
+              </div>
+            `;
+          } else {
+            const ownedList = onlinePublicProducts.slice(0, 3);
+            learnInner = `
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                ${ownedList.map(p => `
+                  <button type="button" class="mp-learn-owned-item js-pv-open-product" data-id="${escapeHtml(p.id)}">
+                    <div class="mp-owned-thumb">${escapeHtml((p.category || '课').slice(0, 1))}</div>
+                    <div style="flex:1;min-width:0;text-align:left;">
+                      <div style="font-size:13px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
+                      <div style="font-size:11px;color:var(--pv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeHtml(p.summary || '已加入我的学习空间')}</div>
+                    </div>
+                    <span style="color:var(--pv-muted);font-weight:700;">···</span>
+                  </button>
+                `).join('') || '<div class="mp-empty-hint">暂无上架产品</div>'}
+              </div>
+              <button type="button" class="mp-learn-cta-btn outline js-pv-open-hall">▤ ${escapeHtml(stCfg.hallBtnText || '进入产品大厅')}</button>
+            `;
+          }
+        } else {
+          const circleMode = state.acqSiteCirclePreviewMode === 'empty' ? 'empty' : 'joined';
+          if (circleMode === 'joined') {
+            learnInner = `
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                ${activeCircles.map((c, idx) => `
+                  <div class="mp-learn-circle-item js-pv-open-circle-center" style="cursor:pointer;">
+                    <div class="mp-circle-thumb">${escapeHtml((c.name || '圈').slice(0, 1))}</div>
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-size:13.5px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.name)}</div>
+                      <div class="mp-circle-stats">
+                        <span>${pvSvg('msgBubble')} ${Number(c.postCount || 0)}</span>
+                        <span>${pvSvg('users')} ${Number(c.memberCount || 0)}</span>
+                        ${idx === 0 ? `<span title="置顶">${pvSvg('pinTop')}</span>` : ''}
+                      </div>
+                    </div>
+                  </div>
+                `).join('') || '<div class="mp-empty-hint">暂无已加入圈子</div>'}
+              </div>
+              <button type="button" class="mp-learn-cta-btn js-pv-open-circle-center">${pvSvg('msgBubble')} ${escapeHtml(ciCfg.centerBtnText || '前往圈子中心')}</button>
+            `;
+          } else {
+            learnInner = `
+              <div class="mp-learn-empty">
+                <div>${pvSvg('emptyBox')}</div>
+                <div class="mp-learn-empty-text">您还没有加入任何圈子<br/>看看下方为你推荐的圈子吧~</div>
+              </div>
+              <div class="mp-case-head-row" style="margin-bottom:10px;">
+                <strong class="mp-case-sec-title">${escapeHtml(ciCfg.recommendTitle || '为你推荐')}</strong>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${activeCircles.map(c => `
+                  <div class="mp-learn-circle-item js-pv-open-circle-center" style="cursor:pointer;">
+                    <div class="mp-circle-thumb">${escapeHtml((c.name || '圈').slice(0, 1))}</div>
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-size:13px;font-weight:700;color:var(--pv-ink);">${escapeHtml(c.name)}</div>
+                      <div class="mp-circle-stats">
+                        <span>${pvSvg('msgBubble')} ${Number(c.postCount || 0)}</span>
+                        <span>${pvSvg('users')} ${Number(c.memberCount || 0)}</span>
+                      </div>
+                    </div>
+                    <span class="mp-case-chip">去看看</span>
+                  </div>
+                `).join('') || '<div class="mp-empty-hint">暂无运营中的圈子</div>'}
+              </div>
+            `;
+          }
+        }
+
+        bodyHtml = `
+          <div>
+            <div class="mp-learn-tabs">
+              <button type="button" class="mp-learn-tab ${learnTab === 'study' ? 'active' : ''} js-pv-learn-tab" data-ltab="study">${escapeHtml(stCfg.moduleTitle || '我的学习')}</button>
+              <button type="button" class="mp-learn-tab ${learnTab === 'circle' ? 'active' : ''} js-pv-learn-tab" data-ltab="circle">${escapeHtml(ciCfg.moduleTitle || '我的圈子')}</button>
+            </div>
+            ${learnInner}
+            <div class="mp-tech-footer">臻言咨询提供技术支持</div>
+          </div>
+        `;
+      }
+    } else {
+      const mc = draft.mineConfig || {};
+      const selMine = MINE_SECTIONS.some(x => x.key === state.acqSiteSelectedMineSection) ? state.acqSiteSelectedMineSection : 'mineAuth';
+      const mineAuthInner = `
+        <div>
+          <div class="mp-auth-card" style="margin-bottom:10px;">
+            <div style="display:flex;align-items:center;">
+              <div class="mp-auth-avatar" style="font-size:18px;">🔒</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:15px;font-weight:600;color:var(--pv-ink);margin-bottom:3px;">${escapeHtml(mc.authTitle || '当前权限：未登录访客')}</div>
+                <div style="font-size:11px;color:var(--pv-muted);line-height:1.45;">${escapeHtml(mc.authDesc || '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案')}</div>
+              </div>
+            </div>
+            <div class="mp-auth-btns">
+              <div class="mp-auth-btn primary">👤 ${escapeHtml(mc.clientBtnText || '客户账号登录')}</div>
+              <div class="mp-auth-btn outline">🛠️ ${escapeHtml(mc.adminBtnText || '导师工作室登录')}</div>
+            </div>
+            <div style="margin-top:10px;text-align:center;font-size:11.5px;color:var(--pv-accent);font-weight:500;">${escapeHtml(mc.orderLinkText || '尚未立项？前往「服务」页在线下单 ›')}</div>
+          </div>
+          ${mc.showStudioStrip !== false ? `
+            <div class="mp-mine-strip">
+              <span style="font-weight:600;">当前门户：${escapeHtml(draft.navTitle || '岩姐咨询')}</span>
+              <span style="color:var(--pv-accent);font-weight:600;">返回臻言广场 ›</span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      bodyHtml += wrapPreviewSection('mineAuth', '权限与登录', selMine === 'mineAuth', mineAuthInner);
+
+      if (mc.showProfileCard !== false) {
+        const mineProfInner = `
+          <div class="mp-mentor-card">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="mp-avatar-circle">${pvSvg('avatarBust')}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
+                  <span style="font-size:18px;font-weight:600;color:var(--pv-ink);">${escapeHtml(bp.mentorName || '岩姐')}</span>
+                  <span class="mp-mentor-badge">${escapeHtml(bp.mentorBadge || '严选入驻导师')}</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--pv-muted);">${escapeHtml(bp.mentorTitle || '首席商业操盘顾问')}</div>
+              </div>
+            </div>
+            <div class="mp-slogan-line">“${escapeHtml(bp.philosophy || '所有行业都值得用奢侈品思维重做一遍')}”</div>
+            <div class="mp-stats-row" style="margin-top:0;">
+              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat1Num || '100+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat1Tag || '深度陪跑学员')}</div></div>
+              <div class="mp-stat-split"></div>
+              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat2Num || '5倍+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat2Tag || '平均客单提升')}</div></div>
+              <div class="mp-stat-split"></div>
+              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat3Num || '98%')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat3Tag || '交付好评率')}</div></div>
+            </div>
+          </div>
+        `;
+        bodyHtml += wrapPreviewSection('mineProfile', '顾问名片', selMine === 'mineProfile', mineProfInner);
+      }
+
+      const mineMenuInner = `
+        <div class="mp-menu-card">
+          <div class="mp-menu-row">
+            <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">📖 电子宣传单与获客名片</span>
+            <span style="font-size:12px;color:var(--pv-accent);">查看 / 一键转发 <span style="color:#C0B7AC;">›</span></span>
+          </div>
+          <div class="mp-menu-row">
+            <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">💬 官方微信咨询</span>
+            <span style="font-size:12px;color:var(--pv-accent);">${escapeHtml(bp.wechat || 'zhenyan_advisory')} <span style="color:#C0B7AC;">›</span></span>
+          </div>
+          <div class="mp-menu-row">
+            <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">📞 VIP 咨询专线</span>
+            <span style="font-size:12px;color:var(--pv-accent);">${escapeHtml(bp.phone || '13800000001')} <span style="color:#C0B7AC;">›</span></span>
+          </div>
+          ${mc.showPlatformEntries !== false ? `
+            <div class="mp-menu-row">
+              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">✨ 入驻臻言咨询（开通工作室）</span>
+              <span style="font-size:12px;color:var(--pv-accent);">14天免费试用 <span style="color:#C0B7AC;">›</span></span>
+            </div>
+            <div class="mp-menu-row">
+              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">🏛️ 臻言平台总控台（平台方专用）</span>
+              <span style="font-size:12px;color:var(--pv-accent);">开号 / 续费 <span style="color:#C0B7AC;">›</span></span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      bodyHtml += wrapPreviewSection('mineMenu', '服务菜单', selMine === 'mineMenu', mineMenuInner);
+
+      const faqs = mc.faqList || [];
+      const mineFaqInner = `
+        <div>
+          ${mc.showFaq !== false ? `
+            <div class="mp-faq-card">
+              <div style="font-size:14.5px;font-weight:600;color:var(--pv-ink);text-align:center;margin-bottom:10px;letter-spacing:1px;">常 见 问 题 (FAQ)</div>
+              ${faqs.map((f, idx) => `
+                <div class="mp-faq-item js-pv-faq-toggle" data-idx="${idx}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span style="font-size:12.5px;font-weight:500;color:var(--pv-ink);flex:1;">${escapeHtml(f.q)}</span>
+                    <span style="font-size:16px;color:var(--pv-accent);font-weight:700;">${f.open ? '−' : '+'}</span>
+                  </div>
+                  ${f.open ? `<div class="mp-faq-a">${escapeHtml(f.a)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          <div class="mp-copyright">
+            <div>${escapeHtml(draft.navTitle || '岩姐咨询')} · 臻言咨询入驻工作室</div>
+            <div style="letter-spacing:1px;margin-top:2px;">${escapeHtml(bp.brandSubtitle || 'PRIVATE CONSULTING STUDIO')} © 2026</div>
+          </div>
+        </div>
+      `;
+      bodyHtml += wrapPreviewSection('mineFaq', 'FAQ 与版权', selMine === 'mineFaq', mineFaqInner);
     }
+
+    const ccTitle = (draft.casesConfig && draft.casesConfig.tabTitle) || '案例';
+    const lcTitle = (draft.learnConfig && draft.learnConfig.tabTitle) || '学习';
+    const headerTitle = subTab === 'mine'
+      ? `${draft.navTitle || '岩姐咨询'} · 我的`
+      : (subTab === 'cases' ? ccTitle : (subTab === 'learn' ? lcTitle : (draft.navTitle || '岩姐咨询')));
 
     return `
       <div class="phone-shell">
         <div class="phone-viewport theme-${escapeHtml(draft.activeTheme)}">
           <div class="pv-wx-header">
             <div class="pv-status-row">
-              <span>9:41</span>
-              <span style="font-size:10px;opacity:0.75;">5G · 100%</span>
+              <span>9:58</span>
+              <span style="font-size:10px;opacity:0.75;">5G · 84%</span>
             </div>
             <div class="pv-nav-row">
               <span></span>
-              <div class="pv-nav-title">${escapeHtml(draft.navTitle || '我的官网')}</div>
+              <div class="pv-nav-title">${escapeHtml(headerTitle)}</div>
               <div class="pv-wx-capsule"><span>•••</span><span style="opacity:0.35;">|</span><span>◉</span></div>
             </div>
           </div>
           <div class="pv-scroll-body">${bodyHtml}</div>
           <div class="pv-tabbar">
             <button type="button" class="pv-tab-btn ${subTab === 'home' ? 'active' : ''}" data-pvtab="home">${pvSvg('home')}<span>首页</span></button>
-            <button type="button" class="pv-tab-btn ${subTab === 'cases' ? 'active' : ''}" data-pvtab="cases">${pvSvg('cases')}<span>案例</span></button>
-            <button type="button" class="pv-tab-btn ${subTab === 'learn' ? 'active' : ''}" data-pvtab="learn">${pvSvg('learn')}<span>学习</span></button>
+            <button type="button" class="pv-tab-btn ${subTab === 'cases' ? 'active' : ''}" data-pvtab="cases">${pvSvg('cases')}<span>${escapeHtml(ccTitle)}</span></button>
+            <button type="button" class="pv-tab-btn ${subTab === 'learn' ? 'active' : ''}" data-pvtab="learn">${pvSvg('services')}<span>${escapeHtml(lcTitle)}</span></button>
             <button type="button" class="pv-tab-btn ${subTab === 'mine' ? 'active' : ''}" data-pvtab="mine">${pvSvg('mine')}<span>我的</span></button>
           </div>
         </div>
@@ -397,14 +834,14 @@
     `;
   }
 
-  // ==================== 1. 展示：官网装修（3栏可视化工作台） ====================
+  // ==================== 1. 展示：官网装修（1:1 复刻手机端小程序 3栏工作台） ====================
   function renderSiteView(container, ctx) {
     const { state, API, escapeHtml, showToast, copyText, openModal, closeModal } = ctx;
     const draft = ensureSiteDraft(state);
     const tid = ctx.getActiveTenantId();
-    const onlinePublicCount = (state.studioData.products || []).filter(p => p.status === 'online' && p.isPublic).length;
     const featuredCases = (state.studioData.cases || []).filter(c => c.status === 'approved');
-    const selSec = state.acqSiteSelectedSection || 'hero';
+    const selSec = HOME_SECTIONS.some(x => x.key === state.acqSiteSelectedSection) ? state.acqSiteSelectedSection : 'hero';
+    const selMine = MINE_SECTIONS.some(x => x.key === state.acqSiteSelectedMineSection) ? state.acqSiteSelectedMineSection : 'mineAuth';
 
     // 1) 左侧结构轨 / 主题轨
     let railHtml = '';
@@ -435,7 +872,7 @@
         </div>
         <div class="layer-list">
           ${HOME_SECTIONS.map(sec => {
-            const on = sec.toggleKey ? !!draft.homeModules[sec.toggleKey] : true;
+            const on = sec.toggleKey ? draft.homeModules[sec.toggleKey] !== false : true;
             return `
               <div class="layer-item ${selSec === sec.key ? 'active' : ''} js-select-layer" data-sec="${sec.key}">
                 <div class="layer-item-meta">
@@ -453,11 +890,10 @@
           }).join('')}
         </div>
         <div style="margin-top:12px;font-size:11.5px;color:#7a6f64;line-height:1.5;background:#faf7f1;padding:9px 10px;border-radius:8px;">
-          点击此处模块或直接点击中间手机画面，即可在右侧编辑该板块内容。
+          页面样式与手机端小程序完全同步，点击左侧模块或中间画布即可在右侧修改。
         </div>
       `;
     } else if (state.acqSiteSubTab === 'mine') {
-      const selMine = state.acqSiteSelectedMineSection || 'mineHero';
       const mc = draft.mineConfig || {};
       railHtml = `
         <div class="site-rail-head"><span>「我的」页面结构</span><span style="font-size:11px;color:#8d6238;">4个板块</span></div>
@@ -481,15 +917,81 @@
           }).join('')}
         </div>
         <div style="margin-top:12px;font-size:11.5px;color:#7a6f64;line-height:1.5;background:#faf7f1;padding:9px 10px;border-radius:8px;">
-          点击此处模块或中间「我的」手机预览，即可在右侧定制会员卡、快捷入口、顾问名片与转发封面。
+          严格对齐小程序「我的」：登录权限卡、顾问 IP 名片、联系菜单与常见问题 FAQ。
+        </div>
+      `;
+    } else if (state.acqSiteSubTab === 'cases') {
+      const cc = draft.casesConfig || {};
+      const excCount = (cc.excellentCaseIds || []).length;
+      const siteCaseCount = (state.studioData.cases || []).filter(c => c.status === 'approved' && c.featuredOnSite).length;
+      railHtml = `
+        <div class="site-rail-head"><span>案例频道结构</span><span style="font-size:11px;color:#8d6238;">3个模块</span></div>
+        <div class="layer-list">
+          <div class="layer-item active">
+            <div class="layer-item-meta">
+              <div class="layer-item-title">标签栏与搜索</div>
+              <div class="layer-item-sub">底栏名称：${escapeHtml(cc.tabTitle || '案例')}</div>
+            </div>
+            <span style="font-size:11px;color:#a29688;">固定</span>
+          </div>
+          <div class="layer-item">
+            <div class="layer-item-meta">
+              <div class="layer-item-title">${escapeHtml(cc.featuredClientTitle || '优秀学员')}</div>
+              <div class="layer-item-sub">已设 ${excCount} 位优秀学员</div>
+            </div>
+          </div>
+          <div class="layer-item">
+            <div class="layer-item-meta">
+              <div class="layer-item-title">${escapeHtml(cc.successCaseTitle || '成功案例')}</div>
+              <div class="layer-item-sub">官网展示 ${siteCaseCount} 篇案例</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnRailCaseSearch">🔍 预览案例搜索页</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnRailJumpCases">管理案例库 ›</button>
         </div>
       `;
     } else {
-      const subTitles = { cases: '案例频道', learn: '学习频道' };
+      const lc = draft.learnConfig || {};
+      const lTab = state.acqSiteLearnSubTab === 'circle' ? 'circle' : 'study';
+      const studyMode = state.acqSiteLearnPreviewMode === 'owned' ? 'owned' : 'empty';
+      const circleMode = state.acqSiteCirclePreviewMode === 'empty' ? 'empty' : 'joined';
       railHtml = `
-        <div class="site-rail-head"><span>${subTitles[state.acqSiteSubTab] || '频道说明'}</span></div>
-        <div style="font-size:12px;color:#5c5249;line-height:1.65;">
-          当前正在预览手机端「<strong>${subTitles[state.acqSiteSubTab] || ''}</strong>」频道，可在右侧面板直接调整展示规则或跳转对应业务库。
+        <div class="site-rail-head"><span>学习频道结构</span><span style="font-size:11px;color:#8d6238;">2个子页</span></div>
+        <div class="layer-list">
+          <div class="layer-item ${lTab === 'study' ? 'active' : ''} js-rail-learn-tab" data-ltab="study">
+            <div class="layer-item-meta">
+              <div class="layer-item-title">${escapeHtml((lc.study && lc.study.moduleTitle) || '我的学习')}</div>
+              <div class="layer-item-sub">未购推荐 + 产品大厅入口</div>
+            </div>
+            <span style="font-size:11px;color:#8d6238;">子页1</span>
+          </div>
+          <div class="layer-item ${lTab === 'circle' ? 'active' : ''} js-rail-learn-tab" data-ltab="circle">
+            <div class="layer-item-meta">
+              <div class="layer-item-title">${escapeHtml((lc.circle && lc.circle.moduleTitle) || '我的圈子')}</div>
+              <div class="layer-item-sub">已加圈子 + 圈子中心入口</div>
+            </div>
+            <span style="font-size:11px;color:#8d6238;">子页2</span>
+          </div>
+        </div>
+        <div style="margin-top:14px;padding:10px;background:#faf7f1;border-radius:10px;border:1px solid #ece3d5;">
+          <div style="font-size:11.5px;font-weight:700;color:#5c5249;margin-bottom:8px;">当前画布预览状态</div>
+          ${lTab === 'study' ? `
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <button type="button" class="btn btn-sm ${studyMode === 'empty' ? 'btn-primary' : 'btn-outline'} js-switch-preview-mode" data-kind="study" data-mode="empty">未领取（推荐态）</button>
+              <button type="button" class="btn btn-sm ${studyMode === 'owned' ? 'btn-primary' : 'btn-outline'} js-switch-preview-mode" data-kind="study" data-mode="owned">已领取（大厅态）</button>
+            </div>
+          ` : `
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <button type="button" class="btn btn-sm ${circleMode === 'joined' ? 'btn-primary' : 'btn-outline'} js-switch-preview-mode" data-kind="circle" data-mode="joined">已加入（列表态）</button>
+              <button type="button" class="btn btn-sm ${circleMode === 'empty' ? 'btn-primary' : 'btn-outline'} js-switch-preview-mode" data-kind="circle" data-mode="empty">未加入（推荐态）</button>
+            </div>
+          `}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnRailJumpProducts">管理服务产品 ›</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnRailJumpCircles">管理圈子运营 ›</button>
         </div>
       `;
     }
@@ -502,7 +1004,7 @@
         <div class="site-insp-header">
           <div>
             <strong style="font-size:15px;">当前主题：${curTheme.name}</strong>
-            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">即时作用于小程序首页、案例与名片页</div>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">支持实时切换配色并预览小程序效果</div>
           </div>
         </div>
         <div style="display:flex;gap:8px;margin-bottom:14px;">
@@ -510,7 +1012,7 @@
         </div>
         <div style="font-size:12.5px;color:#2e2722;line-height:1.7;margin-bottom:16px;">${curTheme.desc}</div>
         <div class="form-group">
-          <label class="form-label">微信转发封面主标题</label>
+          <label class="form-label">微信转发卡片主标题</label>
           <input id="inspShareTitle" class="form-control" value="${escapeHtml(draft.shareCoverTitle)}" />
         </div>
         <div class="form-group">
@@ -522,197 +1024,360 @@
       if (selSec === 'hero') {
         inspHtml = `
           <div class="site-insp-header">
-            <strong style="font-size:15px;">品牌头图与名片卡</strong>
-            <span class="badge badge-gold">首屏核心</span>
+            <strong style="font-size:15px;">品牌抬头与位置条</strong>
+            <span class="badge badge-gold">首页首屏</span>
           </div>
           <div class="form-group"><label class="form-label">导航标题 / 工作室名称 *</label><input id="siteNavTitle" class="form-control" value="${escapeHtml(draft.navTitle)}" /></div>
-          <div class="form-group"><label class="form-label">首页主标题（支持留白间距）</label><input id="siteBigName" class="form-control" value="${escapeHtml(draft.brandPatch.brandName)}" /></div>
+          <div class="form-group"><label class="form-label">首页大标题（支持空格奢华排版，如「岩 姐 咨 询」）</label><input id="siteBigName" class="form-control" value="${escapeHtml(draft.brandPatch.brandName)}" /></div>
           <div class="form-group"><label class="form-label">英文副标 (Subtitle)</label><input id="siteSubTitle" class="form-control" value="${escapeHtml(draft.brandPatch.brandSubtitle)}" /></div>
-          <div class="two-col-grid">
-            <div class="form-group"><label class="form-label">首席导师姓名 *</label><input id="siteMentor" class="form-control" value="${escapeHtml(draft.brandPatch.mentorName)}" /></div>
-            <div class="form-group"><label class="form-label">导师头衔描述</label><input id="siteMentorTitle" class="form-control" value="${escapeHtml(draft.brandPatch.mentorTitle)}" /></div>
-            <div class="form-group"><label class="form-label">咨询微信</label><input id="siteWechat" class="form-control" value="${escapeHtml(draft.brandPatch.wechat)}" /></div>
-            <div class="form-group"><label class="form-label">咨询热线</label><input id="sitePhone" class="form-control" value="${escapeHtml(draft.brandPatch.phone)}" /></div>
-          </div>
         `;
       } else if (selSec === 'companyIntro') {
         inspHtml = `
           <div class="site-insp-header">
-            <strong style="font-size:15px;">机构介绍（使命 / 愿景 / 理念）</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="companyIntro" ${draft.homeModules.companyIntro ? 'checked' : ''} /><span class="switch-track"></span></label>
+            <strong style="font-size:15px;">使命 / 愿景 / 理念</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="companyIntro" ${draft.homeModules.companyIntro !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
-          <div class="form-group"><label class="form-label">品牌使命 (Mission)</label><textarea id="siteMission" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.mission)}</textarea></div>
-          <div class="form-group"><label class="form-label">品牌愿景 (Vision)</label><textarea id="siteVision" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.vision)}</textarea></div>
-          <div class="form-group"><label class="form-label">核心理念 (Philosophy)</label><textarea id="sitePhil" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.philosophy)}</textarea></div>
+          <div class="form-group"><label class="form-label">使命 (Mission)</label><textarea id="siteMission" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.mission)}</textarea></div>
+          <div class="form-group"><label class="form-label">愿景 (Vision)</label><textarea id="siteVision" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.vision)}</textarea></div>
+          <div class="form-group"><label class="form-label">理念 (Philosophy)</label><textarea id="sitePhil" class="form-control" style="min-height:66px;">${escapeHtml(draft.brandPatch.philosophy)}</textarea></div>
         `;
-      } else if (selSec === 'featuredProducts') {
-        const prods = (state.studioData.products || []).filter(p => p.status === 'online' && p.isPublic);
+      } else if (selSec === 'brochure') {
         inspHtml = `
           <div class="site-insp-header">
-            <strong style="font-size:15px;">精选服务产品</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="featuredProducts" ${draft.homeModules.featuredProducts ? 'checked' : ''} /><span class="switch-track"></span></label>
+            <strong style="font-size:15px;">工作室电子名片横幅</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="brochureBanner" ${draft.homeModules.brochureBanner !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
-          <div style="font-size:12.5px;color:#5c5249;line-height:1.65;margin-bottom:14px;">
-            此处自动同步「服务 → 产品管理」中状态为 <strong>已上架 + 公开发售</strong> 的产品（当前 ${onlinePublicCount} 款）。
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
-            ${prods.map(p => `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 11px;background:#faf7f1;border-radius:8px;font-size:12.5px;">
-                <strong>${escapeHtml(p.name)}</strong>
-                <span style="color:#8d6238;font-weight:700;">¥${Number(p.price || 0).toLocaleString()}</span>
-              </div>
-            `).join('') || '<div style="color:#999;font-size:12px;">暂无公开发售的上架产品</div>'}
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btnJumpProducts" style="width:100%;">前往「服务 → 产品管理」编辑产品 ›</button>
-        `;
-      } else if (selSec === 'brandHonors') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">品牌荣誉背书</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="brandHonors" ${draft.homeModules.brandHonors ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-          <div id="honorsListWrap">
-            ${(draft.honors || []).map((h, idx) => `
-              <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
-                <input class="form-control js-honor-row" data-idx="${idx}" value="${escapeHtml(h)}" style="padding:7px 10px;font-size:13px;" />
-                <button type="button" class="mini-icon-btn js-honor-del" data-idx="${idx}" title="删除">✕</button>
-              </div>
-            `).join('')}
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btnAddHonor">+ 添加一条荣誉背书</button>
-        `;
-      } else if (selSec === 'serviceCompare') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">服务对比矩阵</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="serviceCompare" ${draft.homeModules.serviceCompare ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-          <div>
-            ${(draft.compareRows || []).map((r, idx) => `
-              <div class="compare-edit-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <input class="form-control js-cmp-dim" data-idx="${idx}" placeholder="对比维度" value="${escapeHtml(r.dim)}" style="font-weight:700;padding:5px 8px;font-size:12.5px;width:160px;" />
-                  <button type="button" class="mini-icon-btn js-cmp-del" data-idx="${idx}">删除</button>
-                </div>
-                <input class="form-control js-cmp-norm" data-idx="${idx}" placeholder="传统方式痛点" value="${escapeHtml(r.normal)}" style="padding:6px 8px;font-size:12px;margin-bottom:6px;" />
-                <input class="form-control js-cmp-ours" data-idx="${idx}" placeholder="本工作室交付方案" value="${escapeHtml(r.ours)}" style="padding:6px 8px;font-size:12px;" />
-              </div>
-            `).join('')}
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btnAddCompare">+ 添加对比维度</button>
-        `;
-      } else {
-        inspHtml = `
-          <div class="site-insp-header"><strong style="font-size:15px;">电子宣传单与太阳码</strong></div>
           <div class="form-group"><label class="form-label">电子宣传单主标题</label><input id="siteDocTitle" class="form-control" value="${escapeHtml(draft.brochurePatch.title)}" /></div>
           <div class="form-group"><label class="form-label">欢迎导语</label><textarea id="siteDocGreet" class="form-control" style="min-height:70px;">${escapeHtml(draft.brochurePatch.greeting)}</textarea></div>
-          <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;padding:12px;">
-            <div style="font-size:12px;font-weight:700;margin-bottom:8px;">专属小程序入口与太阳码</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" id="btnInspWxacode">生成工作室太阳码</button>
-              <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyHome">复制首页路径</button>
-              <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyBrochure">复制名片路径</button>
-            </div>
-          </div>
-        `;
-      }
-    } else if (state.acqSiteSubTab === 'cases') {
-      inspHtml = `
-        <div class="site-insp-header">
-          <strong style="font-size:15px;">官网「案例」频道管理</strong>
-          <button type="button" class="btn btn-outline btn-sm" id="btnJumpCases">去案例库 ›</button>
-        </div>
-        <div style="font-size:12px;color:#7a6f64;margin-bottom:10px;">开关已审核案例是否在官网公开展示：</div>
-        ${featuredCases.length === 0 ? '<div style="color:#999;padding:18px;text-align:center;">暂无已审核案例</div>' : featuredCases.map(c => `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #f0e8dc;">
-            <div style="min-width:0;flex:1;">
-              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.title)}</div>
-              <div style="font-size:11.5px;color:#7a6f64;">${escapeHtml(c.nickname)}</div>
-            </div>
-            <label class="switch-toggle">
-              <input type="checkbox" class="js-site-case-feat" data-id="${escapeHtml(c.id)}" ${c.featuredOnSite ? 'checked' : ''} />
-              <span class="switch-track"></span>
-            </label>
-          </div>
-        `).join('')}
-      `;
-    } else if (state.acqSiteSubTab === 'learn') {
-      const products = (state.studioData.products || []).filter(p => p.status === 'online');
-      inspHtml = `
-        <div class="site-insp-header"><strong style="font-size:15px;">官网「学习」频道同步</strong></div>
-        <div style="font-size:12px;color:#7a6f64;margin-bottom:12px;">已上架的产品与活跃圈子自动同步至此频道：</div>
-        ${products.map(p => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;background:#faf7f1;border-radius:8px;margin-bottom:8px;font-size:12.5px;">
-            <strong>${escapeHtml(p.name)}</strong>
-            <span style="color:#8d6238;">${(p.stages || []).length} 阶段</span>
-          </div>
-        `).join('') || '<div style="color:#999;">暂无上架产品</div>'}
-        <button type="button" class="btn btn-outline btn-sm" id="btnJumpProducts" style="width:100%;margin-top:6px;">管理课程与产品 ›</button>
-      `;
-    } else {
-      const selMine = state.acqSiteSelectedMineSection || 'mineHero';
-      const mc = draft.mineConfig || {};
-      if (selMine === 'mineHero') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">会员身份头卡</strong>
-            <span class="badge badge-gold">个人中心首屏</span>
-          </div>
-          <div class="form-group"><label class="form-label">访客态默认标题</label><input id="mineWelcome" class="form-control" value="${escapeHtml(mc.welcomeTitle || '')}" placeholder="如：尊享学员中心" /></div>
-          <div class="form-group"><label class="form-label">会员等级 / 身份徽标</label><input id="mineMemberTag" class="form-control" value="${escapeHtml(mc.memberTag || '')}" placeholder="如：高客单私董会员" /></div>
-          <div class="form-group"><label class="form-label">身份引导副标题</label><textarea id="mineSubtext" class="form-control" style="min-height:66px;">${escapeHtml(mc.memberSubtext || '')}</textarea></div>
-          <div style="font-size:12px;color:#7a6f64;background:#faf7f1;padding:10px;border-radius:8px;line-height:1.6;">
-            卡片下方自动实时展示本工作室的在售课程数（${onlinePublicCount}）、12 大交付板块与活跃圈子数。
-          </div>
-        `;
-      } else if (selMine === 'mineQuick') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">快捷服务入口</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showQuickEntries" ${mc.showQuickEntries !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-          <div style="font-size:12.5px;color:#5c5249;margin-bottom:12px;line-height:1.6;">开启后，客户或学员进入「我的」可一键直达以下四个高频业务空间：</div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div style="padding:9px 11px;background:#faf7f1;border-radius:8px;font-size:12.5px;"><strong>1. 交付空间</strong> — 查看个人 1V1 陪跑进度与交付物</div>
-            <div style="padding:9px 11px;background:#faf7f1;border-radius:8px;font-size:12.5px;"><strong>2. 我的课程</strong> — 学习已购买的课程与视频专栏</div>
-            <div style="padding:9px 11px;background:#faf7f1;border-radius:8px;font-size:12.5px;"><strong>3. 私域圈子</strong> — 进入绑定产品的圈子提问打卡</div>
-            <div style="padding:9px 11px;background:#faf7f1;border-radius:8px;font-size:12.5px;"><strong>4. 预约诊断</strong> — 填写联系方式发起 1V1 咨询预约</div>
-          </div>
-        `;
-      } else if (selMine === 'mineAdvisor') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">专属顾问与名片直连</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showAdvisorCard" ${mc.showAdvisorCard !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-          <div class="form-group"><label class="form-label">电子宣传单主标题</label><input id="siteDocTitle" class="form-control" value="${escapeHtml(draft.brochurePatch.title)}" /></div>
-          <div class="form-group"><label class="form-label">顾问欢迎导语</label><textarea id="siteDocGreet" class="form-control" style="min-height:66px;">${escapeHtml(draft.brochurePatch.greeting)}</textarea></div>
-          <div class="two-col-grid">
-            <div class="form-group"><label class="form-label">咨询微信</label><input id="siteWechat" class="form-control" value="${escapeHtml(draft.brandPatch.wechat)}" /></div>
-            <div class="form-group"><label class="form-label">咨询热线</label><input id="sitePhone" class="form-control" value="${escapeHtml(draft.brandPatch.phone)}" /></div>
-          </div>
-          <div class="form-group"><label class="form-label">服务时段提示</label><input id="mineHotline" class="form-control" value="${escapeHtml(mc.serviceHotlineLabel || '')}" /></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="btnInspWxacode">生成太阳码</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyBrochure">复制电子名片路径</button>
           </div>
         `;
-      } else {
+      } else if (selSec === 'serviceCompare') {
+        const befores = draft.beforeItems || ['客单低', '很辛苦', '不赚钱'];
+        const afters = draft.afterItems || [];
         inspHtml = `
           <div class="site-insp-header">
-            <strong style="font-size:15px;">常用功能与微信转发卡片</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showToolsCard" ${mc.showToolsCard !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+            <strong style="font-size:15px;">服务对比（错层卡）</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="serviceCompare" ${draft.homeModules.serviceCompare !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
+          <div class="form-group">
+            <label class="form-label">左侧「服务前」3 项短标签</label>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+              ${[0, 1, 2].map(i => `<input class="form-control js-before-item" data-idx="${i}" value="${escapeHtml(befores[i] || '')}" style="padding:7px 8px;font-size:12.5px;text-align:center;" />`).join('')}
+            </div>
+          </div>
+          <div style="font-size:12px;font-weight:600;color:#7a6f64;margin-bottom:8px;">右侧「服务后」3 项图标与卖点</div>
+          ${afters.map((it, idx) => `
+            <div class="compare-edit-card">
+              <div style="display:flex;gap:8px;margin-bottom:6px;">
+                <select class="form-control js-after-icon" data-idx="${idx}" style="width:96px;padding:5px 8px;font-size:12px;">
+                  <option value="car" ${it.icon === 'car' ? 'selected' : ''}>车辆图标</option>
+                  <option value="plane" ${it.icon === 'plane' ? 'selected' : ''}>飞机图标</option>
+                  <option value="bell" ${it.icon === 'bell' ? 'selected' : ''}>铃铛图标</option>
+                </select>
+                <input class="form-control js-after-title" data-idx="${idx}" value="${escapeHtml(it.title)}" placeholder="卖点主标题" style="flex:1;padding:5px 8px;font-size:12.5px;font-weight:700;" />
+              </div>
+              <input class="form-control js-after-desc" data-idx="${idx}" value="${escapeHtml(it.desc)}" placeholder="卖点说明" style="padding:6px 8px;font-size:12px;" />
+            </div>
+          `).join('')}
+        `;
+      } else if (selSec === 'mentorCard') {
+        inspHtml = `
+          <div class="site-insp-header">
+            <strong style="font-size:15px;">导师名片与战绩卡</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="mentorCard" ${draft.homeModules.mentorCard !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+          </div>
+          <div class="two-col-grid">
+            <div class="form-group"><label class="form-label">导师姓名 *</label><input id="siteMentor" class="form-control" value="${escapeHtml(draft.brandPatch.mentorName)}" /></div>
+            <div class="form-group"><label class="form-label">导师认证徽章</label><input id="siteMentorBadge" class="form-control" value="${escapeHtml(draft.brandPatch.mentorBadge)}" /></div>
+          </div>
+          <div class="form-group"><label class="form-label">导师头衔描述</label><input id="siteMentorTitle" class="form-control" value="${escapeHtml(draft.brandPatch.mentorTitle)}" /></div>
+          <div class="form-group"><label class="form-label">首页导师金句 (Motto)</label><textarea id="siteMentorMotto" class="form-control" style="min-height:58px;">${escapeHtml(draft.brandPatch.mentorMotto)}</textarea></div>
+          <div style="font-size:12px;font-weight:600;color:#7a6f64;margin-bottom:8px;">3 项战绩数据（同步用于「我的」顾问卡）</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <input id="st1Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Num)}" placeholder="数字1 如 100+" />
+            <input id="st1Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Tag)}" placeholder="标签1" />
+            <input id="st2Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Num)}" placeholder="数字2 如 5倍+" />
+            <input id="st2Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Tag)}" placeholder="标签2" />
+            <input id="st3Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Num)}" placeholder="数字3 如 98%" />
+            <input id="st3Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Tag)}" placeholder="标签3" />
+          </div>
+        `;
+      } else {
+        const cta = draft.ctaBanner || {};
+        inspHtml = `
+          <div class="site-insp-header">
+            <strong style="font-size:15px;">底部预约深色引导卡</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-insp-toggle" data-key="ctaBanner" ${draft.homeModules.ctaBanner !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+          </div>
+          <div class="form-group"><label class="form-label">深色卡片主标题</label><input id="ctaMain" class="form-control" value="${escapeHtml(cta.main || '')}" /></div>
+          <div class="form-group"><label class="form-label">适合人群副标题</label><input id="ctaSub" class="form-control" value="${escapeHtml(cta.sub || '')}" /></div>
+          <div class="form-group"><label class="form-label">金色预约按钮文案</label><input id="ctaBtnTxt" class="form-control" value="${escapeHtml(cta.btnText || '')}" /></div>
+        `;
+      }
+    } else if (state.acqSiteSubTab === 'cases') {
+      const cc = draft.casesConfig || {};
+      const excSet = new Set(cc.excellentCaseIds || []);
+      inspHtml = `
+        <div class="site-insp-header">
+          <strong style="font-size:15px;">案例页配置</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="btnJumpCases">去案例库 ›</button>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-block-title">标签栏</div>
+          <div class="cfg-field-row">
+            <span class="cfg-field-label">导航标题</span>
+            ${renderCounterInput('caseTabTitle', cc.tabTitle || '案例', 2)}
+          </div>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-block-title">优秀客户</div>
+          <div class="cfg-field-row">
+            <span class="cfg-field-label">模块标题</span>
+            ${renderCounterInput('caseFeaturedTitle', cc.featuredClientTitle || '优秀学员', 6)}
+          </div>
+          <div class="cfg-hint-box">此模块主要由企业自行决定哪些客户为优秀，设为优秀的客户将在此处展示，点击可查看该客户名片以及发布过的案例；</div>
+          ${featuredCases.length ? `
+            <div class="cfg-mini-list">
+              <div style="font-size:11.5px;font-weight:600;color:#7a6f64;margin-bottom:6px;">设为优秀学员展示：</div>
+              ${featuredCases.map(c => `
+                <div class="cfg-mini-row">
+                  <span class="cfg-mini-name">${escapeHtml(c.nickname)} · ${escapeHtml(c.title)}</span>
+                  <label class="switch-toggle">
+                    <input type="checkbox" class="js-site-case-excellent" data-id="${escapeHtml(c.id)}" ${excSet.has(c.id) ? 'checked' : ''} />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-block-title">成功案例</div>
+          <div class="cfg-field-row">
+            <span class="cfg-field-label">模块标题</span>
+            ${renderCounterInput('caseSuccessTitle', cc.successCaseTitle || '成功案例', 6)}
+          </div>
+          <div class="cfg-hint-box">客户发布且企业审核通过的案例将会在此处展示。</div>
+          ${featuredCases.length === 0 ? '<div style="color:#999;padding:12px;text-align:center;font-size:12px;">暂无已审核案例</div>' : `
+            <div class="cfg-mini-list">
+              <div style="font-size:11.5px;font-weight:600;color:#7a6f64;margin-bottom:6px;">允许在成功案例区展示：</div>
+              ${featuredCases.map(c => `
+                <div class="cfg-mini-row">
+                  <span class="cfg-mini-name">${escapeHtml(c.title)}</span>
+                  <label class="switch-toggle">
+                    <input type="checkbox" class="js-site-case-feat" data-id="${escapeHtml(c.id)}" ${c.featuredOnSite ? 'checked' : ''} />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    } else if (state.acqSiteSubTab === 'learn') {
+      const lc = draft.learnConfig || {};
+      const st = lc.study || {};
+      const ci = lc.circle || {};
+      const lTab = state.acqSiteLearnSubTab === 'circle' ? 'circle' : 'study';
+      const onlineProducts = (state.studioData.products || []).filter(p => p.status === 'online' && p.isPublic);
+      const activeCircles = (state.studioData.circles || []).filter(c => c.status === 'active');
+
+      const studyModulePreview = `
+        <div class="effect-wireframe">
+          <div style="display:flex;justify-content:space-between;font-size:10px;border-bottom:1px solid #ece3d5;padding-bottom:4px;margin-bottom:6px;">
+            <strong style="border-bottom:2px solid #8d6238;padding-bottom:2px;">我的学习</strong>
+            <span style="color:#9a8f84;">我的圈子</span>
+          </div>
+          <div style="text-align:center;padding:8px 4px;background:#faf7f1;border-radius:6px;font-size:10px;color:#7a6f64;margin-bottom:6px;">您还没有领取任何产品</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:4px;"><strong>为你推荐</strong><span>全部 · 免费 · 付费</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;"><div style="height:26px;background:#e8dfd2;border-radius:4px;"></div><div style="height:26px;background:#e8dfd2;border-radius:4px;"></div></div>
+        </div>
+      `;
+      const studyBtnPreview = `
+        <div class="effect-wireframe">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;"><div style="width:24px;height:24px;background:#dfd3c2;border-radius:4px;"></div><div style="flex:1;height:14px;background:#f3ede3;border-radius:3px;"></div></div>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><div style="width:24px;height:24px;background:#dfd3c2;border-radius:4px;"></div><div style="flex:1;height:14px;background:#f3ede3;border-radius:3px;"></div></div>
+          <div style="border:1px solid #d9cbb8;border-radius:999px;text-align:center;padding:3px;font-size:10px;font-weight:600;color:#5c5249;">▤ ${escapeHtml(st.hallBtnText || '进入产品大厅')}</div>
+        </div>
+      `;
+      const circleModulePreview = `
+        <div class="effect-wireframe">
+          <div style="display:flex;justify-content:space-between;font-size:10px;border-bottom:1px solid #ece3d5;padding-bottom:4px;margin-bottom:6px;">
+            <span style="color:#9a8f84;">我的学习</span>
+            <strong style="border-bottom:2px solid #8d6238;padding-bottom:2px;">我的圈子</strong>
+          </div>
+          <div style="text-align:center;padding:8px 4px;background:#faf7f1;border-radius:6px;font-size:10px;color:#7a6f64;margin-bottom:6px;">您还没有加入任何圈子</div>
+          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">为你推荐</div>
+          <div style="height:22px;background:#f3ede3;border-radius:4px;"></div>
+        </div>
+      `;
+      const circleBtnPreview = `
+        <div class="effect-wireframe">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><div style="width:24px;height:24px;background:#dfd3c2;border-radius:4px;"></div><div style="flex:1;height:16px;background:#f3ede3;border-radius:3px;"></div></div>
+          <div style="background:#8d6238;color:#fff;border-radius:999px;text-align:center;padding:4px;font-size:10px;font-weight:600;">💬 ${escapeHtml(ci.centerBtnText || '前往圈子中心')}</div>
+        </div>
+      `;
+
+      inspHtml = `
+        <div class="site-insp-header">
+          <strong style="font-size:15px;">学习页配置</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="btnJumpProducts">产品与圈子 ›</button>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-block-title">标签栏</div>
+          <div class="cfg-field-row">
+            <span class="cfg-field-label">导航标题</span>
+            ${renderCounterInput('learnTabTitle', lc.tabTitle || '学习', 2)}
+          </div>
+        </div>
+
+        <div class="sub-underline-tabs">
+          <button type="button" class="sub-underline-tab ${lTab === 'study' ? 'active' : ''} js-insp-learn-tab" data-ltab="study">我的学习</button>
+          <button type="button" class="sub-underline-tab ${lTab === 'circle' ? 'active' : ''} js-insp-learn-tab" data-ltab="circle">我的圈子</button>
+        </div>
+
+        ${lTab === 'study' ? `
+          <div class="cfg-block">
+            <div class="cfg-field-row">
+              <span class="cfg-field-label">模块标题</span>
+              ${renderCounterInput('learnStudyTitle', st.moduleTitle || '我的学习', 6)}
+            </div>
+            <div class="cfg-hint-box">此模块主要展示用户领取/购买过的产品服务</div>
+
+            <div class="cfg-field-row" style="margin-top:12px;">
+              <span class="cfg-field-label">模块标题</span>
+              ${renderCounterInput('learnStudyRecTitle', st.recommendTitle || '为你推荐', 6)}
+            </div>
+            ${renderLearnEffectHelp('模块展示效果', '用户未购买产品时，下方推荐展示企业上架的产品', studyModulePreview, 'data-kind="study" data-mode="empty"')}
+
+            <div class="cfg-field-row" style="margin-top:12px;">
+              <span class="cfg-field-label">按钮标题</span>
+              ${renderCounterInput('learnStudyHallBtn', st.hallBtnText || '进入产品大厅', 6)}
+            </div>
+            ${renderLearnEffectHelp('按钮展示效果', '点击将会展示企业创建的所有公开且上架的产品', studyBtnPreview, 'data-kind="study" data-mode="owned"')}
+          </div>
+          <div class="cfg-mini-list">
+            <div style="font-size:11.5px;font-weight:600;color:#7a6f64;margin-bottom:6px;">当前公开上架产品 (${onlineProducts.length})：</div>
+            ${onlineProducts.map(p => `
+              <div class="cfg-mini-row">
+                <span class="cfg-mini-name">${escapeHtml(p.name)}</span>
+                <span style="font-size:12px;color:#8d6238;font-weight:700;">${Number(p.price || 0) > 0 ? `¥${Number(p.price)}` : '免费'}</span>
+              </div>
+            `).join('') || '<div style="font-size:12px;color:#999;">暂无公开上架产品</div>'}
+          </div>
+        ` : `
+          <div class="cfg-block">
+            <div class="cfg-field-row">
+              <span class="cfg-field-label">模块标题</span>
+              ${renderCounterInput('learnCircleTitle', ci.moduleTitle || '我的圈子', 6)}
+            </div>
+            <div class="cfg-hint-box">此模块主要展示用户加入过的讨论圈子</div>
+
+            <div class="cfg-field-row" style="margin-top:12px;">
+              <span class="cfg-field-label">模块标题</span>
+              ${renderCounterInput('learnCircleRecTitle', ci.recommendTitle || '为你推荐', 6)}
+            </div>
+            ${renderLearnEffectHelp('模块展示效果', '用户未加入圈子时，下方推荐展示企业运营中的圈子', circleModulePreview, 'data-kind="circle" data-mode="empty"')}
+
+            <div class="cfg-field-row" style="margin-top:12px;">
+              <span class="cfg-field-label">按钮标题</span>
+              ${renderCounterInput('learnCircleCenterBtn', ci.centerBtnText || '前往圈子中心', 6)}
+            </div>
+            ${renderLearnEffectHelp('按钮展示效果', '点击将会展示企业创建的所有正在运营中的圈子', circleBtnPreview, 'data-kind="circle" data-mode="joined"')}
+          </div>
+          <div class="cfg-mini-list">
+            <div style="font-size:11.5px;font-weight:600;color:#7a6f64;margin-bottom:6px;">当前运营中圈子 (${activeCircles.length})：</div>
+            ${activeCircles.map(c => `
+              <div class="cfg-mini-row">
+                <span class="cfg-mini-name">${escapeHtml(c.name)}</span>
+                <span style="font-size:11.5px;color:#7a6f64;">${Number(c.postCount || 0)}动态 · ${Number(c.memberCount || 0)}人</span>
+              </div>
+            `).join('') || '<div style="font-size:12px;color:#999;">暂无运营中圈子</div>'}
+          </div>
+        `}
+      `;
+    } else {
+      const mc = draft.mineConfig || {};
+      if (selMine === 'mineAuth') {
+        inspHtml = `
+          <div class="site-insp-header">
+            <strong style="font-size:15px;">顶部权限与登录卡</strong>
+            <span class="badge badge-gold">「我的」首屏</span>
+          </div>
+          <div class="form-group"><label class="form-label">未登录访客标题</label><input id="mAuthTitle" class="form-control" value="${escapeHtml(mc.authTitle || '')}" /></div>
+          <div class="form-group"><label class="form-label">隐私保护说明</label><textarea id="mAuthDesc" class="form-control" style="min-height:62px;">${escapeHtml(mc.authDesc || '')}</textarea></div>
+          <div class="two-col-grid">
+            <div class="form-group"><label class="form-label">左按钮文案</label><input id="mClientBtn" class="form-control" value="${escapeHtml(mc.clientBtnText || '')}" /></div>
+            <div class="form-group"><label class="form-label">右按钮文案</label><input id="mAdminBtn" class="form-control" value="${escapeHtml(mc.adminBtnText || '')}" /></div>
+          </div>
+          <div class="form-group"><label class="form-label">底部下单引导文案</label><input id="mOrderLink" class="form-control" value="${escapeHtml(mc.orderLinkText || '')}" /></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 11px;background:#faf7f1;border-radius:8px;">
+            <span style="font-size:12.5px;font-weight:600;">显示「当前门户」提示条</span>
+            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showStudioStrip" ${mc.showStudioStrip !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+          </div>
+        `;
+      } else if (selMine === 'mineProfile') {
+        inspHtml = `
+          <div class="site-insp-header">
+            <strong style="font-size:15px;">首席顾问 IP 名片卡</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showProfileCard" ${mc.showProfileCard !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+          </div>
+          <div class="two-col-grid">
+            <div class="form-group"><label class="form-label">导师姓名 *</label><input id="siteMentor" class="form-control" value="${escapeHtml(draft.brandPatch.mentorName)}" /></div>
+            <div class="form-group"><label class="form-label">认证徽章</label><input id="siteMentorBadge" class="form-control" value="${escapeHtml(draft.brandPatch.mentorBadge)}" /></div>
+          </div>
+          <div class="form-group"><label class="form-label">导师头衔</label><input id="siteMentorTitle" class="form-control" value="${escapeHtml(draft.brandPatch.mentorTitle)}" /></div>
+          <div class="form-group"><label class="form-label">引语（同步首页「理念」）</label><textarea id="sitePhil" class="form-control" style="min-height:58px;">${escapeHtml(draft.brandPatch.philosophy)}</textarea></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <input id="st1Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Num)}" placeholder="数字1" />
+            <input id="st1Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Tag)}" placeholder="标签1" />
+            <input id="st2Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Num)}" placeholder="数字2" />
+            <input id="st2Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Tag)}" placeholder="标签2" />
+            <input id="st3Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Num)}" placeholder="数字3" />
+            <input id="st3Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Tag)}" placeholder="标签3" />
+          </div>
+        `;
+      } else if (selMine === 'mineMenu') {
+        inspHtml = `
+          <div class="site-insp-header"><strong style="font-size:15px;">官方服务与联系菜单</strong></div>
+          <div class="form-group"><label class="form-label">官方微信咨询微信号</label><input id="siteWechat" class="form-control" value="${escapeHtml(draft.brandPatch.wechat)}" /></div>
+          <div class="form-group"><label class="form-label">VIP 咨询专线号码</label><input id="sitePhone" class="form-control" value="${escapeHtml(draft.brandPatch.phone)}" /></div>
           <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#faf7f1;border-radius:8px;margin-bottom:14px;">
-            <span style="font-size:12.5px;font-weight:600;">显示微信转发卡片预览</span>
-            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showSharePreview" ${mc.showSharePreview !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+            <span style="font-size:12.5px;font-weight:600;">显示臻言入驻与总控台入口</span>
+            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showPlatformEntries" ${mc.showPlatformEntries !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
-          <div class="form-group"><label class="form-label">微信转发卡片主标题</label><input id="inspShareTitle" class="form-control" value="${escapeHtml(draft.shareCoverTitle)}" /></div>
-          <div class="form-group"><label class="form-label">微信转发推荐摘要</label><textarea id="inspShareDesc" class="form-control" style="min-height:70px;">${escapeHtml(draft.shareCoverDesc)}</textarea></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="btnInspWxacode">生成太阳码</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyHome">复制首页路径</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnSiteCopyBrochure">复制名片路径</button>
           </div>
+        `;
+      } else {
+        const faqs = mc.faqList || [];
+        inspHtml = `
+          <div class="site-insp-header">
+            <strong style="font-size:15px;">常见问题 FAQ 与版权</strong>
+            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showFaq" ${mc.showFaq !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
+          </div>
+          ${faqs.map((f, idx) => `
+            <div class="compare-edit-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span style="font-size:11.5px;font-weight:700;color:#8d6238;">Q${idx + 1}</span>
+                <button type="button" class="mini-icon-btn js-faq-del" data-idx="${idx}">删除</button>
+              </div>
+              <input class="form-control js-faq-q" data-idx="${idx}" value="${escapeHtml(f.q)}" placeholder="问题标题" style="padding:6px 8px;font-size:12.5px;font-weight:600;margin-bottom:6px;" />
+              <textarea class="form-control js-faq-a" data-idx="${idx}" placeholder="回答内容" style="min-height:58px;padding:6px 8px;font-size:12px;">${escapeHtml(f.a)}</textarea>
+            </div>
+          `).join('')}
+          <button type="button" class="btn btn-outline btn-sm" id="btnAddFaq" style="margin-bottom:14px;">+ 添加一条 FAQ</button>
+          <div class="form-group" style="margin-bottom:0;"><label class="form-label">底部英文版权副标</label><input id="siteSubTitle" class="form-control" value="${escapeHtml(draft.brandPatch.brandSubtitle)}" /></div>
         `;
       }
     }
@@ -727,8 +1392,8 @@
           ${state.acqSiteTopTab === 'content' ? `
             <div class="site-page-tabs" id="siteSubTabs">
               <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'home' ? 'active' : ''}" data-sub="home">首页</button>
-              <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'cases' ? 'active' : ''}" data-sub="cases">案例</button>
-              <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'learn' ? 'active' : ''}" data-sub="learn">学习</button>
+              <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'cases' ? 'active' : ''}" data-sub="cases">${escapeHtml((draft.casesConfig && draft.casesConfig.tabTitle) || '案例')}</button>
+              <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'learn' ? 'active' : ''}" data-sub="learn">${escapeHtml((draft.learnConfig && draft.learnConfig.tabTitle) || '学习')}</button>
               <button type="button" class="site-page-tab ${state.acqSiteSubTab === 'mine' ? 'active' : ''}" data-sub="mine">我的</button>
             </div>
           ` : ''}
@@ -754,6 +1419,16 @@
     function bindPhoneInteractions() {
       const canvas = document.getElementById('sitePhoneCanvas');
       if (!canvas) return;
+      canvas.querySelectorAll('.js-pv-faq-toggle').forEach(el => {
+        el.addEventListener('click', e => {
+          e.stopPropagation();
+          const f = (draft.mineConfig.faqList || [])[Number(el.dataset.idx)];
+          if (f) {
+            f.open = !f.open;
+            refreshCanvasOnly();
+          }
+        });
+      });
       canvas.querySelectorAll('.pv-section').forEach(secEl => {
         secEl.addEventListener('click', () => {
           state.acqSiteTopTab = 'content';
@@ -772,9 +1447,77 @@
         btn.addEventListener('click', () => {
           state.acqSiteTopTab = 'content';
           state.acqSiteSubTab = btn.dataset.pvtab;
+          state.acqSiteCaseSearchOpen = false;
+          state.acqSiteCaseClientDetailId = '';
+          state.acqSiteLearnSubPage = '';
           renderSiteView(container, ctx);
         });
       });
+      // 案例画布交互
+      const openCaseSearch = canvas.querySelector('.js-pv-open-case-search');
+      if (openCaseSearch) openCaseSearch.addEventListener('click', () => { state.acqSiteCaseSearchOpen = true; refreshCanvasOnly(); });
+      const backCase = canvas.querySelector('.js-pv-case-back');
+      if (backCase) backCase.addEventListener('click', () => { state.acqSiteCaseSearchOpen = false; refreshCanvasOnly(); });
+      const caseTypeSel = canvas.querySelector('#pvCaseSearchType');
+      if (caseTypeSel) caseTypeSel.addEventListener('change', () => { state.acqSiteCaseSearchType = caseTypeSel.value; refreshCanvasOnly(); });
+      const caseKwInp = canvas.querySelector('#pvCaseSearchInput');
+      if (caseKwInp) caseKwInp.addEventListener('input', () => {
+        const pos = caseKwInp.selectionStart;
+        state.acqSiteCaseSearchKw = caseKwInp.value;
+        refreshCanvasOnly();
+        const nextInp = document.getElementById('pvCaseSearchInput');
+        if (nextInp) { nextInp.focus(); if (pos != null) nextInp.setSelectionRange(pos, pos); }
+      });
+      canvas.querySelectorAll('.js-pv-search-kw').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteCaseSearchType = 'content';
+        state.acqSiteCaseSearchKw = b.dataset.kw || '';
+        refreshCanvasOnly();
+      }));
+      canvas.querySelectorAll('.js-pv-open-client').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteCaseClientDetailId = b.dataset.id || '';
+        refreshCanvasOnly();
+      }));
+      const backClient = canvas.querySelector('.js-pv-client-back');
+      if (backClient) backClient.addEventListener('click', () => { state.acqSiteCaseClientDetailId = ''; refreshCanvasOnly(); });
+      canvas.querySelectorAll('.js-pv-case-sort').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteCaseSort = b.dataset.sort;
+        refreshCanvasOnly();
+      }));
+      const caseFab = canvas.querySelector('.js-pv-case-fab');
+      if (caseFab) caseFab.addEventListener('click', () => showToast('客户点击「+」提交案例，提交后进入「案例库 → 待审核」'));
+
+      // 学习画布交互
+      canvas.querySelectorAll('.js-pv-learn-tab').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteLearnSubTab = b.dataset.ltab;
+        state.acqSiteLearnSubPage = '';
+        renderSiteView(container, ctx);
+      }));
+      canvas.querySelectorAll('.js-pv-learn-filter').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteLearnPriceFilter = b.dataset.filter;
+        refreshCanvasOnly();
+      }));
+      canvas.querySelectorAll('.js-pv-open-product').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteLearnDetailProductId = b.dataset.id || '';
+        state.acqSiteLearnSubPage = 'productDetail';
+        refreshCanvasOnly();
+      }));
+      const backLearn = canvas.querySelector('.js-pv-learn-back');
+      if (backLearn) backLearn.addEventListener('click', () => { state.acqSiteLearnSubPage = ''; refreshCanvasOnly(); });
+      const jumpCircle = canvas.querySelector('.js-pv-jump-circle');
+      if (jumpCircle) jumpCircle.addEventListener('click', () => {
+        state.acqSiteLearnSubPage = '';
+        state.acqSiteLearnSubTab = 'circle';
+        renderSiteView(container, ctx);
+      });
+      canvas.querySelectorAll('.js-pv-contact-teacher').forEach(b => b.addEventListener('click', () => {
+        showToast(`客服微信：${(draft.brandPatch && draft.brandPatch.wechat) || 'zhenyan_advisory'}`);
+      }));
+      const openHall = canvas.querySelector('.js-pv-open-hall');
+      if (openHall) openHall.addEventListener('click', () => { state.acqSiteLearnSubPage = 'productHall'; refreshCanvasOnly(); });
+      canvas.querySelectorAll('.js-pv-open-circle-center').forEach(b => b.addEventListener('click', () => {
+        state.acqSiteLearnSubPage = 'circleCenter';
+        refreshCanvasOnly();
+      }));
     }
 
     function refreshCanvasOnly() {
@@ -796,7 +1539,28 @@
     }));
     container.querySelectorAll('#siteSubTabs .site-page-tab').forEach(b => b.addEventListener('click', () => {
       state.acqSiteSubTab = b.dataset.sub;
+      state.acqSiteCaseSearchOpen = false;
+      state.acqSiteCaseClientDetailId = '';
+      state.acqSiteLearnSubPage = '';
       renderSiteView(container, ctx);
+    }));
+    container.querySelectorAll('.js-insp-learn-tab, .js-rail-learn-tab').forEach(b => b.addEventListener('click', () => {
+      state.acqSiteLearnSubTab = b.dataset.ltab;
+      state.acqSiteLearnSubPage = '';
+      renderSiteView(container, ctx);
+    }));
+    container.querySelectorAll('.js-switch-preview-mode').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.kind === 'study') state.acqSiteLearnPreviewMode = b.dataset.mode;
+      else state.acqSiteCirclePreviewMode = b.dataset.mode;
+      state.acqSiteLearnSubPage = '';
+      renderSiteView(container, ctx);
+    }));
+    container.querySelectorAll('.js-effect-help-btn').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const wrap = b.closest('.effect-help-wrap');
+      const wasOpen = wrap && wrap.classList.contains('open');
+      container.querySelectorAll('.effect-help-wrap.open').forEach(x => x.classList.remove('open'));
+      if (wrap && !wasOpen) wrap.classList.add('open');
     }));
     container.querySelectorAll('.js-pick-theme').forEach(card => card.addEventListener('click', () => {
       draft.activeTheme = card.dataset.theme;
@@ -833,7 +1597,15 @@
     bindInsp('siteBigName', el => { draft.brandPatch.brandName = el.value; });
     bindInsp('siteSubTitle', el => { draft.brandPatch.brandSubtitle = el.value; });
     bindInsp('siteMentor', el => { draft.brandPatch.mentorName = el.value; });
+    bindInsp('siteMentorBadge', el => { draft.brandPatch.mentorBadge = el.value; });
     bindInsp('siteMentorTitle', el => { draft.brandPatch.mentorTitle = el.value; });
+    bindInsp('siteMentorMotto', el => { draft.brandPatch.mentorMotto = el.value; });
+    bindInsp('st1Num', el => { draft.brandPatch.stat1Num = el.value; });
+    bindInsp('st1Tag', el => { draft.brandPatch.stat1Tag = el.value; });
+    bindInsp('st2Num', el => { draft.brandPatch.stat2Num = el.value; });
+    bindInsp('st2Tag', el => { draft.brandPatch.stat2Tag = el.value; });
+    bindInsp('st3Num', el => { draft.brandPatch.stat3Num = el.value; });
+    bindInsp('st3Tag', el => { draft.brandPatch.stat3Tag = el.value; });
     bindInsp('siteWechat', el => { draft.brandPatch.wechat = el.value; });
     bindInsp('sitePhone', el => { draft.brandPatch.phone = el.value; });
     bindInsp('siteMission', el => { draft.brandPatch.mission = el.value; });
@@ -841,40 +1613,94 @@
     bindInsp('sitePhil', el => { draft.brandPatch.philosophy = el.value; });
     bindInsp('siteDocTitle', el => { draft.brochurePatch.title = el.value; });
     bindInsp('siteDocGreet', el => { draft.brochurePatch.greeting = el.value; });
+    bindInsp('ctaMain', el => { draft.ctaBanner.main = el.value; });
+    bindInsp('ctaSub', el => { draft.ctaBanner.sub = el.value; });
+    bindInsp('ctaBtnTxt', el => { draft.ctaBanner.btnText = el.value; });
     bindInsp('inspShareTitle', el => { draft.shareCoverTitle = el.value; });
     bindInsp('inspShareDesc', el => { draft.shareCoverDesc = el.value; });
-    bindInsp('mineWelcome', el => { draft.mineConfig.welcomeTitle = el.value; });
-    bindInsp('mineMemberTag', el => { draft.mineConfig.memberTag = el.value; });
-    bindInsp('mineSubtext', el => { draft.mineConfig.memberSubtext = el.value; });
-    bindInsp('mineHotline', el => { draft.mineConfig.serviceHotlineLabel = el.value; });
+    bindInsp('mAuthTitle', el => { draft.mineConfig.authTitle = el.value; });
+    bindInsp('mAuthDesc', el => { draft.mineConfig.authDesc = el.value; });
+    bindInsp('mClientBtn', el => { draft.mineConfig.clientBtnText = el.value; });
+    bindInsp('mAdminBtn', el => { draft.mineConfig.adminBtnText = el.value; });
+    bindInsp('mOrderLink', el => { draft.mineConfig.orderLinkText = el.value; });
 
-    container.querySelectorAll('.js-honor-row').forEach(inp => inp.addEventListener('input', () => {
-      draft.honors[Number(inp.dataset.idx)] = inp.value;
+    function bindCounterInput(id, maxLen, assignFn, syncTopTabBtnSub) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const v = String(el.value || '').slice(0, maxLen);
+        assignFn(v);
+        const cntEl = el.parentElement && el.parentElement.querySelector('.input-counter');
+        if (cntEl) cntEl.textContent = `${v.length}/${maxLen}`;
+        if (syncTopTabBtnSub) {
+          const tabBtn = container.querySelector(`#siteSubTabs .site-page-tab[data-sub="${syncTopTabBtnSub}"]`);
+          if (tabBtn) tabBtn.textContent = v || (syncTopTabBtnSub === 'cases' ? '案例' : '学习');
+        }
+        refreshCanvasOnly();
+      });
+    }
+    bindCounterInput('caseTabTitle', 2, v => { draft.casesConfig.tabTitle = v; }, 'cases');
+    bindCounterInput('caseFeaturedTitle', 6, v => { draft.casesConfig.featuredClientTitle = v; });
+    bindCounterInput('caseSuccessTitle', 6, v => { draft.casesConfig.successCaseTitle = v; });
+    bindCounterInput('learnTabTitle', 2, v => { draft.learnConfig.tabTitle = v; }, 'learn');
+    bindCounterInput('learnStudyTitle', 6, v => { draft.learnConfig.study.moduleTitle = v; });
+    bindCounterInput('learnStudyRecTitle', 6, v => { draft.learnConfig.study.recommendTitle = v; });
+    bindCounterInput('learnStudyHallBtn', 6, v => { draft.learnConfig.study.hallBtnText = v; });
+    bindCounterInput('learnCircleTitle', 6, v => { draft.learnConfig.circle.moduleTitle = v; });
+    bindCounterInput('learnCircleRecTitle', 6, v => { draft.learnConfig.circle.recommendTitle = v; });
+    bindCounterInput('learnCircleCenterBtn', 6, v => { draft.learnConfig.circle.centerBtnText = v; });
+
+    container.querySelectorAll('.js-site-case-excellent').forEach(chk => chk.addEventListener('change', () => {
+      const id = chk.dataset.id;
+      const list = new Set(draft.casesConfig.excellentCaseIds || []);
+      if (chk.checked) list.add(id); else list.delete(id);
+      draft.casesConfig.excellentCaseIds = Array.from(list);
+      state.acqSiteDirty = true;
+      renderSiteView(container, ctx);
+    }));
+
+    const railCaseSearch = document.getElementById('btnRailCaseSearch');
+    if (railCaseSearch) railCaseSearch.addEventListener('click', () => { state.acqSiteCaseSearchOpen = true; refreshCanvasOnly(); });
+    const railJumpCases = document.getElementById('btnRailJumpCases');
+    if (railJumpCases) railJumpCases.addEventListener('click', () => { state.view = 'acq_cases_all'; ctx.renderShell(); });
+    const railJumpProd = document.getElementById('btnRailJumpProducts');
+    if (railJumpProd) railJumpProd.addEventListener('click', () => { state.studioModule = 'service'; state.view = 'svc_products'; ctx.renderShell(); });
+    const railJumpCir = document.getElementById('btnRailJumpCircles');
+    if (railJumpCir) railJumpCir.addEventListener('click', () => { state.studioModule = 'service'; state.view = 'svc_circles'; ctx.renderShell(); });
+
+    container.querySelectorAll('.js-before-item').forEach(inp => inp.addEventListener('input', () => {
+      draft.beforeItems[Number(inp.dataset.idx)] = inp.value;
       refreshCanvasOnly();
     }));
-    container.querySelectorAll('.js-honor-del').forEach(b => b.addEventListener('click', () => {
-      draft.honors.splice(Number(b.dataset.idx), 1);
-      state.acqSiteDirty = true;
-      renderSiteView(container, ctx);
+    container.querySelectorAll('.js-after-icon').forEach(sel => sel.addEventListener('change', () => {
+      draft.afterItems[Number(sel.dataset.idx)].icon = sel.value;
+      refreshCanvasOnly();
     }));
-    const addHonorBtn = document.getElementById('btnAddHonor');
-    if (addHonorBtn) addHonorBtn.addEventListener('click', () => {
-      draft.honors.push('新增行业标杆认证荣誉');
-      state.acqSiteDirty = true;
-      renderSiteView(container, ctx);
-    });
+    container.querySelectorAll('.js-after-title').forEach(inp => inp.addEventListener('input', () => {
+      draft.afterItems[Number(inp.dataset.idx)].title = inp.value;
+      refreshCanvasOnly();
+    }));
+    container.querySelectorAll('.js-after-desc').forEach(inp => inp.addEventListener('input', () => {
+      draft.afterItems[Number(inp.dataset.idx)].desc = inp.value;
+      refreshCanvasOnly();
+    }));
 
-    container.querySelectorAll('.js-cmp-dim').forEach(inp => inp.addEventListener('input', () => { draft.compareRows[Number(inp.dataset.idx)].dim = inp.value; refreshCanvasOnly(); }));
-    container.querySelectorAll('.js-cmp-norm').forEach(inp => inp.addEventListener('input', () => { draft.compareRows[Number(inp.dataset.idx)].normal = inp.value; refreshCanvasOnly(); }));
-    container.querySelectorAll('.js-cmp-ours').forEach(inp => inp.addEventListener('input', () => { draft.compareRows[Number(inp.dataset.idx)].ours = inp.value; refreshCanvasOnly(); }));
-    container.querySelectorAll('.js-cmp-del').forEach(b => b.addEventListener('click', () => {
-      draft.compareRows.splice(Number(b.dataset.idx), 1);
+    container.querySelectorAll('.js-faq-q').forEach(inp => inp.addEventListener('input', () => {
+      draft.mineConfig.faqList[Number(inp.dataset.idx)].q = inp.value;
+      refreshCanvasOnly();
+    }));
+    container.querySelectorAll('.js-faq-a').forEach(inp => inp.addEventListener('input', () => {
+      draft.mineConfig.faqList[Number(inp.dataset.idx)].a = inp.value;
+      refreshCanvasOnly();
+    }));
+    container.querySelectorAll('.js-faq-del').forEach(b => b.addEventListener('click', () => {
+      draft.mineConfig.faqList.splice(Number(b.dataset.idx), 1);
       state.acqSiteDirty = true;
       renderSiteView(container, ctx);
     }));
-    const addCmpBtn = document.getElementById('btnAddCompare');
-    if (addCmpBtn) addCmpBtn.addEventListener('click', () => {
-      draft.compareRows.push({ dim: '新对比维度', normal: '传统做法痛点', ours: '本工作室高定交付' });
+    const addFaqBtn = document.getElementById('btnAddFaq');
+    if (addFaqBtn) addFaqBtn.addEventListener('click', () => {
+      draft.mineConfig.faqList.push({ q: '新常见问题标题？', a: '在此填写详细解答说明。', open: true });
       state.acqSiteDirty = true;
       renderSiteView(container, ctx);
     });
@@ -930,10 +1756,15 @@
             shareCoverTitle: draft.shareCoverTitle,
             shareCoverDesc: draft.shareCoverDesc,
             homeModules: draft.homeModules,
+            beforeItems: draft.beforeItems,
+            afterItems: draft.afterItems,
+            ctaBanner: draft.ctaBanner,
             honors: draft.honors.map(s => String(s || '').trim()).filter(Boolean),
             compareRows: draft.compareRows,
             tabConfig: draft.tabConfig,
-            mineConfig: draft.mineConfig
+            mineConfig: draft.mineConfig,
+            casesConfig: draft.casesConfig,
+            learnConfig: draft.learnConfig
           },
           brandPatch: draft.brandPatch,
           brochurePatch: draft.brochurePatch

@@ -1,5 +1,5 @@
 <!-- pages/mine/mine.wxml -->
-<view class="container mine-container">
+<view class="container mine-container {{themeClass}}">
   <!-- 顶部身份与登录状态卡片（始终展示当前权限与「客户手机号登录 / 顾问后台登录」切换按钮） -->
   <view class="auth-status-card luxury-card">
     <!-- 状态 1：未登录访客 -->
@@ -7,9 +7,9 @@
       <view class="auth-avatar guest">🔒</view>
       <view class="auth-info">
         <view class="auth-name-line">
-          <text class="auth-title">当前权限：未登录访客</text>
+          <text class="auth-title">{{(!brand.isPlatformDefault && mineConfig.authTitle) ? mineConfig.authTitle : '当前权限：未登录访客'}}</text>
         </view>
-        <text class="auth-desc">为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案</text>
+        <text class="auth-desc">{{(!brand.isPlatformDefault && mineConfig.authDesc) ? mineConfig.authDesc : '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案'}}</text>
       </view>
     </view>
 
@@ -42,20 +42,20 @@
     <!-- 未登录时显示统一的账号登录入口 -->
     <view class="auth-btn-group" wx:if="{{auth.role === 'guest'}}">
       <view class="auth-action-btn primary" bindtap="openLoginModal" data-mode="client">
-        👤 客户账号登录
+        👤 {{(!brand.isPlatformDefault && mineConfig.clientBtnText) ? mineConfig.clientBtnText : '客户账号登录'}}
       </view>
       <view class="auth-action-btn admin-outline" bindtap="openLoginModal" data-mode="admin">
-        🛠️ 导师工作室登录
+        🛠️ {{(!brand.isPlatformDefault && mineConfig.adminBtnText) ? mineConfig.adminBtnText : '导师工作室登录'}}
       </view>
     </view>
     <view class="top-order-link" wx:if="{{auth.role === 'guest'}}" bindtap="goToServices">
-      尚未立项？前往「服务」页在线下单 ›
+      {{(!brand.isPlatformDefault && mineConfig.orderLinkText) ? mineConfig.orderLinkText : '尚未立项？前往「服务」页在线下单 ›'}}
     </view>
   </view>
 
   <!-- 当前访问的工作室 + 臻言平台入驻入口 -->
-  <view class="studio-strip">
-    <text class="ss-txt">{{brand.isPlatformDefault ? '当前位置：臻言咨询平台广场' : ('当前门户：' + brand.navTitle)}}</text>
+  <view class="studio-strip" wx:if="{{brand.isPlatformDefault || mineConfig.showStudioStrip !== false}}">
+    <text class="ss-txt">{{brand.isPlatformDefault ? '当前位置：臻言咨询平台广场' : ('当前门户：' + (siteConfig.navTitle || brand.navTitle))}}</text>
     <text class="ss-open" bindtap="exitStudioToPlatform" wx:if="{{!brand.isPlatformDefault && auth.role !== 'admin'}}">返回臻言广场 ›</text>
     <text class="ss-open" bindtap="goToRegister" wx:elif="{{brand.isPlatformDefault}}">入驻臻言 ›</text>
   </view>
@@ -140,7 +140,7 @@
   </view>
 
   <!-- 首席顾问 IP 名片（仅在进入具体某位导师的工作室后展示，平台中性态隐藏个人名片） -->
-  <view class="profile-card luxury-card" wx:if="{{!brand.isPlatformDefault}}">
+  <view class="profile-card luxury-card" wx:if="{{!brand.isPlatformDefault && mineConfig.showProfileCard !== false}}">
     <view class="profile-top">
       <image class="avatar-img" src="/images/avatar.png" mode="aspectFill"></image>
       <view class="profile-main">
@@ -210,9 +210,9 @@
       </view>
     </view>
 
-    <view class="menu-divider"></view>
+    <view class="menu-divider" wx:if="{{brand.isPlatformDefault || mineConfig.showPlatformEntries !== false}}"></view>
 
-    <view class="menu-row" bindtap="goToRegister">
+    <view class="menu-row" bindtap="goToRegister" wx:if="{{brand.isPlatformDefault || mineConfig.showPlatformEntries !== false}}">
       <view class="menu-left">
         <text class="menu-icon">✨</text>
         <text class="menu-label">入驻臻言咨询（开通工作室）</text>
@@ -223,9 +223,9 @@
       </view>
     </view>
 
-    <view class="menu-divider"></view>
+    <view class="menu-divider" wx:if="{{brand.isPlatformDefault || mineConfig.showPlatformEntries !== false}}"></view>
 
-    <view class="menu-row" bindtap="goToPlatform">
+    <view class="menu-row" bindtap="goToPlatform" wx:if="{{brand.isPlatformDefault || mineConfig.showPlatformEntries !== false}}">
       <view class="menu-left">
         <text class="menu-icon">🏛️</text>
         <text class="menu-label">臻言平台总控台（平台方专用）</text>
@@ -264,7 +264,7 @@
   </view>
 
   <!-- 常见问题 FAQ -->
-  <view class="faq-block luxury-card">
+  <view class="faq-block luxury-card" wx:if="{{(brand.isPlatformDefault || mineConfig.showFaq !== false) && faqList.length > 0}}">
     <text class="faq-title">常 见 问 题 (FAQ)</text>
     <view class="faq-list">
       <view class="faq-item" wx:for="{{faqList}}" wx:key="q" bindtap="toggleFaq" data-index="{{index}}">
@@ -279,7 +279,7 @@
 
   <!-- 版权信息 -->
   <view class="copyright-bar">
-    <text>{{brand.isPlatformDefault ? '臻言咨询 · 商业顾问服务平台' : (brand.navTitle + ' · 臻言咨询入驻工作室')}}</text>
+    <text>{{brand.isPlatformDefault ? '臻言咨询 · 商业顾问服务平台' : ((siteConfig.navTitle || brand.navTitle) + ' · 臻言咨询入驻工作室')}}</text>
     <text class="copyright-en">{{brand.brandSubtitle}} © 2026</text>
   </view>
 

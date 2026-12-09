@@ -12,6 +12,11 @@ const CURRENT_TENANT_KEY = 'yj_saas_current_tenant_v1';
 const BRAND_KEY_PREFIX = 'yj_saas_brand_';
 const CLIENT_PASSWORDS_KEY = 'yj_saas_client_passwords_v1';
 const BROCHURE_KEY_PREFIX = 'yj_saas_brochure_';
+const SITE_KEY_PREFIX = 'yj_saas_site_';
+const STUDIO_CASES_KEY = 'yj_saas_studio_cases_v1';
+const STUDIO_PRODUCTS_KEY = 'yj_saas_studio_products_v1';
+const STUDIO_CIRCLES_KEY = 'yj_saas_studio_circles_v1';
+const JOINED_CIRCLES_KEY = 'yj_saas_joined_circles_v1';
 const PLATFORM_PASSCODE = '9999'; // 平台方（您本人）超级管理员口令
 const DEFAULT_TENANT_ID = 'tenant_yanjie';
 const TRIAL_DAYS = 14;
@@ -99,22 +104,55 @@ function syncFromCloud() {
     if (!res || !res.ok || !res.data) {
       return { ok: false, source: 'local' };
     }
-    const { tenants: cloudTenants, projects: cloudProjects } = res.data;
+    const {
+      tenants: cloudTenants,
+      projects: cloudProjects,
+      cases: cloudCases,
+      products: cloudProducts,
+      circles: cloudCircles
+    } = res.data;
     if (Array.isArray(cloudTenants) && cloudTenants.length > 0) {
       const cleanTenants = cloudTenants.map(t => {
-        if (t.brandConfig && t.brandConfig.brandName) {
-          wx.setStorageSync(brandKey(t.tenantId), t.brandConfig);
+        if (t.brandConfig && typeof t.brandConfig === 'object') {
+          const existingBrand = wx.getStorageSync(brandKey(t.tenantId));
+          const preset = INDUSTRY_PRESETS[t.brandConfig.presetKey || t.presetKey || 'yanjie'] || INDUSTRY_PRESETS.yanjie;
+          const baseBrand = (existingBrand && existingBrand.brandName) ? existingBrand : JSON.parse(JSON.stringify(preset));
+          const mergedBrand = {
+            ...baseBrand,
+            ...t.brandConfig,
+            brandName: t.brandConfig.brandName || baseBrand.brandName,
+            services: Array.isArray(t.brandConfig.services) && t.brandConfig.services.length
+              ? t.brandConfig.services
+              : (baseBrand.services || preset.services),
+            cases: Array.isArray(t.brandConfig.cases) && t.brandConfig.cases.length
+              ? t.brandConfig.cases
+              : (baseBrand.cases || preset.cases)
+          };
+          wx.setStorageSync(brandKey(t.tenantId), mergedBrand);
         }
         if (t.brochureConfig && t.brochureConfig.title) {
           wx.setStorageSync(brochureKey(t.tenantId), t.brochureConfig);
         }
+        if (t.siteConfig && typeof t.siteConfig === 'object') {
+          wx.setStorageSync(siteKey(t.tenantId), t.siteConfig);
+        }
         const copy = { ...t };
         delete copy.brandConfig;
         delete copy.brochureConfig;
+        delete copy.siteConfig;
         delete copy.password;
         return copy;
       });
       wx.setStorageSync(TENANTS_KEY, cleanTenants);
+    }
+    if (Array.isArray(cloudCases)) {
+      wx.setStorageSync(STUDIO_CASES_KEY, cloudCases);
+    }
+    if (Array.isArray(cloudProducts)) {
+      wx.setStorageSync(STUDIO_PRODUCTS_KEY, cloudProducts);
+    }
+    if (Array.isArray(cloudCircles)) {
+      wx.setStorageSync(STUDIO_CIRCLES_KEY, cloudCircles);
     }
     if (res.session && res.session.role) {
       wx.setStorageSync(AUTH_KEY, res.session);
@@ -544,18 +582,333 @@ function brandKey(tenantId) {
   return BRAND_KEY_PREFIX + tenantId;
 }
 
+function siteKey(tenantId) {
+  return SITE_KEY_PREFIX + tenantId;
+}
+
+const SITE_THEME_PALETTES = {
+  gold_luxury: {
+    navBg: '#E7D5BF',
+    frontColor: '#000000',
+    pageBg: '#F8F6F2',
+    tabColor: '#888888',
+    tabSelectedColor: '#8D6238',
+    tabBg: '#FFFFFF',
+    tabBorder: 'black'
+  },
+  ivory_minimal: {
+    navBg: '#FFFFFF',
+    frontColor: '#000000',
+    pageBg: '#FFFFFF',
+    tabColor: '#8C8B87',
+    tabSelectedColor: '#6E5840',
+    tabBg: '#FFFFFF',
+    tabBorder: 'black'
+  },
+  obsidian_pro: {
+    navBg: '#1A1613',
+    frontColor: '#ffffff',
+    pageBg: '#13110F',
+    tabColor: '#8C8175',
+    tabSelectedColor: '#DFB676',
+    tabBg: '#181512',
+    tabBorder: 'white'
+  },
+  celadon_atelier: {
+    navBg: '#DCE7E0',
+    frontColor: '#000000',
+    pageBg: '#F3F6F4',
+    tabColor: '#7D8E88',
+    tabSelectedColor: '#225447',
+    tabBg: '#FFFFFF',
+    tabBorder: 'black'
+  }
+};
+
+const DEFAULT_SITE_FAQ_LIST = [
+  {
+    q: '我的商业咨询记录和交付方案会被其他人看到吗？',
+    a: '绝对不会！系统实行「工作室隔离 + 一客一档」双重加密隔离。未登录访客无法查看任何项目；您使用下单手机号登录后，仅能查阅您本人名下的咨询过程与交付方案，其他客户与其他工作室均无法访问。',
+    open: true
+  },
+  {
+    q: '导师入驻需要自己注册微信小程序和买服务器吗？',
+    a: '完全不需要！导师只需在小程序内开通一个工作室账号（10秒即开），即可拥有独立品牌门户、套餐定价、案例库与交付后台，并支持生成专属分享链接发送给自己的客户。',
+    open: false
+  },
+  {
+    q: '下单立项后如何查看每次咨询过程与交付结果？',
+    a: '您在线下单后系统会自动绑定您的手机号并开通「专属咨询交付空间」，点击上方订单即可查看 5 步里程碑进度、每次咨询的痛点诊断与破局方案、课后行动打卡清单以及阶段交付文档。',
+    open: false
+  }
+];
+
+function buildDefaultSiteConfig(brand) {
+  const b = brand || PLATFORM_DEFAULT_BRAND;
+  const isPlat = !!(b && b.isPlatformDefault);
+  return {
+    enabled: true,
+    navTitle: b.navTitle || '咨询工作室',
+    activeTheme: 'gold_luxury',
+    shareCoverTitle: `${b.navTitle || '工作室'} · ${b.philosophy || '商业咨询与交付主页'}`,
+    shareCoverDesc: b.philosophy || '',
+    homeModules: {
+      companyIntro: true,
+      brochureBanner: true,
+      serviceCompare: true,
+      mentorCard: true,
+      ctaBanner: true
+    },
+    beforeItems: ['客单低', '很辛苦', '不赚钱'],
+    afterItems: [
+      { icon: 'car', iconSrc: '/images/icons/car.png', title: '亿万营销', desc: '高客单的销售体系打造' },
+      { icon: 'plane', iconSrc: '/images/icons/plane.png', title: '奢侈品全案', desc: '10倍利润商业模式操盘' },
+      { icon: 'bell', iconSrc: '/images/icons/bell.png', title: '战略股东', desc: '千万级组织搭建和运作' }
+    ],
+    ctaBanner: {
+      main: '打破低客单内卷，重构你的商业底盘',
+      sub: '仅限创始人 / 转型期企业主 / 高净值IP申请',
+      btnText: '预约 1V1 深度问诊'
+    },
+    mineConfig: {
+      authTitle: '当前权限：未登录访客',
+      authDesc: '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案',
+      clientBtnText: '客户账号登录',
+      adminBtnText: '导师工作室登录',
+      orderLinkText: '尚未立项？前往「服务」页在线下单 ›',
+      showStudioStrip: true,
+      showProfileCard: true,
+      showPlatformEntries: true,
+      showFaq: true,
+      faqList: JSON.parse(JSON.stringify(DEFAULT_SITE_FAQ_LIST))
+    },
+    casesConfig: {
+      tabTitle: '案例',
+      featuredClientTitle: '优秀学员',
+      successCaseTitle: '成功案例',
+      excellentCaseIds: []
+    },
+    learnConfig: {
+      tabTitle: isPlat ? '服务' : '学习',
+      study: {
+        moduleTitle: '我的学习',
+        recommendTitle: '为你推荐',
+        hallBtnText: '进入产品大厅'
+      },
+      circle: {
+        moduleTitle: '我的圈子',
+        recommendTitle: '为你推荐',
+        centerBtnText: '前往圈子中心'
+      }
+    }
+  };
+}
+
+function getSiteConfig(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  const brand = getBrandConfig(id);
+  const defaults = buildDefaultSiteConfig(brand);
+  if (!id) {
+    return defaults;
+  }
+  const saved = wx.getStorageSync(siteKey(id));
+  if (!saved || typeof saved !== 'object') {
+    return defaults;
+  }
+  const themeKey = SITE_THEME_PALETTES[saved.activeTheme] ? saved.activeTheme : defaults.activeTheme;
+  const rawBefore = Array.isArray(saved.beforeItems) && saved.beforeItems.length ? saved.beforeItems : defaults.beforeItems;
+  const rawAfter = Array.isArray(saved.afterItems) && saved.afterItems.length ? saved.afterItems : defaults.afterItems;
+  const sm = saved.homeModules || {};
+  const mc = saved.mineConfig || {};
+  const rawFaq = Array.isArray(mc.faqList) && mc.faqList.length ? mc.faqList : defaults.mineConfig.faqList;
+  const cc = saved.casesConfig || {};
+  const lc = saved.learnConfig || {};
+  const lStudy = { ...defaults.learnConfig.study, ...(lc.study || {}) };
+  const lCircle = { ...defaults.learnConfig.circle, ...(lc.circle || {}) };
+
+  return {
+    ...defaults,
+    ...saved,
+    enabled: saved.enabled !== false,
+    navTitle: saved.navTitle || defaults.navTitle,
+    activeTheme: themeKey,
+    homeModules: {
+      companyIntro: sm.companyIntro !== false,
+      brochureBanner: sm.brochureBanner !== false,
+      serviceCompare: sm.serviceCompare !== false,
+      mentorCard: sm.mentorCard !== false,
+      ctaBanner: sm.ctaBanner !== false
+    },
+    beforeItems: rawBefore.map(s => String(s || '').trim()).filter(Boolean),
+    afterItems: rawAfter.map(it => {
+      const validIcon = ['car', 'plane', 'bell'].includes(it && it.icon) ? it.icon : 'car';
+      return {
+        icon: validIcon,
+        iconSrc: `/images/icons/${validIcon}.png`,
+        title: String((it && it.title) || '').trim(),
+        desc: String((it && it.desc) || '').trim()
+      };
+    }).filter(it => it.title || it.desc),
+    ctaBanner: {
+      ...defaults.ctaBanner,
+      ...(saved.ctaBanner || {})
+    },
+    mineConfig: {
+      ...defaults.mineConfig,
+      ...mc,
+      showStudioStrip: mc.showStudioStrip !== false,
+      showProfileCard: mc.showProfileCard !== false,
+      showPlatformEntries: mc.showPlatformEntries !== false,
+      showFaq: mc.showFaq !== false,
+      faqList: rawFaq.map(f => ({
+        q: String((f && f.q) || '').trim(),
+        a: String((f && f.a) || '').trim(),
+        open: !!(f && f.open)
+      })).filter(f => f.q)
+    },
+    casesConfig: {
+      tabTitle: String(cc.tabTitle || defaults.casesConfig.tabTitle).trim().slice(0, 2) || '案例',
+      featuredClientTitle: String(cc.featuredClientTitle || defaults.casesConfig.featuredClientTitle).trim().slice(0, 6) || '优秀学员',
+      successCaseTitle: String(cc.successCaseTitle || defaults.casesConfig.successCaseTitle).trim().slice(0, 6) || '成功案例',
+      excellentCaseIds: Array.isArray(cc.excellentCaseIds)
+        ? Array.from(new Set(cc.excellentCaseIds.map(x => String(x || '').trim()).filter(Boolean)))
+        : []
+    },
+    learnConfig: {
+      tabTitle: String(lc.tabTitle || defaults.learnConfig.tabTitle).trim().slice(0, 2) || '学习',
+      study: {
+        moduleTitle: String(lStudy.moduleTitle || '我的学习').trim().slice(0, 6) || '我的学习',
+        recommendTitle: String(lStudy.recommendTitle || '为你推荐').trim().slice(0, 6) || '为你推荐',
+        hallBtnText: String(lStudy.hallBtnText || '进入产品大厅').trim().slice(0, 6) || '进入产品大厅'
+      },
+      circle: {
+        moduleTitle: String(lCircle.moduleTitle || '我的圈子').trim().slice(0, 6) || '我的圈子',
+        recommendTitle: String(lCircle.recommendTitle || '为你推荐').trim().slice(0, 6) || '为你推荐',
+        centerBtnText: String(lCircle.centerBtnText || '前往圈子中心').trim().slice(0, 6) || '前往圈子中心'
+      }
+    }
+  };
+}
+
+function applySiteThemeChrome(siteConfig, isTabPage = true) {
+  if (typeof wx === 'undefined') return;
+  const themeKey = (siteConfig && SITE_THEME_PALETTES[siteConfig.activeTheme]) ? siteConfig.activeTheme : 'gold_luxury';
+  const p = SITE_THEME_PALETTES[themeKey];
+  if (typeof wx.setNavigationBarColor === 'function') {
+    wx.setNavigationBarColor({
+      frontColor: p.frontColor,
+      backgroundColor: p.navBg,
+      animation: { duration: 150, timingFunc: 'easeIn' },
+      fail: () => {}
+    });
+  }
+  if (typeof wx.setBackgroundColor === 'function') {
+    wx.setBackgroundColor({
+      backgroundColor: p.pageBg,
+      backgroundColorTop: p.navBg,
+      backgroundColorBottom: p.pageBg,
+      fail: () => {}
+    });
+  }
+  if (isTabPage && typeof wx.setTabBarStyle === 'function') {
+    wx.setTabBarStyle({
+      color: p.tabColor,
+      selectedColor: p.tabSelectedColor,
+      backgroundColor: p.tabBg,
+      borderStyle: p.tabBorder,
+      fail: () => {}
+    });
+  }
+  if (isTabPage && typeof wx.setTabBarItem === 'function') {
+    const casesTabText = (siteConfig && siteConfig.casesConfig && siteConfig.casesConfig.tabTitle) || '案例';
+    const learnTabText = (siteConfig && siteConfig.learnConfig && siteConfig.learnConfig.tabTitle) || (getCurrentTenantId() ? '学习' : '服务');
+    wx.setTabBarItem({ index: 1, text: casesTabText, fail: () => {} });
+    wx.setTabBarItem({ index: 2, text: learnTabText, fail: () => {} });
+  }
+}
+
+function getStudioCases(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const all = wx.getStorageSync(STUDIO_CASES_KEY);
+  return (Array.isArray(all) ? all : []).filter(c => c && c.tenantId === id && c.status === 'approved');
+}
+
+function getStudioProducts(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const all = wx.getStorageSync(STUDIO_PRODUCTS_KEY);
+  return (Array.isArray(all) ? all : []).filter(p => p && p.tenantId === id && p.status === 'online' && p.isPublic !== false);
+}
+
+function getStudioCircles(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const all = wx.getStorageSync(STUDIO_CIRCLES_KEY);
+  return (Array.isArray(all) ? all : []).filter(c => c && c.tenantId === id && c.status === 'active');
+}
+
+function getStudioCaseTags(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const t = getTenantById(id);
+  if (t && Array.isArray(t.caseTags) && t.caseTags.length) return t.caseTags;
+  return ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
+}
+
+function getJoinedCircleIds(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const map = wx.getStorageSync(JOINED_CIRCLES_KEY);
+  const list = map && typeof map === 'object' ? map[id] : [];
+  return Array.isArray(list) ? list : [];
+}
+
+function joinStudioCircle(circleId, tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id || !circleId) return [];
+  const raw = wx.getStorageSync(JOINED_CIRCLES_KEY);
+  const map = (raw && typeof raw === 'object') ? { ...raw } : {};
+  const list = Array.isArray(map[id]) ? map[id].slice() : [];
+  if (!list.includes(circleId)) list.unshift(circleId);
+  map[id] = list;
+  wx.setStorageSync(JOINED_CIRCLES_KEY, map);
+  return list;
+}
+
+function submitStudioCaseAsync(payload = {}) {
+  const tid = (payload.tenantId || getCurrentTenantId() || '').trim();
+  if (!tid) return Promise.resolve({ ok: false, msg: '请先进入具体导师工作室后再提交案例' });
+  return callCloudApi('mpSubmitCase', {
+    tenantId: tid,
+    nickname: (payload.nickname || '').trim(),
+    industry: (payload.industry || '').trim(),
+    title: (payload.title || '').trim(),
+    content: (payload.content || '').trim(),
+    metricHighlight: (payload.metricHighlight || '').trim(),
+    tags: Array.isArray(payload.tags) ? payload.tags : []
+  });
+}
+
 // 读取某个工作室的品牌配置；若当前未进入任何工作室（平台中性态），返回平台通用配置
 function getBrandConfig(tenantId) {
   const id = tenantId || getCurrentTenantId();
   if (!id) {
     return JSON.parse(JSON.stringify(PLATFORM_DEFAULT_BRAND));
   }
+  const tenant = getTenantById(id);
+  const preset = INDUSTRY_PRESETS[(tenant && tenant.presetKey) || 'yanjie'] || INDUSTRY_PRESETS.yanjie;
   let cfg = wx.getStorageSync(brandKey(id));
   if (!cfg || !cfg.brandName) {
-    const tenant = getTenantById(id);
-    const preset = INDUSTRY_PRESETS[(tenant && tenant.presetKey) || 'yanjie'] || INDUSTRY_PRESETS.yanjie;
     cfg = JSON.parse(JSON.stringify(preset));
     wx.setStorageSync(brandKey(id), cfg);
+    return cfg;
+  }
+  if (!Array.isArray(cfg.services) || cfg.services.length === 0) {
+    cfg.services = JSON.parse(JSON.stringify(preset.services));
+  }
+  if (!Array.isArray(cfg.cases) || cfg.cases.length === 0) {
+    cfg.cases = JSON.parse(JSON.stringify(preset.cases));
   }
   return cfg;
 }
@@ -2400,6 +2753,16 @@ module.exports = {
   resetClientPassword,
   getBrandConfig,
   saveBrandConfig,
+  getSiteConfig,
+  applySiteThemeChrome,
+  SITE_THEME_PALETTES,
+  getStudioCases,
+  getStudioProducts,
+  getStudioCircles,
+  getStudioCaseTags,
+  getJoinedCircleIds,
+  joinStudioCircle,
+  submitStudioCaseAsync,
   applyIndustryPreset,
   addBrandCase,
   getTenants,

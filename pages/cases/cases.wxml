@@ -1,92 +1,288 @@
 <!-- pages/cases/cases.wxml -->
-<view class="container cases-container">
-  <!-- 顶部轻奢标题 -->
-  <view class="page-header">
-    <text class="page-title">实 战 操 盘 案 例</text>
-    <view class="section-indicator"></view>
-    <text class="page-subtitle">不讲空泛理论 · 只交付可落地的 10 倍商业增长成果</text>
-  </view>
-
-  <!-- 分类筛选导航 -->
-  <scroll-view class="filter-bar" scroll-x="true" enable-flex="true">
-    <view 
-      wx:for="{{categories}}" 
-      wx:key="*this" 
-      class="filter-item {{currentCategory === item ? 'active' : ''}}"
-      bindtap="switchCategory"
-      data-cat="{{item}}">
-      {{item}}
+<view class="container cases-container {{themeClass}}">
+  <!-- ==================== 平台中性态：既有实战操盘案例库 ==================== -->
+  <block wx:if="{{brand.isPlatformDefault}}">
+    <view class="page-header">
+      <text class="page-title">实 战 操 盘 案 例</text>
+      <view class="section-indicator"></view>
+      <text class="page-subtitle">不讲空泛理论 · 只交付可落地的 10 倍商业增长成果</text>
     </view>
-  </scroll-view>
 
-  <!-- 案例列表 -->
-  <view class="cases-list">
-    <view 
-      class="case-card luxury-card" 
-      wx:for="{{filteredCases}}" 
-      wx:key="id"
-      bindtap="viewDetail"
-      data-id="{{item.id}}">
-      
-      <!-- 案例顶部标签行 -->
-      <view class="card-tag-row">
-        <text class="cat-tag">{{item.category}}</text>
-        <text class="highlight-badge">{{item.badge}}</text>
+    <scroll-view class="filter-bar" scroll-x="true" enable-flex="true">
+      <view
+        wx:for="{{categories}}"
+        wx:key="*this"
+        class="filter-item {{currentCategory === item ? 'active' : ''}}"
+        bindtap="switchCategory"
+        data-cat="{{item}}">
+        {{item}}
       </view>
+    </scroll-view>
 
-      <!-- 案例核心主标题 -->
-      <text class="case-title">{{item.title}}</text>
-      <text class="case-summary">{{item.summary}}</text>
-
-      <!-- 对比数据横幅 -->
-      <view class="data-contrast-box">
-        <view class="data-item before">
-          <text class="data-label">服务前</text>
-          <text class="data-val">{{item.beforeVal}}</text>
+    <view class="cases-list">
+      <view
+        class="case-card luxury-card"
+        wx:for="{{filteredCases}}"
+        wx:key="id"
+        bindtap="viewDetail"
+        data-id="{{item.id}}">
+        <view class="card-tag-row">
+          <text class="cat-tag">{{item.category}}</text>
+          <text class="highlight-badge">{{item.badge}}</text>
         </view>
-        <view class="data-arrow">➔</view>
-        <view class="data-item after">
-          <text class="data-label">服务后</text>
-          <text class="data-val">{{item.afterVal}}</text>
+        <text class="case-title">{{item.title}}</text>
+        <text class="case-summary">{{item.summary}}</text>
+        <view class="data-contrast-box">
+          <view class="data-item before">
+            <text class="data-label">服务前</text>
+            <text class="data-val">{{item.beforeVal}}</text>
+          </view>
+          <view class="data-arrow">➔</view>
+          <view class="data-item after">
+            <text class="data-label">服务后</text>
+            <text class="data-val">{{item.afterVal}}</text>
+          </view>
         </view>
-      </view>
-
-      <!-- 核心操盘抓手 -->
-      <view class="strategy-preview">
-        <text class="strategy-title">核心操盘抓手：</text>
-        <text class="strategy-desc">{{item.coreStrategy}}</text>
-      </view>
-
-      <!-- 底部查看更多 -->
-      <view class="card-bottom-bar">
-        <text class="case-author">客户：{{item.clientName}}</text>
-        <view class="view-more-btn">
-          <text>查看操盘全案</text>
-          <text class="arrow">›</text>
+        <view class="strategy-preview">
+          <text class="strategy-title">核心操盘抓手：</text>
+          <text class="strategy-desc">{{item.coreStrategy}}</text>
+        </view>
+        <view class="card-bottom-bar">
+          <text class="case-author">客户：{{item.clientName}}</text>
+          <view class="view-more-btn">
+            <text>查看操盘全案</text>
+            <text class="arrow">›</text>
+          </view>
         </view>
       </view>
     </view>
+  </block>
+
+  <!-- ==================== 工作室态：1:1 同步 PC「官网 → 案例」配置 ==================== -->
+  <block wx:else>
+    <!-- 顶部圆角搜索条 -->
+    <view class="sc-search-bar" bindtap="openSearch">
+      <text class="sc-search-icon">🔍</text>
+      <text class="sc-search-placeholder">搜索案例内容或学员昵称</text>
+    </view>
+
+    <!-- 优秀学员模块（勾选优秀学员后显示） -->
+    <view class="sc-excellent-section" wx:if="{{excellentCases.length > 0}}">
+      <view class="sc-head-row">
+        <text class="sc-sec-title">{{casesConfig.featuredClientTitle || '优秀学员'}}</text>
+        <text class="sc-sec-sub">点击查看名片与案例</text>
+      </view>
+      <scroll-view class="sc-exc-scroll" scroll-x="true" enable-flex="true">
+        <view
+          class="sc-exc-card luxury-card"
+          wx:for="{{excellentCases}}"
+          wx:key="id"
+          bindtap="openExcellentClient"
+          data-id="{{item.id}}">
+          <view class="sc-exc-avatar">{{item.avatarChar}}</view>
+          <text class="sc-exc-name">{{item.nickname}}</text>
+          <text class="sc-exc-metric">{{item.metricHighlight || item.industry}}</text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- 成功案例模块 -->
+    <view class="sc-success-section">
+      <view class="sc-head-row">
+        <text class="sc-sec-title">{{casesConfig.successCaseTitle || '成功案例'}}</text>
+        <view class="sc-sort-tabs">
+          <text class="sc-sort-tab {{sortMode === 'recommend' ? 'active' : ''}}" bindtap="switchSort" data-sort="recommend">推荐</text>
+          <text class="sc-sort-tab {{sortMode === 'latest' ? 'active' : ''}}" bindtap="switchSort" data-sort="latest">最新</text>
+        </view>
+      </view>
+
+      <view class="sc-cases-list" wx:if="{{successCases.length > 0}}">
+        <view
+          class="sc-case-card luxury-card"
+          wx:for="{{successCases}}"
+          wx:key="id"
+          bindtap="openStudioCaseDetail"
+          data-id="{{item.id}}">
+          <view class="sc-case-top">
+            <text class="sc-case-title">{{item.title}}</text>
+            <text class="sc-featured-chip" wx:if="{{item.featuredOnSite}}">精选</text>
+          </view>
+          <view class="sc-case-meta">
+            <text class="sc-case-nick">{{item.nickname}}</text>
+            <text class="sc-case-metric" wx:if="{{item.metricHighlight}}">｜ {{item.metricHighlight}}</text>
+          </view>
+          <text class="sc-case-excerpt">{{item.shortContent}}</text>
+          <view class="sc-case-foot">
+            <text class="sc-case-tags">{{item.tagsText || item.industry}}</text>
+            <text class="sc-case-likes">👍 {{item.likes}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="sc-empty-state" wx:else>
+        <text>没有更多数据了</text>
+      </view>
+    </view>
+
+    <!-- 左下角悬浮「+」发布案例按钮 -->
+    <view class="sc-fab-add" bindtap="openSubmitCaseModal">+</view>
+  </block>
+
+  <!-- ==================== 弹窗：案例搜索页 ==================== -->
+  <view class="sc-overlay-mask" wx:if="{{searchVisible}}">
+    <view class="sc-overlay-page">
+      <view class="sc-overlay-head">
+        <text class="sc-back-btn" bindtap="closeSearch">‹ 返回</text>
+        <text class="sc-overlay-title">案例搜索</text>
+        <text class="sc-back-spacer"></text>
+      </view>
+      <view class="sc-search-input-row">
+        <view class="sc-search-type-btn" bindtap="toggleSearchType">
+          <text>{{searchType === 'nickname' ? '按昵称' : '按内容'}} ▾</text>
+        </view>
+        <input
+          class="sc-search-input"
+          placeholder="请输入搜索关键词"
+          value="{{searchKeyword}}"
+          bindinput="onSearchInput"
+          focus="{{searchVisible}}" />
+      </view>
+
+      <scroll-view class="sc-overlay-body" scroll-y="true">
+        <block wx:if="{{searchKeyword}}">
+          <text class="sc-search-group-title">搜索结果 ({{searchResults.length}})</text>
+          <view class="sc-cases-list" wx:if="{{searchResults.length > 0}}">
+            <view
+              class="sc-case-card luxury-card"
+              wx:for="{{searchResults}}"
+              wx:key="id"
+              bindtap="openStudioCaseDetail"
+              data-id="{{item.id}}">
+              <text class="sc-case-title">{{item.title}}</text>
+              <view class="sc-case-meta">
+                <text class="sc-case-nick">{{item.nickname}}</text>
+                <text class="sc-case-metric" wx:if="{{item.metricHighlight}}">｜ {{item.metricHighlight}}</text>
+              </view>
+              <text class="sc-case-excerpt">{{item.shortContent}}</text>
+            </view>
+          </view>
+          <view class="sc-empty-state" wx:else><text>暂无数据</text></view>
+        </block>
+        <block wx:else>
+          <view class="sc-search-group">
+            <text class="sc-search-group-title">热门标签</text>
+            <view class="sc-pill-wrap" wx:if="{{hotTags.length > 0}}">
+              <text class="sc-pill" wx:for="{{hotTags}}" wx:key="*this" bindtap="tapQuickKeyword" data-kw="{{item}}">{{item}}</text>
+            </view>
+            <view class="sc-empty-state" wx:else><text>暂无数据</text></view>
+          </view>
+          <view class="sc-search-group">
+            <text class="sc-search-group-title">产品案例</text>
+            <view class="sc-pill-wrap" wx:if="{{productQuickNames.length > 0}}">
+              <text class="sc-pill" wx:for="{{productQuickNames}}" wx:key="*this" bindtap="tapQuickKeyword" data-kw="{{item}}">{{item}}</text>
+            </view>
+            <view class="sc-empty-state" wx:else><text>暂无数据</text></view>
+          </view>
+        </block>
+      </scroll-view>
+    </view>
   </view>
 
-  <!-- 案例详情抽屉弹窗 -->
+  <!-- ==================== 抽屉：优秀学员名片与案例 ==================== -->
+  <view class="detail-mask" wx:if="{{activeExcellentClient}}" bindtap="closeExcellentClient">
+    <view class="detail-drawer" catchtap="preventBubble">
+      <view class="drawer-header">
+        <text class="drawer-title">{{activeExcellentClient.nickname}} · 学员名片</text>
+        <view class="drawer-close" bindtap="closeExcellentClient">×</view>
+      </view>
+      <scroll-view class="drawer-content" scroll-y="true">
+        <view class="sc-client-card">
+          <view class="sc-client-avatar">{{activeExcellentClient.avatarChar}}</view>
+          <view class="sc-client-info">
+            <view class="sc-client-name-row">
+              <text class="sc-client-name">{{activeExcellentClient.nickname}}</text>
+              <text class="sc-featured-chip">{{casesConfig.featuredClientTitle || '优秀学员'}}</text>
+            </view>
+            <text class="sc-client-ind">{{activeExcellentClient.industry}}</text>
+            <text class="sc-client-hl" wx:if="{{activeExcellentClient.metricHighlight}}">战果亮点：{{activeExcellentClient.metricHighlight}}</text>
+          </view>
+        </view>
+        <text class="section-badge">TA 发布的案例 ({{activeClientCases.length}})</text>
+        <view class="sc-cases-list">
+          <view class="sc-case-card luxury-card" wx:for="{{activeClientCases}}" wx:key="id">
+            <text class="sc-case-title">{{item.title}}</text>
+            <text class="sc-case-excerpt">{{item.content}}</text>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="drawer-footer">
+        <button class="gold-btn" bindtap="appointForCase">预约同款商业咨询</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：云端案例详情 ==================== -->
+  <view class="detail-mask" wx:if="{{activeStudioCase}}" bindtap="closeStudioCaseDetail">
+    <view class="detail-drawer" catchtap="preventBubble">
+      <view class="drawer-header">
+        <text class="drawer-title">{{activeStudioCase.title}}</text>
+        <view class="drawer-close" bindtap="closeStudioCaseDetail">×</view>
+      </view>
+      <scroll-view class="drawer-content" scroll-y="true">
+        <view class="sc-case-meta" style="margin-bottom:20rpx;">
+          <text class="sc-case-nick">{{activeStudioCase.nickname}}</text>
+          <text class="sc-case-metric" wx:if="{{activeStudioCase.metricHighlight}}">｜ {{activeStudioCase.metricHighlight}}</text>
+        </view>
+        <view class="detail-section">
+          <text class="section-badge">实战过程与成果</text>
+          <text class="section-p">{{activeStudioCase.content}}</text>
+        </view>
+        <view class="sc-case-foot" wx:if="{{activeStudioCase.tagsText}}">
+          <text class="sc-case-tags">{{activeStudioCase.tagsText}}</text>
+          <text class="sc-case-likes">👍 {{activeStudioCase.likes}}</text>
+        </view>
+      </scroll-view>
+      <view class="drawer-footer">
+        <button class="gold-btn" bindtap="appointForCase">前往学习 / 预约同款服务</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：提交实战案例 ==================== -->
+  <view class="detail-mask" wx:if="{{submitModalVisible}}" bindtap="closeSubmitCaseModal">
+    <view class="detail-drawer" catchtap="preventBubble">
+      <view class="drawer-header">
+        <text class="drawer-title">发布实战案例（审核后展示）</text>
+        <view class="drawer-close" bindtap="closeSubmitCaseModal">×</view>
+      </view>
+      <scroll-view class="drawer-content" scroll-y="true">
+        <input class="sc-modal-input" placeholder="您的昵称 / 称呼 *" value="{{submitForm.nickname}}" bindinput="onSubmitNickname" />
+        <input class="sc-modal-input" placeholder="所在行业（选填，如 美业/IP/实体）" value="{{submitForm.industry}}" bindinput="onSubmitIndustry" />
+        <input class="sc-modal-input" placeholder="案例主标题 *" value="{{submitForm.title}}" bindinput="onSubmitTitle" />
+        <input class="sc-modal-input" placeholder="关键战果指标（选填，如 单月业绩破 180W）" value="{{submitForm.metricHighlight}}" bindinput="onSubmitMetric" />
+        <textarea class="sc-modal-textarea" placeholder="分享您的痛点背景、落地做法与蜕变结果 *" value="{{submitForm.content}}" bindinput="onSubmitContent"></textarea>
+      </scroll-view>
+      <view class="drawer-footer">
+        <button class="gold-btn" bindtap="submitUserCase">提交案例至工作室审核</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 既有品牌案例详情抽屉弹窗 -->
   <view class="detail-mask" wx:if="{{activeCase}}" bindtap="closeDetail">
     <view class="detail-drawer" catchtap="preventBubble">
       <view class="drawer-header">
         <text class="drawer-title">{{activeCase.title}}</text>
         <view class="drawer-close" bindtap="closeDetail">×</view>
       </view>
-      
       <scroll-view class="drawer-content" scroll-y="true">
         <view class="detail-section">
           <text class="section-badge">01 · 客户背景与核心痛点</text>
           <text class="section-p">{{activeCase.detailBackground}}</text>
         </view>
-
         <view class="detail-section">
           <text class="section-badge">02 · 操盘重构解法</text>
           <text class="section-p">{{activeCase.detailSolution}}</text>
         </view>
-
         <view class="detail-section">
           <text class="section-badge">03 · 交付战果与数据复盘</text>
           <view class="result-box">
@@ -96,14 +292,12 @@
             </view>
           </view>
         </view>
-
         <view class="detail-quote">
           <text class="quote-mark">“</text>
           <text class="quote-content">{{activeCase.clientFeedback}}</text>
           <text class="quote-by">—— {{activeCase.clientName}}</text>
         </view>
       </scroll-view>
-
       <view class="drawer-footer">
         <button class="gold-btn" bindtap="appointForCase">预约同款商业定制咨询</button>
       </view>
