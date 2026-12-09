@@ -77,6 +77,14 @@ Page({
 
   onShow() {
     this.syncBrandCases();
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && typeof app.syncCloudAndRefreshTopPage === 'function') {
+      app.syncCloudAndRefreshTopPage(false);
+    }
+  },
+
+  refreshFromCloud() {
+    this.syncBrandCases();
   },
 
   onPullDownRefresh() {

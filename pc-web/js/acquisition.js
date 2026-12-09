@@ -1783,7 +1783,11 @@
           state.acqSiteDraft = null;
           state.acqSiteDirty = false;
           ctx.renderShell();
-          showToast('官网装修与品牌配置已保存并发布');
+          showToast(
+            API.getMode() === 'demo'
+              ? '⚠️ 当前为本地演示模式，仅保存于本机浏览器，无法同步到手机！请切回云开发模式后再保存'
+              : '官网装修与品牌配置已保存并发布'
+          );
         }
       } catch (err) { showToast(err.message); }
     });

@@ -107,7 +107,7 @@
         </view>
       </block>
 
-      <!-- 未领取 / 访客空状态 + 为你推荐产品 -->
+      <!-- 未领取 / 访客空状态 -->
       <block wx:else>
         <view class="learn-empty-box">
           <view class="learn-empty-icon">📦</view>
@@ -116,37 +116,38 @@
             <text class="learn-empty-line">看看下方为你推荐的内容吧~</text>
           </view>
         </view>
-
-        <view class="rec-header">
-          <text class="rec-title">{{learnConfig.study.recommendTitle || '为你推荐'}}</text>
-          <view class="rec-filter-pills">
-            <text class="rec-pill {{priceFilter === 'all' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="all">全部</text>
-            <text class="rec-pill {{priceFilter === 'free' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="free">免费</text>
-            <text class="rec-pill {{priceFilter === 'paid' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="paid">付费</text>
-          </view>
-        </view>
-
-        <view class="rec-prod-grid" wx:if="{{filteredRecProducts.length > 0}}">
-          <view
-            class="rec-prod-card luxury-card"
-            wx:for="{{filteredRecProducts}}"
-            wx:key="id"
-            bindtap="openProductDetail"
-            data-id="{{item.id}}">
-            <view class="rec-prod-thumb">
-              <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill"></image>
-              <text wx:else>{{item.thumbChar}}</text>
-            </view>
-            <text class="rec-prod-name">{{item.name}}</text>
-            <text class="rec-prod-price">{{item.priceLabel}}</text>
-          </view>
-        </view>
-        <view class="rec-empty-tip" wx:else>暂无符合条件的产品</view>
-
-        <view class="hall-link-bar" bindtap="openProductHall">
-          <text>{{learnConfig.study.hallBtnText || '进入产品大厅'}} ›</text>
-        </view>
       </block>
+
+      <!-- 为你推荐产品（访客与已登录成员均可见，确保 PC 新增产品与封面实时呈现） -->
+      <view class="rec-header {{ownedProjects.length > 0 ? 'with-owned' : ''}}">
+        <text class="rec-title">{{learnConfig.study.recommendTitle || '为你推荐'}}</text>
+        <view class="rec-filter-pills">
+          <text class="rec-pill {{priceFilter === 'all' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="all">全部</text>
+          <text class="rec-pill {{priceFilter === 'free' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="free">免费</text>
+          <text class="rec-pill {{priceFilter === 'paid' ? 'active' : ''}}" bindtap="switchPriceFilter" data-filter="paid">付费</text>
+        </view>
+      </view>
+
+      <view class="rec-prod-grid" wx:if="{{filteredRecProducts.length > 0}}">
+        <view
+          class="rec-prod-card luxury-card"
+          wx:for="{{filteredRecProducts}}"
+          wx:key="id"
+          bindtap="openProductDetail"
+          data-id="{{item.id}}">
+          <view class="rec-prod-thumb">
+            <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill" binderror="onProductCoverError" data-id="{{item.id}}"></image>
+            <text wx:else>{{item.thumbChar}}</text>
+          </view>
+          <text class="rec-prod-name">{{item.name}}</text>
+          <text class="rec-prod-price">{{item.priceLabel}}</text>
+        </view>
+      </view>
+      <view class="rec-empty-tip" wx:else>暂无符合条件的产品</view>
+
+      <view class="hall-link-bar" wx:if="{{ownedProjects.length === 0}}" bindtap="openProductHall">
+        <text>{{learnConfig.study.hallBtnText || '进入产品大厅'}} ›</text>
+      </view>
 
       <!-- 快捷展开在线预约立项入口 -->
       <view class="studio-order-toggle luxury-card" bindtap="toggleBookingForm">
@@ -342,7 +343,7 @@
       </view>
       <scroll-view class="ld-scroll" scroll-y="true">
         <view class="ld-cover {{activeProduct.coverSrc ? 'has-img' : ''}}">
-          <image wx:if="{{activeProduct.coverSrc}}" class="ld-cover-img" src="{{activeProduct.coverSrc}}" mode="aspectFill"></image>
+          <image wx:if="{{activeProduct.coverSrc}}" class="ld-cover-img" src="{{activeProduct.coverSrc}}" mode="aspectFill" binderror="onProductCoverError" data-id="{{activeProduct.id}}"></image>
           <view class="ld-cover-inner">
             <text class="ld-badge">{{activeProduct.category}}</text>
             <text class="ld-cover-name">{{activeProduct.name}}</text>
@@ -398,7 +399,7 @@
             bindtap="openProductDetail"
             data-id="{{item.id}}">
             <view class="rec-prod-thumb">
-              <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill"></image>
+              <image wx:if="{{item.coverSrc}}" class="rec-prod-cover-img" src="{{item.coverSrc}}" mode="aspectFill" binderror="onProductCoverError" data-id="{{item.id}}"></image>
               <text wx:else>{{item.thumbChar}}</text>
             </view>
             <text class="rec-prod-name">{{item.name}}</text>

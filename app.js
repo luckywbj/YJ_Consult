@@ -31,10 +31,16 @@ App({
     this.syncCloudAndRefreshTopPage(hasScanTenant);
   },
 
+  recordPendingTenant(tenantId) {
+    if (tenantId) {
+      this.globalData.pendingTenantId = tenantId;
+    }
+  },
+
   syncCloudAndRefreshTopPage(force = false) {
     const now = Date.now();
     if (this._syncInFlight) return this._syncInFlight;
-    if (!force && this.globalData.lastSyncAt && (now - this.globalData.lastSyncAt < 3000)) {
+    if (!force && this.globalData.lastSyncAt && (now - this.globalData.lastSyncAt < 4000)) {
       return Promise.resolve({ ok: true, skipped: true });
     }
     this._syncInFlight = consultStore.syncFromCloud().then(res => {
@@ -47,7 +53,9 @@ App({
         }
         const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
         const top = pages[pages.length - 1];
-        if (top && typeof top.onShow === 'function') {
+        if (top && typeof top.refreshFromCloud === 'function') {
+          top.refreshFromCloud();
+        } else if (top && typeof top.onShow === 'function') {
           top.onShow();
         }
       }

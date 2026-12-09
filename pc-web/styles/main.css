@@ -233,6 +233,113 @@ textarea.form-control {
   min-height: 100vh;
 }
 
+/* ==================== 最左侧一级导航窄轨 + 二级浅色子菜单 ==================== */
+.primary-rail {
+  width: 68px;
+  background: #1B1714;
+  color: #b9ad9e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 8px;
+  flex-shrink: 0;
+  border-right: 1px solid #2b231c;
+}
+.pr-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #c69c63 0%, #8d6238 100%);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+  box-shadow: 0 4px 12px rgba(141, 98, 56, 0.35);
+}
+.pr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  flex: 1;
+}
+.pr-footer {
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.pr-btn {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b9ad9e;
+  border-radius: 10px;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.pr-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+.pr-btn.active {
+  background: rgba(198, 156, 99, 0.22);
+  color: #ffe4be;
+  border-color: rgba(226, 182, 120, 0.38);
+}
+
+.sidebar.studio-sub-sidebar {
+  width: 196px;
+  background: #FAF8F4;
+  color: #241E1A;
+  border-right: 1px solid #EAE2D6;
+}
+.sidebar.studio-sub-sidebar .sb-brand {
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid #EDE5D9;
+}
+.sidebar.studio-sub-sidebar .sb-title {
+  font-size: 16px;
+  color: #241E1A;
+}
+.sidebar.studio-sub-sidebar .sb-sub {
+  color: #8D6238;
+}
+.sidebar.studio-sub-sidebar .nav-group-label {
+  color: #9A8E82;
+}
+.sidebar.studio-sub-sidebar .nav-item {
+  color: #4A423B;
+  padding: 9px 12px;
+}
+.sidebar.studio-sub-sidebar .nav-item:hover {
+  background: #F1EAE0;
+  color: #241E1A;
+}
+.sidebar.studio-sub-sidebar .nav-item.active {
+  background: #EFE6D8;
+  color: #8D6238;
+  border: 1px solid #E2D2BC;
+  font-weight: 700;
+}
+.sidebar.studio-sub-sidebar .nav-count {
+  background: #E9DEC9;
+  color: #7B532B;
+}
+.sidebar.studio-sub-sidebar .sb-footer {
+  border-top: 1px solid #ECE4D8;
+  color: #9A8E82;
+}
+
 .sidebar {
   width: 248px;
   background: var(--ink-dark);
@@ -343,8 +450,8 @@ textarea.form-control {
 }
 
 .tb-page-title {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 14.5px;
+  font-weight: 600;
   color: var(--ink-dark);
 }
 

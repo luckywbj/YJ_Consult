@@ -182,14 +182,33 @@
 
   function syncModeBadges() {
     const isCloud = API.getMode() === 'cloud';
+    const pInfo = API.getProxyInfo ? API.getProxyInfo() : {};
+    const canSwitchCloud = !isCloud && ((pInfo && pInfo.configured && pInfo.saasReady) || !!API.getCloudUrl());
     const text = isCloud
       ? (API.isUsingLocalProxy() ? '☁️ 微信云开发已互通 (官方代理)' : '☁️ 微信云开发实时互通')
-      : '🧪 本地多租户演示模式';
+      : (canSwitchCloud ? '🧪 本地演示模式（未同步手机 · 点击切云端）' : '🧪 本地多租户演示模式');
     ['loginModeBadge', 'topbarModeBadge'].forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
       el.textContent = text;
       el.className = 'mode-pill ' + (isCloud ? 'cloud' : 'demo');
+      if (id === 'topbarModeBadge') {
+        el.style.cursor = canSwitchCloud ? 'pointer' : '';
+        el.title = canSwitchCloud ? '当前处于本地演示模式，修改不会同步到手机。点击切换至微信云开发实时互通' : '';
+        if (!el._demoSwitchBound) {
+          el._demoSwitchBound = true;
+          el.addEventListener('click', () => {
+            const pNow = API.getProxyInfo ? API.getProxyInfo() : {};
+            const readyNow = API.getMode() !== 'cloud' && ((pNow && pNow.configured && pNow.saasReady) || !!API.getCloudUrl());
+            if (!readyNow) return;
+            if (confirm('当前处于本地演示模式，修改不会同步到手机。是否立即切回微信云开发实时互通并重新登录？')) {
+              API.setForceDemo(false);
+              API.logout();
+              enterLoginScreen();
+            }
+          });
+        }
+      }
     });
   }
 
@@ -306,10 +325,12 @@
 
     const navEl = document.getElementById('sidebarNav');
     const primaryBtn = document.getElementById('btnTopbarPrimary');
-    const topModuleNav = document.getElementById('studioModuleNav');
+    const primaryRail = document.getElementById('primaryRail');
+    const sidebarEl = document.querySelector('.sidebar');
 
     if (platformMode) {
-      if (topModuleNav) topModuleNav.classList.add('hidden');
+      if (primaryRail) primaryRail.classList.add('hidden');
+      if (sidebarEl) sidebarEl.classList.remove('studio-sub-sidebar');
       const tenantsCount = (state.platformData.tenants || []).length;
       navEl.innerHTML = `
         <div class="nav-item ${state.view === 'platform_overview' ? 'active' : ''}" data-view="platform_overview">
@@ -338,21 +359,42 @@
     } else {
       if (ACQ_VIEWS.includes(state.view)) state.studioModule = 'acquisition';
       else if (SVC_VIEWS.includes(state.view)) state.studioModule = 'service';
+      else if (SHARED_STUDIO_VIEWS.includes(state.view)) state.studioModule = 'config';
 
-      if (topModuleNav) {
-        topModuleNav.classList.remove('hidden');
-        topModuleNav.innerHTML = `
-          <button type="button" class="tm-tab ${state.studioModule === 'acquisition' ? 'active' : ''}" data-module="acquisition">🧲 获客</button>
-          <button type="button" class="tm-tab ${state.studioModule === 'service' ? 'active' : ''}" data-module="service">🎯 服务</button>
+      if (sidebarEl) sidebarEl.classList.add('studio-sub-sidebar');
+      if (primaryRail) {
+        const railSvg = {
+          acq: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="2.5"/></svg>',
+          svc: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+          cfg: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.1H21a2 2 0 1 1 0 4h-.09c-.65.08-1.16.5-1.51 1.1z"/></svg>'
+        };
+        primaryRail.classList.remove('hidden');
+        primaryRail.innerHTML = `
+          <div class="pr-logo" title="${escapeHtml(tenant.studioName || '臻言咨询')}">臻</div>
+          <div class="pr-list">
+            <button type="button" class="pr-btn ${state.studioModule === 'acquisition' ? 'active' : ''}" data-module="acquisition">
+              ${railSvg.acq}<span>获客</span>
+            </button>
+            <button type="button" class="pr-btn ${state.studioModule === 'service' ? 'active' : ''}" data-module="service">
+              ${railSvg.svc}<span>服务</span>
+            </button>
+          </div>
+          <div class="pr-footer">
+            <button type="button" class="pr-btn ${state.studioModule === 'config' ? 'active' : ''}" data-module="config">
+              ${railSvg.cfg}<span>配置</span>
+            </button>
+          </div>
         `;
-        topModuleNav.querySelectorAll('.tm-tab').forEach(btn => {
+        primaryRail.querySelectorAll('.pr-btn').forEach(btn => {
           btn.addEventListener('click', () => {
             const mod = btn.dataset.module;
             state.studioModule = mod;
             if (mod === 'acquisition') {
               if (!ACQ_VIEWS.includes(state.view)) state.view = 'acq_site';
-            } else {
+            } else if (mod === 'service') {
               if (!SVC_VIEWS.includes(state.view)) state.view = 'svc_management';
+            } else {
+              if (!SHARED_STUDIO_VIEWS.includes(state.view)) state.view = 'accounts';
             }
             renderShell();
           });
@@ -398,15 +440,8 @@
           <div class="nav-item ${state.view === 'acq_case_tags' ? 'active' : ''}" data-view="acq_case_tags">
             <span>🏷️ 标签设置</span>
           </div>
-          <div class="nav-group-label">工作台设置</div>
-          <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
-            <span>🔐 助教与学员账号</span>
-          </div>
-          <div class="nav-item ${state.view === 'settings' ? 'active' : ''}" data-view="settings">
-            <span>☁️ 云开发连接设置</span>
-          </div>
         `;
-      } else {
+      } else if (state.studioModule === 'service') {
         navEl.innerHTML = `
           <div class="nav-group-label">业务处理</div>
           <div class="nav-item ${state.view === 'svc_management' ? 'active' : ''}" data-view="svc_management">
@@ -426,6 +461,9 @@
           <div class="nav-item ${state.view === 'svc_circles' ? 'active' : ''}" data-view="svc_circles">
             <span>🌐 圈子运营</span><span class="nav-count">${activeCircleCount}</span>
           </div>
+        `;
+      } else {
+        navEl.innerHTML = `
           <div class="nav-group-label">工作台设置</div>
           <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
             <span>🔐 助教与学员账号</span>
@@ -436,25 +474,24 @@
         `;
       }
 
-      const studioPrefix = tenant.studioName || '工作室';
       const titleMap = {
-        svc_management: `${studioPrefix} · 服务管理`,
-        cockpit: `${studioPrefix} · 学员陪跑驾驶舱`,
-        scripts: `${studioPrefix} · 话术与陪跑 SOP`,
-        svc_products: `${studioPrefix} · 产品管理`,
-        svc_product_design: `${studioPrefix} · 产品设计器`,
-        svc_circles: `${studioPrefix} · 圈子运营`,
-        acq_site: `${studioPrefix} · 官网装修`,
-        acq_surveys: `${studioPrefix} · 问卷引流`,
-        acq_evaluations: `${studioPrefix} · 测评引流`,
-        acq_courses: `${studioPrefix} · 课程引流`,
-        acq_links: `${studioPrefix} · 链接管理`,
-        radar: `${studioPrefix} · 获客雷达`,
-        acq_cases_pending: `${studioPrefix} · 待审核案例`,
-        acq_cases_all: `${studioPrefix} · 全部案例库`,
-        acq_case_tags: `${studioPrefix} · 案例标签设置`,
-        accounts: `${studioPrefix} · 助教与学员账号`,
-        settings: '微信云开发连接设置'
+        svc_management: '服务 › 业务处理 › 服务管理',
+        cockpit: '服务 › 业务处理 › 学员陪跑驾驶舱',
+        scripts: '服务 › 业务处理 › 话术与 SOP 库',
+        svc_products: '服务 › 服务内容 › 产品管理',
+        svc_product_design: '服务 › 服务内容 › 产品设计器',
+        svc_circles: '服务 › 运营服务 › 圈子运营',
+        acq_site: '获客 › 展示 › 官网',
+        acq_surveys: '获客 › 引流品 › 问卷',
+        acq_evaluations: '获客 › 引流品 › 测评',
+        acq_courses: '获客 › 引流品 › 课程',
+        acq_links: '获客 › 分享 › 链接管理',
+        radar: '获客 › 分享 › 获客雷达',
+        acq_cases_pending: '获客 › 案例库 › 待审核',
+        acq_cases_all: '获客 › 案例库 › 全部案例',
+        acq_case_tags: '获客 › 案例库 › 标签设置',
+        accounts: '配置 › 工作台设置 › 助教与学员账号',
+        settings: '配置 › 工作台设置 › 云开发连接设置'
       };
       document.getElementById('topbarTitle').textContent = titleMap[state.view] || '工作室工作台';
 

@@ -22,13 +22,28 @@ Page({
 
   onLoad(options) {
     const tid = (options && options.tenantId) || (options && options.scene ? decodeURIComponent(options.scene) : '');
+    const app = typeof getApp === 'function' ? getApp() : null;
     if (tid) {
-      consultStore.setCurrentTenant(tid);
+      if (app && typeof app.recordPendingTenant === 'function') {
+        app.recordPendingTenant(tid);
+      }
+      const switched = consultStore.setCurrentTenant(tid);
+      if (!switched && app && typeof app.syncCloudAndRefreshTopPage === 'function') {
+        app.syncCloudAndRefreshTopPage(true);
+      }
     }
     this.refreshLatestProject();
   },
 
   onShow() {
+    this.refreshLatestProject();
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && typeof app.syncCloudAndRefreshTopPage === 'function') {
+      app.syncCloudAndRefreshTopPage(false);
+    }
+  },
+
+  refreshFromCloud() {
     this.refreshLatestProject();
   },
 

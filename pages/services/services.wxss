@@ -507,6 +507,9 @@
   align-items: center;
   margin-bottom: 22rpx;
 }
+.rec-header.with-owned {
+  margin-top: 32rpx;
+}
 .rec-title {
   font-size: 32rpx;
   font-weight: 700;

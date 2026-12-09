@@ -77,9 +77,19 @@ function trackBrochureToCloud(eventType, tenantId) {
   });
 }
 
+function safeSetStorageSync(key, value) {
+  if (typeof wx === 'undefined' || typeof wx.setStorageSync !== 'function') return false;
+  try {
+    wx.setStorageSync(key, value);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function mergeScopedProjects(cloudProjects) {
   if (!Array.isArray(cloudProjects)) return;
-  wx.setStorageSync(STORAGE_KEY, cloudProjects);
+  safeSetStorageSync(STORAGE_KEY, cloudProjects);
 }
 
 function syncFromCloud() {
@@ -128,13 +138,13 @@ function syncFromCloud() {
               ? t.brandConfig.cases
               : (baseBrand.cases || preset.cases)
           };
-          wx.setStorageSync(brandKey(t.tenantId), mergedBrand);
+          safeSetStorageSync(brandKey(t.tenantId), mergedBrand);
         }
         if (t.brochureConfig && t.brochureConfig.title) {
-          wx.setStorageSync(brochureKey(t.tenantId), t.brochureConfig);
+          safeSetStorageSync(brochureKey(t.tenantId), t.brochureConfig);
         }
         if (t.siteConfig && typeof t.siteConfig === 'object') {
-          wx.setStorageSync(siteKey(t.tenantId), t.siteConfig);
+          safeSetStorageSync(siteKey(t.tenantId), t.siteConfig);
         }
         const copy = { ...t };
         delete copy.brandConfig;
@@ -143,25 +153,35 @@ function syncFromCloud() {
         delete copy.password;
         return copy;
       });
-      wx.setStorageSync(TENANTS_KEY, cleanTenants);
+      safeSetStorageSync(TENANTS_KEY, cleanTenants);
     }
     if (Array.isArray(cloudCases)) {
-      wx.setStorageSync(STUDIO_CASES_KEY, cloudCases);
+      safeSetStorageSync(STUDIO_CASES_KEY, cloudCases);
     }
     if (Array.isArray(cloudProducts)) {
-      wx.setStorageSync(STUDIO_PRODUCTS_KEY, cloudProducts);
+      if (!safeSetStorageSync(STUDIO_PRODUCTS_KEY, cloudProducts)) {
+        const compactProducts = cloudProducts.map(p => ({
+          ...p,
+          coverUrl: (p && typeof p.coverUrl === 'string' && p.coverUrl.startsWith('data:')) ? '' : (p && p.coverUrl) || '',
+          postPayQrUrl: (p && typeof p.postPayQrUrl === 'string' && p.postPayQrUrl.startsWith('data:')) ? '' : (p && p.postPayQrUrl) || '',
+          detailContent: String((p && p.detailContent) || '').slice(0, 2000)
+        }));
+        safeSetStorageSync(STUDIO_PRODUCTS_KEY, compactProducts);
+      }
     }
     if (Array.isArray(cloudCircles)) {
-      wx.setStorageSync(STUDIO_CIRCLES_KEY, cloudCircles);
+      safeSetStorageSync(STUDIO_CIRCLES_KEY, cloudCircles);
     }
     if (res.session && res.session.role) {
-      wx.setStorageSync(AUTH_KEY, res.session);
+      safeSetStorageSync(AUTH_KEY, res.session);
     }
     if (Array.isArray(cloudProjects)) {
       mergeScopedProjects(cloudProjects);
     }
     // 云端鉴权生效后，清理本地残留的明文客户密码映射表
-    wx.removeStorageSync(CLIENT_PASSWORDS_KEY);
+    try {
+      wx.removeStorageSync(CLIENT_PASSWORDS_KEY);
+    } catch (e) {}
     return { ok: true, source: 'cloud', session: res.session || null };
   });
 }

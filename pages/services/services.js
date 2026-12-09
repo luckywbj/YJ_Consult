@@ -15,14 +15,21 @@ function mapProductForLearnView(p) {
   const name = String(p.name || '商业咨询产品').trim();
   const cat = String(p.category || p.tier || '课程').trim();
   const stages = Array.isArray(p.stages) ? p.stages : [];
-  const coverSrc = p.coverFileId || p.coverUrl || '';
-  const postPayQrSrc = p.postPayQrFileId || p.postPayQrUrl || '';
+  const isHttpUrl = u => typeof u === 'string' && /^https?:\/\//i.test(u.trim());
+  const coverUrl = String(p.coverUrl || '').trim();
+  const coverFileId = String(p.coverFileId || '').trim();
+  const coverSrc = isHttpUrl(coverUrl) ? coverUrl : (coverFileId || coverUrl || '');
+  const coverFallbackSrc = isHttpUrl(coverUrl) ? coverFileId : '';
+  const postPayQrUrl = String(p.postPayQrUrl || '').trim();
+  const postPayQrFileId = String(p.postPayQrFileId || '').trim();
+  const postPayQrSrc = isHttpUrl(postPayQrUrl) ? postPayQrUrl : (postPayQrFileId || postPayQrUrl || '');
   return {
     id: p.id,
     name,
     category: cat,
     thumbChar: cat.slice(0, 2) || name.slice(0, 2),
     coverSrc,
+    coverFallbackSrc,
     price: priceNum,
     isFree: priceNum <= 0,
     priceLabel: priceNum > 0 ? `￥${priceNum.toLocaleString()}` : '免费',
@@ -83,6 +90,14 @@ Page({
   },
 
   onShow() {
+    this.syncBrandServices();
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && typeof app.syncCloudAndRefreshTopPage === 'function') {
+      app.syncCloudAndRefreshTopPage(false);
+    }
+  },
+
+  refreshFromCloud() {
     this.syncBrandServices();
   },
 
@@ -161,6 +176,27 @@ Page({
       return true;
     });
     this.setData({ filteredRecProducts: list });
+  },
+
+  onProductCoverError(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.id : '';
+    if (!id) return;
+    const list = this.data.studioProducts || [];
+    const target = list.find(p => p.id === id);
+    if (!target) return;
+    const nextCover = (target.coverFallbackSrc && target.coverSrc !== target.coverFallbackSrc)
+      ? target.coverFallbackSrc
+      : '';
+    const updatedList = list.map(p => (
+      p.id === id ? { ...p, coverSrc: nextCover, coverFallbackSrc: '' } : p
+    ));
+    const patch = { studioProducts: updatedList };
+    if (this.data.activeProduct && this.data.activeProduct.id === id) {
+      patch.activeProduct = { ...this.data.activeProduct, coverSrc: nextCover, coverFallbackSrc: '' };
+    }
+    this.setData(patch, () => {
+      this.filterRecProducts();
+    });
   },
 
   onShareAppMessage() {

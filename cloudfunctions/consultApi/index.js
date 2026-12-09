@@ -420,6 +420,21 @@ function sanitizePublicCase(c) {
 
 function sanitizePublicProduct(p) {
   if (!p || p.status !== 'online' || p.isPublic === false) return null;
+  const coverFileId = String(p.coverFileId || '').trim();
+  const rawCoverUrl = String(p.coverUrl || '').trim();
+  const coverUrl = (coverFileId && rawCoverUrl.startsWith('data:'))
+    ? ''
+    : ((rawCoverUrl.startsWith('data:') && rawCoverUrl.length > 150000) ? '' : rawCoverUrl);
+
+  const postPayQrFileId = String(p.postPayQrFileId || '').trim();
+  const rawQrUrl = String(p.postPayQrUrl || '').trim();
+  const postPayQrUrl = (postPayQrFileId && rawQrUrl.startsWith('data:'))
+    ? ''
+    : ((rawQrUrl.startsWith('data:') && rawQrUrl.length > 150000) ? '' : rawQrUrl);
+
+  const rawDetail = String(p.detailContent || '').replace(/data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+/gi, '');
+  const detailContent = rawDetail.slice(0, 8000);
+
   return {
     id: p.id,
     tenantId: p.tenantId,
@@ -434,18 +449,18 @@ function sanitizePublicProduct(p) {
     summary: p.summary || '',
     unlockMode: p.unlockMode || 'free',
     stages: Array.isArray(p.stages) ? p.stages : [],
-    coverUrl: p.coverUrl || '',
-    coverFileId: p.coverFileId || '',
+    coverUrl,
+    coverFileId,
     catalogPublic: p.catalogPublic !== false,
     forbidExpiredWatch: !!p.forbidExpiredWatch,
     firstPrices: Array.isArray(p.firstPrices) ? p.firstPrices : [],
     renewPrices: Array.isArray(p.renewPrices) ? p.renewPrices : [],
     showDetailInIntro: !!p.showDetailInIntro,
-    detailContent: p.detailContent || '',
+    detailContent,
     trialStageId: p.trialStageId || '',
     trialCount: Math.max(1, Number(p.trialCount) || 1),
-    postPayQrUrl: p.postPayQrUrl || '',
-    postPayQrFileId: p.postPayQrFileId || '',
+    postPayQrUrl,
+    postPayQrFileId,
     postPayGuideText: p.postPayGuideText || '',
     updateTime: p.updateTime || ''
   };
@@ -709,6 +724,10 @@ async function handleMpSyncAll(payload, openid) {
     listAllDocs(COL_CIRCLES).catch(() => [])
   ]);
 
+  const publicProducts = await hydrateProductImageUrls(
+    allProducts.map(sanitizePublicProduct).filter(Boolean)
+  );
+
   return {
     ok: true,
     openid,
@@ -717,7 +736,7 @@ async function handleMpSyncAll(payload, openid) {
       tenants: safeTenants,
       projects: scopedProjects,
       cases: allCases.map(sanitizePublicCase).filter(Boolean),
-      products: allProducts.map(sanitizePublicProduct).filter(Boolean),
+      products: publicProducts,
       circles: allCircles.map(sanitizePublicCircle).filter(Boolean)
     }
   };
@@ -1599,11 +1618,13 @@ async function hydrateProductImageUrls(products) {
   });
   if (fileIds.length === 0 || typeof cloud.getTempFileURL !== 'function') return list;
   try {
-    const res = await cloud.getTempFileURL({ fileList: fileIds.slice(0, 50) });
     const urlMap = {};
-    ((res && res.fileList) || []).forEach(it => {
-      if (it && it.fileID && it.tempFileURL) urlMap[it.fileID] = it.tempFileURL;
-    });
+    for (let i = 0; i < fileIds.length; i += 50) {
+      const res = await cloud.getTempFileURL({ fileList: fileIds.slice(i, i + 50) });
+      ((res && res.fileList) || []).forEach(it => {
+        if (it && it.fileID && it.tempFileURL) urlMap[it.fileID] = it.tempFileURL;
+      });
+    }
     return list.map(p => {
       const next = { ...p };
       if (p.coverFileId && urlMap[p.coverFileId]) next.coverUrl = urlMap[p.coverFileId];

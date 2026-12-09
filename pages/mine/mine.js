@@ -52,6 +52,14 @@ Page({
       wx.removeStorageSync('pending_login_modal');
       this.openLoginModal({ currentTarget: { dataset: { mode: pendingLoginMode } } });
     }
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && typeof app.syncCloudAndRefreshTopPage === 'function') {
+      app.syncCloudAndRefreshTopPage(false);
+    }
+  },
+
+  refreshFromCloud() {
+    this.refreshState();
   },
 
   onPullDownRefresh() {

@@ -1135,7 +1135,11 @@
             if (res && res.product) replaceProductInState(state, res.product);
             closeDrawer();
             ctx.renderShell();
-            showToast(isEdit ? '产品已更新' : '产品创建成功');
+            showToast(
+              API.getMode() === 'demo'
+                ? '⚠️ 当前为本地演示模式，产品仅保存在本机浏览器，无法同步到手机！'
+                : (isEdit ? '产品已更新' : '产品创建成功')
+            );
           } catch (err) {
             btnSub.disabled = false;
             btnSub.textContent = '确定';
