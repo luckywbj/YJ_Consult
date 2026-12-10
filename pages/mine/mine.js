@@ -8,6 +8,7 @@ Page({
     mineConfig: {},
     themeClass: 'theme-gold_luxury',
     auth: { role: 'guest' },
+    visitorProfile: { name: '', phone: '', wechat: '' },
     appointments: [],
     demoClients: [],
     tenantsList: [],
@@ -76,6 +77,9 @@ Page({
     const siteConfig = consultStore.getSiteConfig();
     const mineConfig = (siteConfig && siteConfig.mineConfig) || {};
     const auth = consultStore.getAuthSession();
+    const visitorProfile = typeof consultStore.getVisitorProfile === 'function'
+      ? consultStore.getVisitorProfile()
+      : { name: '', phone: '', wechat: '' };
     const visibleList = consultStore.getVisibleProjects();
     const demoClients = consultStore.getDemoClientHints();
     const tenantsList = consultStore.getTenants();
@@ -106,6 +110,7 @@ Page({
       mineConfig,
       themeClass: `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`,
       auth,
+      visitorProfile,
       appointments: visibleList,
       demoClients,
       tenantsList,
@@ -121,6 +126,25 @@ Page({
     consultStore.logoutAsync({ exitStudio: true }).then(() => {
       this.refreshState();
       wx.showToast({ title: '已回到平台通用入口', icon: 'none' });
+    });
+  },
+
+  resetVisitorIdentity() {
+    wx.showModal({
+      title: '清除访客授权记忆',
+      content: '清除后下次打开任意电子宣传单将重新弹出首次授权确认窗，方便使用同一个微信号自测或重新更换手机号。',
+      confirmText: '确认清除',
+      confirmColor: '#8D6238',
+      success: res => {
+        if (!res.confirm) return;
+        const doReset = typeof consultStore.resetMyVisitorIdentityAsync === 'function'
+          ? consultStore.resetMyVisitorIdentityAsync({ alsoLogout: false })
+          : Promise.resolve({ ok: true });
+        Promise.resolve(doReset).finally(() => {
+          this.refreshState();
+          wx.showToast({ title: '已清除访客授权记忆，重新打开宣传单即可体验首次弹窗', icon: 'none' });
+        });
+      }
     });
   },
 

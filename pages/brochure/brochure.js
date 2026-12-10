@@ -46,11 +46,38 @@ Page({
         menus: ['shareAppMessage', 'shareTimeline']
       });
     }
-    const updated = consultStore.recordBrochureView(this.targetTenantId, {
-      source: visitSource,
-      detail: `通过${visitSource}浏览电子宣传单`
-    });
+    const updated = consultStore.getBrochureConfig(this.targetTenantId);
+    updated.views = (Number(updated.views) || 0) + 1;
     this.syncState(updated);
+
+    this._leadDismissed = false;
+    this._cloudTrackRes = null;
+
+    const trackPromise = typeof consultStore.trackBrochureToCloud === 'function'
+      ? consultStore.trackBrochureToCloud('view', this.targetTenantId, {
+        source: visitSource,
+        detail: `通过${visitSource}浏览电子宣传单`,
+        skipLocalProfile: true
+      })
+      : Promise.resolve(null);
+
+    let settled = false;
+    const handleTrackDone = res => {
+      if (settled) return;
+      settled = true;
+      this._cloudTrackRes = res || null;
+      this.maybeShowLeadPrompt();
+    };
+    const fallbackTimer = setTimeout(() => handleTrackDone(null), 1500);
+    Promise.resolve(trackPromise)
+      .then(res => {
+        clearTimeout(fallbackTimer);
+        setTimeout(() => handleTrackDone(res), 250);
+      })
+      .catch(() => {
+        clearTimeout(fallbackTimer);
+        handleTrackDone(null);
+      });
   },
 
   onShow() {
@@ -58,6 +85,19 @@ Page({
       this.targetTenantId = consultStore.getCurrentTenantId() || this.targetTenantId;
     }
     this.syncState(consultStore.getBrochureConfig(this.targetTenantId));
+    if (this._cloudTrackRes && !this.data.leadModalVisible && !this._leadDismissed) {
+      this.maybeShowLeadPrompt();
+    }
+  },
+
+  maybeShowLeadPrompt() {
+    if (this._leadDismissed || this.data.leadModalVisible) return;
+    if (this._cloudTrackRes && this._cloudTrackRes.ok && this._cloudTrackRes.hasIdentity) {
+      return;
+    }
+    if (!this.hasVisitorContact()) {
+      this.openLeadPrompt('first_visit');
+    }
   },
 
   syncState(brochure) {
@@ -77,7 +117,8 @@ Page({
     const profile = typeof consultStore.getVisitorProfile === 'function'
       ? consultStore.getVisitorProfile()
       : { name: '', phone: '', wechat: '' };
-    return !!(auth.clientPhone || profile.phone || profile.wechat || auth.role === 'admin' || auth.role === 'platform');
+    const isOwnStudioAdmin = auth.role === 'admin' && auth.tenantId && auth.tenantId === this.targetTenantId;
+    return !!(auth.clientPhone || profile.phone || profile.wechat || isOwnStudioAdmin || auth.role === 'platform');
   },
 
   openLeadPrompt(action) {
@@ -87,7 +128,7 @@ Page({
       : { name: '', phone: '', wechat: '' };
     this.setData({
       leadModalVisible: true,
-      leadPendingAction: action,
+      leadPendingAction: action || 'first_visit',
       leadForm: {
         name: profile.name || auth.clientName || '',
         phone: profile.phone || auth.clientPhone || '',
@@ -97,6 +138,7 @@ Page({
   },
 
   closeLeadModal() {
+    this._leadDismissed = true;
     this.setData({ leadModalVisible: false, leadPendingAction: '' });
   },
 
@@ -113,13 +155,27 @@ Page({
       return;
     }
     if (typeof consultStore.fetchPhoneByCode !== 'function') return;
+    const { name, wechat } = this.data.leadForm || {};
+    const pendingAction = this.data.leadPendingAction;
     this.setData({ leadPhoneLoading: true });
-    consultStore.fetchPhoneByCode(detail.code)
+    consultStore.fetchPhoneByCode(detail.code, this.targetTenantId, {
+      viewerName: String(name || '').trim(),
+      viewerWechat: String(wechat || '').trim()
+    })
       .then(res => {
         this.setData({ leadPhoneLoading: false });
         if (res && res.ok && res.phone) {
-          this.setData({ 'leadForm.phone': res.phone });
-          wx.showToast({ title: '已获取微信手机号', icon: 'success' });
+          this._cloudTrackRes = { ok: true, hasIdentity: true };
+          this._leadDismissed = true;
+          this.setData({
+            'leadForm.phone': res.phone,
+            leadModalVisible: false,
+            leadPendingAction: ''
+          });
+          wx.showToast({ title: '已确认，后续访问免重复授权', icon: 'success' });
+          if (pendingAction === 'phone' || pendingAction === 'wechat') {
+            this.executePendingContactAction(pendingAction);
+          }
         } else {
           wx.showToast({ title: (res && res.msg) || '请手动输入手机号', icon: 'none' });
         }
@@ -166,20 +222,32 @@ Page({
     }
     const action = this.data.leadPendingAction;
     if (typeof consultStore.recordBrochureLead === 'function') {
+      const leadDetail = action === 'first_visit'
+        ? '首次打开宣传单留资'
+        : (action === 'phone' ? '拨号前留下联系方式' : '加微信前留下联系方式');
       consultStore.recordBrochureLead(
         this.targetTenantId,
         { name, phone: cleanPhone, wechat: cleanWechat },
-        action === 'phone' ? '拨号前留下联系方式' : '加微信前留下联系方式'
+        leadDetail
       );
     }
+    this._cloudTrackRes = { ok: true, hasIdentity: true };
+    this._leadDismissed = true;
     this.setData({ leadModalVisible: false, leadPendingAction: '' });
-    this.executePendingContactAction(action);
+    if (action === 'phone' || action === 'wechat') {
+      this.executePendingContactAction(action);
+    } else {
+      wx.showToast({ title: '已记住您，下次访问免再确认', icon: 'success' });
+    }
   },
 
   skipLeadAndContinue() {
     const action = this.data.leadPendingAction;
+    this._leadDismissed = true;
     this.setData({ leadModalVisible: false, leadPendingAction: '' });
-    this.executePendingContactAction(action);
+    if (action === 'phone' || action === 'wechat') {
+      this.executePendingContactAction(action);
+    }
   },
 
   callCardPhone() {
@@ -223,6 +291,27 @@ Page({
     wx.previewImage({
       current: url,
       urls: urls.length ? urls : [url]
+    });
+  },
+
+  simulateFirstVisitTest() {
+    wx.showModal({
+      title: '模拟新访客体验',
+      content: '将清除当前微信号的云端/本地访客记录并切回未登录访客态，立即触发「首次打开宣传单」授权弹窗（仅影响您本人微信，方便单微信号自测）。',
+      confirmText: '立即模拟',
+      confirmColor: '#8D6238',
+      success: res => {
+        if (!res.confirm) return;
+        const doReset = typeof consultStore.resetMyVisitorIdentityAsync === 'function'
+          ? consultStore.resetMyVisitorIdentityAsync({ alsoLogout: true })
+          : Promise.resolve({ ok: true });
+        Promise.resolve(doReset).finally(() => {
+          this._leadDismissed = false;
+          this._cloudTrackRes = { ok: true, hasIdentity: false };
+          this.setData({ auth: consultStore.getAuthSession() });
+          this.openLeadPrompt('first_visit');
+        });
+      }
     });
   },
 
@@ -314,8 +403,8 @@ Page({
     this.syncState(updated);
     const tid = this.targetTenantId || '';
     const path = tid
-      ? `/pages/brochure/brochure?tenantId=${encodeURIComponent(tid)}`
-      : '/pages/brochure/brochure';
+      ? `/pages/brochure/brochure?tenantId=${encodeURIComponent(tid)}&share=1`
+      : '/pages/brochure/brochure?share=1';
     return {
       title: updated.title,
       path,
@@ -329,7 +418,7 @@ Page({
     const tid = this.targetTenantId || '';
     return {
       title: updated.title,
-      query: tid ? `tenantId=${encodeURIComponent(tid)}` : '',
+      query: tid ? `tenantId=${encodeURIComponent(tid)}&share=1` : 'share=1',
       imageUrl: updated.coverImage || updated.avatar || '/images/logo-zhenyan.png'
     };
   }

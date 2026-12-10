@@ -2491,6 +2491,19 @@
     return { ok: true, order: o2 || order, tenant: r.tenant };
   }
 
+  async function resetVisitorIdentity(targetTenantId, openid) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcResetVisitorIdentity', { targetTenantId, openid });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (Array.isArray(db.visitors)) {
+      db.visitors = db.visitors.filter(v => !(v && v.tenantId === tid && v.openid === openid));
+      saveDemoDb(db);
+    }
+    return { ok: true, resetOpenId: openid };
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -2505,7 +2518,7 @@
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
-    uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetDemoDb,
+    uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
     saveSiteConfig, manageProduct, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase

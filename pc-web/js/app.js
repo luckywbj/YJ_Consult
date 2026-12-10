@@ -2130,8 +2130,9 @@
                     <div>${escapeHtml(v.lastVisitTime || '-')}</div>
                     ${v.firstVisitTime ? `<div style="font-size:11px;color:#a0968c;">首次：${escapeHtml(v.firstVisitTime)}</div>` : ''}
                   </td>
-                  <td style="vertical-align:middle;">
+                  <td style="vertical-align:middle;white-space:nowrap;">
                     <button type="button" class="btn btn-outline btn-sm js-radar-logs" data-idx="${idx}">轨迹 (${logs.length})</button>
+                    ${canManageCurrentStudio() && v.openid ? `<button type="button" class="btn btn-outline btn-sm js-radar-reset" data-openid="${escapeHtml(v.openid)}" style="margin-left:4px;color:#B83227;">重置身份</button>` : ''}
                   </td>
                 </tr>
               `;
@@ -2179,6 +2180,20 @@
           '<button class="btn btn-primary" id="mCloseLogs">关闭</button>'
         );
         document.getElementById('mCloseLogs').addEventListener('click', closeModal);
+      });
+    });
+    container.querySelectorAll('.js-radar-reset').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const oid = btn.dataset.openid;
+        if (!oid) return;
+        if (!confirm('确认重置该访客的身份与浏览记忆吗？重置后，该微信号下次打开宣传单将重新弹出授权确认窗。')) return;
+        try {
+          await API.resetVisitorIdentity(getActiveTenantId(), oid);
+          await refreshCurrentPortal(true);
+          showToast('已重置该访客授权身份，下次打开宣传单将重新弹窗确认');
+        } catch (err) {
+          showToast((err && err.message) || '重置失败');
+        }
       });
     });
     const refreshBtn = document.getElementById('btnRadarRefresh');

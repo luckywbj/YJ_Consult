@@ -1,12 +1,13 @@
 <!-- pages/brochure/brochure.wxml -->
 <view class="brochure-page" wx:if="{{brochure}}">
-  <!-- 导师专属编辑条（仅已登录对应工作室的导师可见） -->
-  <view class="staff-toolbar" wx:if="{{auth.role === 'admin' && !brochure.isPlatform && auth.tenantId === brochure.tenantId}}">
+  <!-- 导师专属编辑条（仅已登录对应工作室的导师或平台管理员可见） -->
+  <view class="staff-toolbar" wx:if="{{(auth.role === 'admin' && !brochure.isPlatform && auth.tenantId === brochure.tenantId) || auth.role === 'platform'}}">
     <view class="st-left">
       <text class="st-badge">工作室获客名片</text>
       <text class="st-desc">{{brochure.brandName}}</text>
     </view>
     <view class="st-btns">
+      <text class="st-btn" bindtap="simulateFirstVisitTest">🧪 模拟新客弹窗</text>
       <text class="st-btn gold" bindtap="openEditModal">✏️ 编辑本工作室宣传单</text>
     </view>
   </view>
@@ -171,11 +172,11 @@
     </view>
   </view>
 
-  <!-- ==================== 弹窗：首次联系极简留资（支持微信一键获取手机号） ==================== -->
+  <!-- ==================== 弹窗：首次打开极简身份确认（支持微信一键获取手机号） ==================== -->
   <view class="modal-mask" wx:if="{{leadModalVisible}}" bindtap="closeLeadModal">
     <view class="modal-box lead-box" catchtap="preventBubble">
-      <text class="em-title">{{leadPendingAction === 'phone' ? '📞 拨打前请留下联系方式' : '💬 添加导师微信前请留资'}}</text>
-      <text class="lead-sub">填写一次后系统将记住您，方便导师提前了解您的需求并为您安排专属沟通。</text>
+      <text class="em-title">{{leadPendingAction === 'first_visit' ? '👋 欢迎查阅专属电子名片' : (leadPendingAction === 'phone' ? '📞 拨打前请留下联系方式' : '💬 添加导师微信前请留资')}}</text>
+      <text class="lead-sub">{{leadPendingAction === 'first_visit' ? '一键确认手机号后系统将永久记住您，下次点开任意链接均无需再次确认。' : '填写一次后系统将记住您，方便导师提前了解您的需求并为您安排专属沟通。'}}</text>
 
       <view class="ef-group">
         <text class="ef-label">您的称呼</text>
@@ -196,8 +197,8 @@
       </view>
 
       <view class="wm-btns">
-        <view class="wm-btn cancel" bindtap="skipLeadAndContinue">暂不填写，直接继续</view>
-        <view class="wm-btn confirm" bindtap="submitLeadAndContinue">{{leadPendingAction === 'phone' ? '保存并立即拨号' : '保存并查看微信'}}</view>
+        <view class="wm-btn cancel" bindtap="skipLeadAndContinue">{{leadPendingAction === 'first_visit' ? '先看看，暂不确认' : '暂不填写，直接继续'}}</view>
+        <view class="wm-btn confirm" bindtap="submitLeadAndContinue">{{leadPendingAction === 'first_visit' ? '确认并记住我' : (leadPendingAction === 'phone' ? '保存并立即拨号' : '保存并查看微信')}}</view>
       </view>
     </view>
   </view>

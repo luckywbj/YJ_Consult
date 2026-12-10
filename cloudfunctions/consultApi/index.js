@@ -16,6 +16,7 @@ const COL_STAFF = 'zy_staff_users';
 const COL_PROJECTS = 'zy_projects';
 const COL_CLIENT_PASS = 'zy_client_passwords';
 const COL_VISITS = 'zy_brochure_visits';
+const COL_VISITORS = 'zy_visitors';
 const COL_MP_SESSIONS = 'zy_mp_sessions';
 const COL_INVITES = 'zy_invites';
 const COL_PRODUCTS = 'zy_products';
@@ -1295,6 +1296,58 @@ const BROCHURE_EVENT_LABELS = {
   lead: '留下联系方式'
 };
 
+async function getVisitorIdentity(openid) {
+  const uid = String(openid || '').trim();
+  if (!uid || uid.startsWith('anon_')) return null;
+  const existing = await getDoc(COL_VISITORS, uid);
+  if (existing) {
+    return (existing.phone || existing.wechat) ? cleanDocId(existing) : null;
+  }
+  const visits = await listWhereDocs(COL_VISITS, { openid: uid }).catch(() => []);
+  const matched = visits
+    .filter(v => v && (v.viewerPhone || v.viewerWechat))
+    .sort((a, b) => (Number(b.lastVisitTs) || 0) - (Number(a.lastVisitTs) || 0))[0];
+  if (!matched) return null;
+  const rawName = String(matched.viewerName || '').trim();
+  const cleanName = rawName.startsWith('微信访客 #') ? '' : rawName;
+  const nowStr = formatNow();
+  const migrated = {
+    openid: uid,
+    name: cleanName,
+    phone: String(matched.viewerPhone || '').trim(),
+    wechat: String(matched.viewerWechat || '').trim(),
+    lastTenantId: String(matched.tenantId || '').trim(),
+    authSource: 'migrated_visit',
+    firstAuthTime: matched.firstVisitTime || nowStr,
+    lastAuthTime: nowStr
+  };
+  await setDoc(COL_VISITORS, uid, migrated);
+  return cleanDocId(migrated);
+}
+
+async function upsertVisitorIdentity(openid, patch = {}) {
+  const uid = String(openid || '').trim();
+  if (!uid || uid.startsWith('anon_')) return null;
+  const prev = await getDoc(COL_VISITORS, uid);
+  const nowStr = formatNow();
+  const nextName = String(patch.name || '').trim().slice(0, 40);
+  const nextPhone = String(patch.phone || '').trim().slice(0, 30);
+  const nextWechat = String(patch.wechat || '').trim().slice(0, 50);
+  const prevName = (prev && prev.name) || '';
+  const doc = {
+    openid: uid,
+    name: nextName || prevName,
+    phone: nextPhone || ((prev && prev.phone) || ''),
+    wechat: nextWechat || ((prev && prev.wechat) || ''),
+    lastTenantId: String(patch.lastTenantId || (prev && prev.lastTenantId) || '').trim(),
+    authSource: String(patch.authSource || (prev && prev.authSource) || 'manual_lead').trim(),
+    firstAuthTime: (prev && prev.firstAuthTime) || nowStr,
+    lastAuthTime: nowStr
+  };
+  await setDoc(COL_VISITORS, uid, doc);
+  return cleanDocId(doc);
+}
+
 async function handleMpTrackBrochure(payload, openid) {
   const tenantId = String((payload && payload.tenantId) || 'platform').trim() || 'platform';
   const eventType = String((payload && payload.eventType) || 'view').trim();
@@ -1308,7 +1361,26 @@ async function handleMpTrackBrochure(payload, openid) {
   const nowTs = Date.now();
   const uid = openid || 'anon_' + nowTs.toString(36);
   const docId = `${tenantId}_${uid}`;
-  const existing = await getDoc(COL_VISITS, docId);
+
+  const [existing, globalIdentity, mpAuth] = await Promise.all([
+    getDoc(COL_VISITS, docId),
+    getVisitorIdentity(openid),
+    openid ? getMpAuth(openid).catch(() => null) : Promise.resolve(null)
+  ]);
+
+  const effectiveName = viewerName || (globalIdentity && globalIdentity.name) || (mpAuth && mpAuth.clientName) || '';
+  const effectivePhone = viewerPhone || (globalIdentity && globalIdentity.phone) || (mpAuth && mpAuth.clientPhone) || '';
+  const effectiveWechat = viewerWechat || (globalIdentity && globalIdentity.wechat) || '';
+
+  if (viewerPhone || viewerWechat) {
+    await upsertVisitorIdentity(openid, {
+      name: effectiveName,
+      phone: effectivePhone,
+      wechat: effectiveWechat,
+      lastTenantId: tenantId,
+      authSource: (payload && payload.authSource) || 'manual_lead'
+    });
+  }
 
   const logEntry = {
     time: nowStr,
@@ -1324,9 +1396,9 @@ async function handleMpTrackBrochure(payload, openid) {
       tenantId,
       openid: uid,
       shortId,
-      viewerName: viewerName || `微信访客 #${shortId}`,
-      viewerPhone,
-      viewerWechat,
+      viewerName: effectiveName || `微信访客 #${shortId}`,
+      viewerPhone: effectivePhone,
+      viewerWechat: effectiveWechat,
       viewerRole,
       source: source || '直接打开',
       viewCount: eventType === 'view' ? 1 : 0,
@@ -1347,9 +1419,15 @@ async function handleMpTrackBrochure(payload, openid) {
       lastVisitTs: nowTs,
       actionLogs: nextLogs
     };
-    if (viewerName) updateData.viewerName = viewerName;
-    if (viewerPhone) updateData.viewerPhone = viewerPhone;
-    if (viewerWechat) updateData.viewerWechat = viewerWechat;
+    if (effectiveName && (!existing.viewerName || String(existing.viewerName).startsWith('微信访客 #') || viewerName)) {
+      updateData.viewerName = effectiveName;
+    }
+    if (effectivePhone && (!existing.viewerPhone || viewerPhone)) {
+      updateData.viewerPhone = effectivePhone;
+    }
+    if (effectiveWechat && (!existing.viewerWechat || viewerWechat)) {
+      updateData.viewerWechat = effectiveWechat;
+    }
     if (viewerRole && viewerRole !== 'guest') updateData.viewerRole = viewerRole;
     if (source && (!existing.source || existing.source === '直接打开')) updateData.source = source;
     if (eventType === 'view') updateData.viewCount = _.inc(1);
@@ -1359,7 +1437,23 @@ async function handleMpTrackBrochure(payload, openid) {
     if (eventType === 'image') updateData.imagePreviewCount = _.inc(1);
     await db.collection(COL_VISITS).doc(docId).update({ data: updateData });
   }
-  return { ok: true };
+
+  const finalPhone = effectivePhone || (existing && existing.viewerPhone) || '';
+  const finalWechat = effectiveWechat || (existing && existing.viewerWechat) || '';
+  const finalName = effectiveName
+    || (existing && existing.viewerName && !String(existing.viewerName).startsWith('微信访客 #') ? existing.viewerName : '')
+    || '';
+  const hasIdentity = !!(finalPhone || finalWechat);
+
+  return {
+    ok: true,
+    hasIdentity,
+    profile: {
+      name: finalName,
+      phone: finalPhone,
+      wechat: finalWechat
+    }
+  };
 }
 
 async function handleMpGetBrochureVisits(payload, openid) {
@@ -1422,13 +1516,95 @@ async function handleMpGetPhoneNumber(payload, openid) {
     if (!phone) {
       return { ok: false, msg: '未能解析到微信手机号，请手动填写' };
     }
-    return { ok: true, phone };
+    const tenantId = String((payload && payload.tenantId) || '').trim();
+    const viewerName = String((payload && payload.viewerName) || '').trim().slice(0, 40);
+    const viewerWechat = String((payload && payload.viewerWechat) || '').trim().slice(0, 50);
+    const savedIdentity = await upsertVisitorIdentity(openid, {
+      phone,
+      name: viewerName,
+      wechat: viewerWechat,
+      lastTenantId: tenantId || 'platform',
+      authSource: 'wx_phone'
+    });
+    const finalName = (savedIdentity && savedIdentity.name) || viewerName;
+    const finalWechat = (savedIdentity && savedIdentity.wechat) || viewerWechat;
+    if (tenantId) {
+      await handleMpTrackBrochure({
+        tenantId,
+        eventType: 'lead',
+        viewerName: finalName,
+        viewerPhone: phone,
+        viewerWechat: finalWechat,
+        authSource: 'wx_phone',
+        detail: '微信一键授权手机号'
+      }, openid);
+    }
+    return {
+      ok: true,
+      phone,
+      hasIdentity: true,
+      profile: {
+        name: finalName,
+        phone,
+        wechat: finalWechat
+      }
+    };
   } catch (err) {
     return {
       ok: false,
       msg: (err && (err.errMsg || err.message)) || '微信一键获取手机号失败，请手动输入'
     };
   }
+}
+
+async function handleMpResetMyVisitorIdentity(payload, openid) {
+  const uid = String(openid || '').trim();
+  if (!uid || uid.startsWith('anon_')) {
+    return { ok: false, msg: '未获取到微信身份标识 openid' };
+  }
+  await deleteDoc(COL_VISITORS, uid);
+  const visits = await listWhereDocs(COL_VISITS, { openid: uid }).catch(() => []);
+  let clearedVisits = 0;
+  for (const v of visits) {
+    const docId = (v && v._id) || (v && v.tenantId ? `${v.tenantId}_${uid}` : '');
+    if (docId && await deleteDoc(COL_VISITS, docId)) {
+      clearedVisits += 1;
+    }
+  }
+  if (payload && payload.alsoLogout) {
+    await deleteDoc(COL_MP_SESSIONS, uid);
+  }
+  return { ok: true, clearedVisits };
+}
+
+async function handlePcResetVisitorIdentity(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  if (!canDeleteTenantResource(auth)) {
+    return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可重置访客身份' };
+  }
+  const targetOpenId = String((payload && payload.openid) || '').trim();
+  if (!targetOpenId) {
+    return { ok: false, statusCode: 400, msg: '缺少访客 openid' };
+  }
+  await deleteDoc(COL_VISITS, `${gate.tenantId}_${targetOpenId}`);
+  const remaining = await listWhereDocs(COL_VISITS, { openid: targetOpenId }).catch(() => []);
+  for (const v of remaining) {
+    if (auth.role === 'platform' || v.tenantId === gate.tenantId) {
+      const docId = (v && v._id) || (v && v.tenantId ? `${v.tenantId}_${targetOpenId}` : '');
+      if (docId) await deleteDoc(COL_VISITS, docId);
+    }
+  }
+  await setDoc(COL_VISITORS, targetOpenId, {
+    openid: targetOpenId,
+    name: '',
+    phone: '',
+    wechat: '',
+    lastTenantId: gate.tenantId,
+    authSource: 'pc_reset',
+    resetAt: formatNow()
+  });
+  return { ok: true, resetOpenId: targetOpenId };
 }
 
 // ==================== PC 端登录与平台治理 / 工作室交付接口 ====================
@@ -3751,6 +3927,7 @@ exports.main = async (event, context) => {
       if (action === 'mpTrackBrochure') return await handleMpTrackBrochure(payload, openid);
       if (action === 'mpGetBrochureVisits') return await handleMpGetBrochureVisits(payload, openid);
       if (action === 'mpGetPhoneNumber') return await handleMpGetPhoneNumber(payload, openid);
+      if (action === 'mpResetMyVisitorIdentity') return await handleMpResetMyVisitorIdentity(payload, openid);
       if (action === 'mpGenerateWxacode') return await handleMpGenerateWxacode(payload);
       if (action === 'mpSubmitCase') return await handleMpSubmitCase(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
@@ -3829,6 +4006,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcCreateInvite') res = await handlePcCreateInvite(payload, auth);
       else if (action === 'pcToggleInviteStatus') res = await handlePcToggleInviteStatus(payload, auth);
       else if (action === 'pcDeleteInvite') res = await handlePcDeleteInvite(payload, auth);
+      else if (action === 'pcResetVisitorIdentity') res = await handlePcResetVisitorIdentity(payload, auth);
       else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
 
       return wrapResponse(isHttp, res, res.statusCode || 200);

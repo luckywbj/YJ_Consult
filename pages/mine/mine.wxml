@@ -236,6 +236,19 @@
       </view>
     </view>
 
+    <view class="menu-divider" wx:if="{{visitorProfile.phone || visitorProfile.wechat}}"></view>
+
+    <view class="menu-row" bindtap="resetVisitorIdentity" wx:if="{{visitorProfile.phone || visitorProfile.wechat}}">
+      <view class="menu-left">
+        <text class="menu-icon">🗑️</text>
+        <text class="menu-label">清除本机访客授权记忆</text>
+      </view>
+      <view class="menu-right">
+        <text class="menu-val">重新授权 / 自测</text>
+        <text class="menu-arrow">›</text>
+      </view>
+    </view>
+
     <view class="menu-divider" wx:if="{{auth.role === 'client'}}"></view>
 
     <view class="menu-row" bindtap="openChangePassModal" wx:if="{{auth.role === 'client'}}">

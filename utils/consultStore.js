@@ -96,13 +96,27 @@ function saveVisitorProfile(profile) {
   return next;
 }
 
+function clearVisitorProfile() {
+  if (typeof wx === 'undefined' || typeof wx.removeStorageSync !== 'function') return;
+  try {
+    wx.removeStorageSync(VISITOR_PROFILE_KEY);
+  } catch (e) {}
+}
+
 function trackBrochureToCloud(eventType, tenantId, extra) {
   const session = getAuthSession();
   const profile = getVisitorProfile();
   const ext = (extra && typeof extra === 'object') ? extra : {};
-  const viewerName = String(ext.viewerName || profile.name || session.clientName || session.staffName || '').trim();
-  const viewerPhone = String(ext.viewerPhone || profile.phone || session.clientPhone || '').trim();
-  const viewerWechat = String(ext.viewerWechat || profile.wechat || '').trim();
+  const skipLocalProfile = !!ext.skipLocalProfile;
+  const viewerName = String(
+    ext.viewerName || (!skipLocalProfile ? profile.name : '') || session.clientName || session.staffName || ''
+  ).trim();
+  const viewerPhone = String(
+    ext.viewerPhone || (!skipLocalProfile ? profile.phone : '') || session.clientPhone || ''
+  ).trim();
+  const viewerWechat = String(
+    ext.viewerWechat || (!skipLocalProfile ? profile.wechat : '') || ''
+  ).trim();
   return callCloudApi('mpTrackBrochure', {
     tenantId: tenantId || 'platform',
     eventType,
@@ -111,8 +125,27 @@ function trackBrochureToCloud(eventType, tenantId, extra) {
     viewerWechat,
     viewerRole: session.role || 'guest',
     source: String(ext.source || '').trim(),
-    detail: String(ext.detail || '').trim()
+    detail: String(ext.detail || '').trim(),
+    authSource: String(ext.authSource || '').trim()
+  }).then(res => {
+    if (res && res.ok && res.hasIdentity && res.profile && (res.profile.phone || res.profile.wechat || res.profile.name)) {
+      saveVisitorProfile(res.profile);
+    } else if (skipLocalProfile && res && res.ok && res.hasIdentity === false) {
+      clearVisitorProfile();
+    }
+    return res;
   });
+}
+
+function resetMyVisitorIdentityAsync(options = {}) {
+  const alsoLogout = !!(options && options.alsoLogout);
+  clearVisitorProfile();
+  if (alsoLogout && typeof wx !== 'undefined' && typeof wx.removeStorageSync === 'function') {
+    try {
+      wx.removeStorageSync(AUTH_KEY);
+    } catch (e) {}
+  }
+  return callCloudApi('mpResetMyVisitorIdentity', { alsoLogout });
 }
 
 function fetchBrochureVisits(tenantId) {
@@ -121,9 +154,27 @@ function fetchBrochureVisits(tenantId) {
   });
 }
 
-function fetchPhoneByCode(code) {
+function fetchPhoneByCode(code, tenantId, extra) {
   if (!code) return Promise.resolve({ ok: false, msg: '缺少授权凭证' });
-  return callCloudApi('mpGetPhoneNumber', { code });
+  const ext = (extra && typeof extra === 'object') ? extra : {};
+  const tid = tenantId !== undefined ? (tenantId || 'platform') : (getCurrentTenantId() || 'platform');
+  const viewerName = String(ext.viewerName || '').trim();
+  const viewerWechat = String(ext.viewerWechat || '').trim();
+  return callCloudApi('mpGetPhoneNumber', {
+    code,
+    tenantId: tid,
+    viewerName,
+    viewerWechat
+  }).then(res => {
+    if (res && res.ok && res.phone) {
+      saveVisitorProfile({
+        phone: res.phone,
+        name: (res.profile && res.profile.name) || (viewerName || undefined),
+        wechat: (res.profile && res.profile.wechat) || (viewerWechat || undefined)
+      });
+    }
+    return res;
+  });
 }
 
 function safeSetStorageSync(key, value) {
@@ -2928,6 +2979,9 @@ module.exports = {
   saveBrochureConfig,
   getVisitorProfile,
   saveVisitorProfile,
+  clearVisitorProfile,
+  resetMyVisitorIdentityAsync,
+  trackBrochureToCloud,
   recordBrochureView,
   recordBrochureShare,
   recordBrochureWechat,
