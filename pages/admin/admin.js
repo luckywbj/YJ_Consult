@@ -96,7 +96,12 @@ Page({
       afterVal: '',
       coreStrategy: '',
       clientName: ''
-    }
+    },
+    radarLoading: false,
+    radarFilter: 'all',
+    radarStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 },
+    radarVisitors: [],
+    radarFilteredVisitors: []
   },
 
   onLoad(options) {
@@ -109,9 +114,15 @@ Page({
 
   onShow() {
     this.loadAdminData();
+    if (this.data.adminTab === 5) {
+      this.loadRadarData();
+    }
     if (typeof consultStore.syncFromCloud === 'function') {
       Promise.resolve(consultStore.syncFromCloud())
-        .then(() => this.loadAdminData())
+        .then(() => {
+          this.loadAdminData();
+          if (this.data.adminTab === 5) this.loadRadarData();
+        })
         .catch(() => {});
     }
   },
@@ -301,7 +312,90 @@ Page({
   },
 
   switchAdminTab(e) {
-    this.setData({ adminTab: Number(e.currentTarget.dataset.tab) });
+    const tab = Number(e.currentTarget.dataset.tab);
+    this.setData({ adminTab: tab });
+    if (tab === 5) {
+      this.loadRadarData();
+    }
+  },
+
+  loadRadarData() {
+    const tid = (this.data.tenant && this.data.tenant.tenantId) || '';
+    if (!tid || typeof consultStore.fetchBrochureVisits !== 'function') return;
+    this.setData({ radarLoading: true });
+    consultStore.fetchBrochureVisits(tid)
+      .then(res => {
+        if (!res || !res.ok) {
+          this.setData({ radarLoading: false });
+          return;
+        }
+        const visitors = Array.isArray(res.visitors) ? res.visitors : [];
+        const stats = res.stats || { totalVisitors: visitors.length, totalViews: 0, totalShares: 0, totalLeads: 0 };
+        const filter = this.data.radarFilter || 'all';
+        const filtered = filter === 'hot' ? visitors.filter(v => v.isHighIntent) : visitors;
+        this.setData({
+          radarLoading: false,
+          radarStats: stats,
+          radarVisitors: visitors,
+          radarFilteredVisitors: filtered
+        });
+      })
+      .catch(() => {
+        this.setData({ radarLoading: false });
+      });
+  },
+
+  switchRadarFilter(e) {
+    const filter = e.currentTarget.dataset.filter || 'all';
+    const all = this.data.radarVisitors || [];
+    const filtered = filter === 'hot' ? all.filter(v => v.isHighIntent) : all;
+    this.setData({
+      radarFilter: filter,
+      radarFilteredVisitors: filtered
+    });
+  },
+
+  goToBrochurePreview() {
+    const tid = (this.data.tenant && this.data.tenant.tenantId) || '';
+    wx.navigateTo({
+      url: `/pages/brochure/brochure${tid ? `?tenantId=${tid}` : ''}`
+    });
+  },
+
+  openBrochureQrFromRadar() {
+    const tid = (this.data.tenant && this.data.tenant.tenantId) || '';
+    this.setData({
+      'wxacodeModal.visible': true,
+      'wxacodeModal.page': 'pages/brochure/brochure',
+      'wxacodeModal.scene': tid
+    });
+    this.loadStudioWxacode();
+  },
+
+  onTapVisitorPhone(e) {
+    const phone = e.currentTarget.dataset.phone || '';
+    if (!phone) return;
+    wx.showActionSheet({
+      itemList: [`一键拨打 ${phone}`, `复制手机号 ${phone}`],
+      success: res => {
+        if (res.tapIndex === 0) {
+          wx.makePhoneCall({ phoneNumber: phone });
+        } else if (res.tapIndex === 1) {
+          wx.setClipboardData({ data: phone });
+        }
+      }
+    });
+  },
+
+  onTapVisitorWechat(e) {
+    const wechat = e.currentTarget.dataset.wechat || '';
+    if (!wechat) return;
+    wx.setClipboardData({
+      data: wechat,
+      success: () => {
+        wx.showToast({ title: '已复制访客微信号', icon: 'success' });
+      }
+    });
   },
 
   preventBubble() {},

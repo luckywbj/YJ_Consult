@@ -66,15 +66,64 @@ function pushClientPasswordToCloud(phone, password, oldPassword = '') {
   return callCloudApi('mpSaveClientPassword', { phone, newPassword: password, oldPassword });
 }
 
-function trackBrochureToCloud(eventType, tenantId) {
+const VISITOR_PROFILE_KEY = 'zy_visitor_profile';
+
+function getVisitorProfile() {
+  if (typeof wx === 'undefined' || typeof wx.getStorageSync !== 'function') {
+    return { name: '', phone: '', wechat: '' };
+  }
+  try {
+    const raw = wx.getStorageSync(VISITOR_PROFILE_KEY);
+    if (raw && typeof raw === 'object') {
+      return {
+        name: String(raw.name || '').trim(),
+        phone: String(raw.phone || '').trim(),
+        wechat: String(raw.wechat || '').trim()
+      };
+    }
+  } catch (e) {}
+  return { name: '', phone: '', wechat: '' };
+}
+
+function saveVisitorProfile(profile) {
+  const prev = getVisitorProfile();
+  const next = {
+    name: String((profile && profile.name !== undefined ? profile.name : prev.name) || '').trim().slice(0, 40),
+    phone: String((profile && profile.phone !== undefined ? profile.phone : prev.phone) || '').trim().slice(0, 30),
+    wechat: String((profile && profile.wechat !== undefined ? profile.wechat : prev.wechat) || '').trim().slice(0, 50)
+  };
+  safeSetStorageSync(VISITOR_PROFILE_KEY, next);
+  return next;
+}
+
+function trackBrochureToCloud(eventType, tenantId, extra) {
   const session = getAuthSession();
-  const viewerName = session.clientName || session.staffName || '';
+  const profile = getVisitorProfile();
+  const ext = (extra && typeof extra === 'object') ? extra : {};
+  const viewerName = String(ext.viewerName || profile.name || session.clientName || session.staffName || '').trim();
+  const viewerPhone = String(ext.viewerPhone || profile.phone || session.clientPhone || '').trim();
+  const viewerWechat = String(ext.viewerWechat || profile.wechat || '').trim();
   return callCloudApi('mpTrackBrochure', {
     tenantId: tenantId || 'platform',
     eventType,
     viewerName,
-    viewerRole: session.role || 'guest'
+    viewerPhone,
+    viewerWechat,
+    viewerRole: session.role || 'guest',
+    source: String(ext.source || '').trim(),
+    detail: String(ext.detail || '').trim()
   });
+}
+
+function fetchBrochureVisits(tenantId) {
+  return callCloudApi('mpGetBrochureVisits', {
+    tenantId: tenantId || ''
+  });
+}
+
+function fetchPhoneByCode(code) {
+  if (!code) return Promise.resolve({ ok: false, msg: '缺少授权凭证' });
+  return callCloudApi('mpGetPhoneNumber', { code });
 }
 
 function safeSetStorageSync(key, value) {
@@ -2698,24 +2747,51 @@ function saveBrochureConfig(patch, tenantId) {
   return merged;
 }
 
-function recordBrochureView(tenantId) {
+function recordBrochureView(tenantId, extra) {
   const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
   const current = getBrochureConfig(tid);
   current.views = (Number(current.views) || 0) + 1;
   wx.setStorageSync(brochureKey(tid), current);
-  trackBrochureToCloud('view', tid);
+  trackBrochureToCloud('view', tid, extra);
   if (tid) pushTenantToCloud(tid);
   return current;
 }
 
-function recordBrochureShare(tenantId) {
+function recordBrochureShare(tenantId, extra) {
   const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
   const current = getBrochureConfig(tid);
   current.shares = (Number(current.shares) || 0) + 1;
   wx.setStorageSync(brochureKey(tid), current);
-  trackBrochureToCloud('share', tid);
+  trackBrochureToCloud('share', tid, extra);
   if (tid) pushTenantToCloud(tid);
   return current;
+}
+
+function recordBrochureWechat(tenantId, extra) {
+  const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  trackBrochureToCloud('wechat', tid, extra);
+}
+
+function recordBrochurePhone(tenantId, extra) {
+  const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  trackBrochureToCloud('phone', tid, extra);
+}
+
+function recordBrochureImage(tenantId, detail) {
+  const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  trackBrochureToCloud('image', tid, { detail: detail || '放大查看宣传图' });
+}
+
+function recordBrochureLead(tenantId, profile, detail) {
+  const tid = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  const saved = saveVisitorProfile(profile || {});
+  trackBrochureToCloud('lead', tid, {
+    viewerName: saved.name,
+    viewerPhone: saved.phone,
+    viewerWechat: saved.wechat,
+    detail: detail || '提交联系方式'
+  });
+  return saved;
 }
 
 // 只重置「当前工作室」的数据，不影响其他导师
@@ -2850,7 +2926,15 @@ module.exports = {
   deleteProjectAsync,
   getBrochureConfig,
   saveBrochureConfig,
+  getVisitorProfile,
+  saveVisitorProfile,
   recordBrochureView,
   recordBrochureShare,
+  recordBrochureWechat,
+  recordBrochurePhone,
+  recordBrochureImage,
+  recordBrochureLead,
+  fetchBrochureVisits,
+  fetchPhoneByCode,
   resetDemoData
 };

@@ -106,6 +106,11 @@
       <text class="mc-name">装修</text>
       <view class="mc-bridge" wx:if="{{adminTab === 4}}"></view>
     </view>
+    <view class="module-card {{adminTab === 5 ? 'active' : ''}}" bindtap="switchAdminTab" data-tab="5">
+      <text class="mc-icon">📡</text>
+      <text class="mc-name">雷达</text>
+      <view class="mc-bridge" wx:if="{{adminTab === 5}}"></view>
+    </view>
   </view>
 
   <!-- 新工作室还没有客户时，前三个模块给出引导 -->
@@ -637,6 +642,92 @@
       </view>
 
       <button class="gold-btn full-btn" bindtap="publishNewCase">发布新案例至前端案例库</button>
+    </view>
+  </view>
+
+  <!-- 模块 6：📡 获客雷达（电子宣传单访客追踪） -->
+  <view class="admin-panel tab-5" wx:if="{{adminTab === 5}}">
+    <view class="panel-card luxury-card connected-panel">
+      <view class="radar-head-row">
+        <view>
+          <text class="panel-title">📡 获客雷达 · 宣传单访客追踪</text>
+          <text class="panel-sub">实时追踪看过您电子宣传单的潜在客户，触发加微信/拨号自动标记高意向</text>
+        </view>
+        <view class="radar-refresh-btn" bindtap="loadRadarData">{{radarLoading ? '刷新中...' : '刷新'}}</view>
+      </view>
+
+      <view class="radar-kpi-grid">
+        <view class="radar-kpi-item">
+          <text class="rk-val">{{radarStats.totalVisitors}}</text>
+          <text class="rk-lbl">追踪访客</text>
+        </view>
+        <view class="radar-kpi-item">
+          <text class="rk-val">{{radarStats.totalViews}}</text>
+          <text class="rk-lbl">累计阅读</text>
+        </view>
+        <view class="radar-kpi-item">
+          <text class="rk-val">{{radarStats.totalShares}}</text>
+          <text class="rk-lbl">转发分享</text>
+        </view>
+        <view class="radar-kpi-item hot">
+          <text class="rk-val">{{radarStats.totalLeads}}</text>
+          <text class="rk-lbl">高意向线索</text>
+        </view>
+      </view>
+
+      <view class="radar-filter-row">
+        <view class="rf-chip {{radarFilter === 'all' ? 'active' : ''}}" bindtap="switchRadarFilter" data-filter="all">全部访客 ({{radarVisitors.length}})</view>
+        <view class="rf-chip {{radarFilter === 'hot' ? 'active' : ''}}" bindtap="switchRadarFilter" data-filter="hot">🔥 高意向 ({{radarStats.totalLeads}})</view>
+      </view>
+
+      <view class="radar-loading" wx:if="{{radarLoading && radarVisitors.length === 0}}">正在拉取云端访客记录...</view>
+
+      <view class="radar-list" wx:elif="{{radarFilteredVisitors.length > 0}}">
+        <view class="radar-visitor-card {{item.isHighIntent ? 'hot' : ''}}" wx:for="{{radarFilteredVisitors}}" wx:key="openid">
+          <view class="rv-top">
+            <view class="rv-name-wrap">
+              <text class="rv-name">{{item.viewerName || ('微信访客 #' + (item.shortId || '0000'))}}</text>
+              <text class="rv-source-tag" wx:if="{{item.source}}">{{item.source}}</text>
+              <text class="rv-hot-tag" wx:if="{{item.isHighIntent}}">🔥 高意向</text>
+            </view>
+            <text class="rv-time">{{item.lastVisitTime || ''}}</text>
+          </view>
+
+          <view class="rv-contact-row" wx:if="{{item.viewerPhone || item.viewerWechat}}">
+            <view class="rv-contact-pill" wx:if="{{item.viewerPhone}}" bindtap="onTapVisitorPhone" data-phone="{{item.viewerPhone}}">
+              <text>📞 {{item.viewerPhone}}</text>
+              <text class="rvc-act">拨打/复制</text>
+            </view>
+            <view class="rv-contact-pill wx" wx:if="{{item.viewerWechat}}" bindtap="onTapVisitorWechat" data-wechat="{{item.viewerWechat}}">
+              <text>💬 {{item.viewerWechat}}</text>
+              <text class="rvc-act">复制</text>
+            </view>
+          </view>
+
+          <view class="rv-metrics">
+            <text class="rv-tag">打开 {{item.viewCount || 0}} 次</text>
+            <text class="rv-tag">分享 {{item.shareCount || 0}} 次</text>
+            <text class="rv-tag">看图 {{item.imagePreviewCount || 0}} 次</text>
+            <text class="rv-tag {{item.wechatClickCount > 0 ? 'accent' : ''}}">加微信 {{item.wechatClickCount || 0}}</text>
+            <text class="rv-tag {{item.phoneClickCount > 0 ? 'accent' : ''}}">拨号 {{item.phoneClickCount || 0}}</text>
+          </view>
+
+          <view class="rv-logs" wx:if="{{item.actionLogs && item.actionLogs.length > 0}}">
+            <view class="rv-log-item" wx:for="{{item.actionLogs}}" wx:for-item="log" wx:key="ts" wx:if="{{index < 4}}">
+              <text class="rvl-lbl">{{log.label}}{{log.detail ? ' · ' + log.detail : ''}}</text>
+              <text class="rvl-time">{{log.time}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="radar-empty" wx:else>
+        <text class="re-txt">{{radarFilter === 'hot' ? '暂未出现触发加微信/拨号的高意向访客' : '暂无宣传单访客记录，快去把专属电子宣传单分享给意向客户吧'}}</text>
+        <view class="re-btns">
+          <view class="re-btn outline" bindtap="goToBrochurePreview">查看宣传单</view>
+          <view class="re-btn primary" bindtap="openBrochureQrFromRadar">生成宣传单太阳码</view>
+        </view>
+      </view>
     </view>
   </view>
 

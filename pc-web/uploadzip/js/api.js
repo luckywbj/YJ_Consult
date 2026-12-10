@@ -59,17 +59,24 @@
   }
 
   function calcStatusInfo(t) {
-    if (!t) return { ok: false, label: '不存在', daysLeft: 0, isTrial: false };
+    if (!t) return { ok: false, stateKey: 'missing', label: '不存在', daysLeft: 0, isTrial: false, isArchived: false, isFrozen: false };
     const isTrial = t.isTrial === true || /体验|试用/.test(String(t.plan || ''));
-    if (t.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0, isTrial };
+    if (t.status === 'archived' || t.status === 'deleted') {
+      return { ok: false, stateKey: 'archived', label: '已停用归档', daysLeft: 0, isTrial, isArchived: true, isFrozen: false };
+    }
+    if (t.status === 'frozen') {
+      return { ok: false, stateKey: 'frozen', label: '已冻结', daysLeft: 0, isTrial, isArchived: false, isFrozen: true };
+    }
     const today = new Date(todayStr(0).replace(/-/g, '/'));
     const exp = new Date(String(t.expireTime || '2027-01-01').replace(/-/g, '/'));
     const daysLeft = Math.ceil((exp - today) / 86400000);
-    if (daysLeft < 0) return { ok: false, label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial };
+    if (daysLeft < 0) {
+      return { ok: false, stateKey: 'expired', label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial, isArchived: false, isFrozen: false };
+    }
     const label = isTrial
-      ? `体验期 · 剩余 ${daysLeft} 天`
+      ? `体验中 · 剩余 ${daysLeft} 天`
       : `${t.plan || '标准版'} · 剩余 ${daysLeft} 天`;
-    return { ok: true, label, daysLeft, isTrial };
+    return { ok: true, stateKey: isTrial ? 'trial' : 'active', label, daysLeft, isTrial, isArchived: false, isFrozen: false };
   }
 
   function buildSeedDemoDb() {
@@ -1133,7 +1140,7 @@
     const sess = getSession();
     if (!sess || !sess.user || sess.user.role !== 'platform') throw new Error('仅平台超管可访问');
     const db = getDemoDb();
-    const enriched = db.tenants.map(t => {
+    const enrichedAll = db.tenants.map(t => {
       const own = db.projects.filter(p => p.tenantId === t.tenantId);
       return {
         ...t,
@@ -1144,12 +1151,28 @@
         pendingReplies: own.reduce((s, p) => s + (p.sessions || []).filter(x => (x.clientFeedback || x.clientRating > 0) && !x.consultantReply).length, 0)
       };
     });
+    const tenants = enrichedAll.filter(t => !(t.statusInfo && t.statusInfo.isArchived));
+    const archivedTenants = enrichedAll
+      .filter(t => t.statusInfo && t.statusInfo.isArchived)
+      .sort((a, b) => String(b.archivedAt || '').localeCompare(String(a.archivedAt || '')));
+    const activeIds = new Set(tenants.map(t => t.tenantId));
+    const activeProjects = db.projects.filter(p => activeIds.has(p.tenantId));
+    const statusCounts = {
+      all: tenants.length,
+      trial: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'trial').length,
+      active: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'active').length,
+      expired: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'expired').length,
+      frozen: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'frozen').length,
+      archived: archivedTenants.length
+    };
     return {
       ok: true,
       user: sess.user,
-      tenants: enriched,
-      totalProjects: db.projects.length,
-      totalPaid: db.projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
+      tenants,
+      archivedTenants,
+      statusCounts,
+      totalProjects: activeProjects.length,
+      totalPaid: activeProjects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
       billingConfig: { ...DEFAULT_DEMO_BILLING, ...(db.billingConfig || {}) },
       upgradeOrders: Array.isArray(db.upgradeOrders) ? db.upgradeOrders : []
     };
@@ -1215,7 +1238,8 @@
       mode: opts.mode || (opts.expireDate ? 'exact' : 'extend'),
       days: opts.days,
       expireDate: opts.expireDate || '',
-      plan: opts.plan || '标准独立品牌版',
+      plan: opts.plan || '',
+      isTrial: opts.isTrial,
       amount: opts.amount,
       payChannel: opts.payChannel || '',
       remark: opts.remark || ''
@@ -1224,6 +1248,7 @@
     const db = getDemoDb();
     const t = db.tenants.find(x => x.tenantId === tenantId);
     if (!t) throw new Error('工作室不存在');
+    const wasTrial = t.isTrial === true || /体验|试用/.test(String(t.plan || ''));
     const oldExpireTime = t.expireTime || todayStr(0);
     let newExpireTime = oldExpireTime;
     if (payload.mode === 'exact' && payload.expireDate) {
@@ -1238,17 +1263,28 @@
       newExpireTime = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
     }
     t.expireTime = newExpireTime;
-    if (payload.plan) t.plan = payload.plan;
-    if (!/体验|试用/.test(String(t.plan || '')) && payload.mode === 'extend') {
+    if (payload.isTrial === true) {
+      t.isTrial = true;
+      t.plan = payload.plan || '体验试用版';
+    } else if (payload.isTrial === false) {
       t.isTrial = false;
+      t.plan = (payload.plan && !/体验|试用/.test(payload.plan)) ? payload.plan : '标准独立品牌版';
+    } else {
+      if (payload.plan) t.plan = payload.plan;
+      if (!/体验|试用/.test(String(t.plan || '')) && payload.mode === 'extend') t.isTrial = false;
     }
     t.status = 'active';
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
+    const actionType = t.isTrial
+      ? (payload.mode === 'exact' ? '体验调期' : '延长体验')
+      : (wasTrial ? '体验转正' : (payload.mode === 'exact' ? '正式调期' : '正式续费'));
     const logEntry = {
       id: `ren_${Date.now()}`,
       createdAt: `${todayStr(0)} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
       operator: '平台超管',
+      actionType,
+      isTrial: t.isTrial === true,
       mode: payload.mode,
       days: payload.mode === 'exact' ? null : (Number(payload.days) || 365),
       oldExpireTime,
@@ -1268,9 +1304,67 @@
     const db = getDemoDb();
     const t = db.tenants.find(x => x.tenantId === tenantId);
     if (!t) throw new Error('工作室不存在');
+    if (t.status === 'archived' || t.status === 'deleted') throw new Error('该工作室已在回收站中，请先恢复');
     t.status = t.status === 'frozen' ? 'active' : 'frozen';
     saveDemoDb(db);
     return { ok: true, tenant: t };
+  }
+
+  async function archiveTenant(tenantId, reason = '') {
+    if (getMode() === 'cloud') return await callCloudHttp('pcArchiveTenant', { tenantId, reason });
+    const db = getDemoDb();
+    const t = db.tenants.find(x => x.tenantId === tenantId);
+    if (!t) throw new Error('工作室不存在');
+    t.previousStatus = t.status === 'frozen' ? 'frozen' : 'active';
+    t.status = 'archived';
+    t.archivedAt = nowStr();
+    t.archivedBy = '平台超管';
+    t.archiveReason = String(reason || '').trim() || '合作终止 / 停用归档';
+    saveDemoDb(db);
+    return { ok: true, tenant: t };
+  }
+
+  async function restoreTenant(tenantId) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcRestoreTenant', { tenantId });
+    const db = getDemoDb();
+    const t = db.tenants.find(x => x.tenantId === tenantId);
+    if (!t) throw new Error('工作室不存在');
+    t.status = t.previousStatus === 'frozen' ? 'frozen' : 'active';
+    delete t.previousStatus;
+    delete t.archivedAt;
+    delete t.archivedBy;
+    delete t.archiveReason;
+    t.restoredAt = nowStr();
+    saveDemoDb(db);
+    return { ok: true, tenant: t };
+  }
+
+  async function purgeTenant(tenantId, confirmStudioName = '') {
+    if (getMode() === 'cloud') return await callCloudHttp('pcPurgeTenant', { tenantId, confirmStudioName });
+    const db = getDemoDb();
+    const idx = db.tenants.findIndex(x => x.tenantId === tenantId);
+    if (idx === -1) throw new Error('工作室不存在');
+    const t = db.tenants[idx];
+    if (t.status !== 'archived' && t.status !== 'deleted') throw new Error('仅允许清理已停用归档的工作室');
+    if (String(confirmStudioName || '').trim() !== String(t.studioName || '').trim()) {
+      throw new Error('工作室名称校验不一致，已取消清理');
+    }
+    const own = db.projects.filter(p => p.tenantId === tenantId);
+    const paidTotal = own.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
+    if (own.length > 0 || paidTotal > 0) {
+      throw new Error(`该工作室存在 ${own.length} 位学员 / ¥${paidTotal} 业务数据，受留档保护禁止物理删除`);
+    }
+    db.tenants.splice(idx, 1);
+    db.staffUsers = (db.staffUsers || []).filter(x => x.tenantId !== tenantId);
+    db.visitors = (db.visitors || []).filter(x => x.tenantId !== tenantId);
+    db.products = (db.products || []).filter(x => x.tenantId !== tenantId);
+    db.circles = (db.circles || []).filter(x => x.tenantId !== tenantId);
+    db.leadMagnets = (db.leadMagnets || []).filter(x => x.tenantId !== tenantId);
+    db.dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId !== tenantId);
+    db.cases = (db.cases || []).filter(x => x.tenantId !== tenantId);
+    db.upgradeOrders = (db.upgradeOrders || []).filter(x => x.tenantId !== tenantId);
+    saveDemoDb(db);
+    return { ok: true, purgedTenantId: tenantId };
   }
 
   function resolveEffectiveDemoTenantId(targetTenantId) {
@@ -2407,7 +2501,7 @@
     isProductionMode: () => PRODUCTION_MODE,
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
     getMode, getSession, setSession, logout, testCloudHealth, login,
-    loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant,
+    loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,

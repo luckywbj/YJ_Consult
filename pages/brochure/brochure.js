@@ -8,6 +8,14 @@ Page({
     isPreview: false,
     editModalVisible: false,
     wechatModalVisible: false,
+    leadModalVisible: false,
+    leadPendingAction: '',
+    leadPhoneLoading: false,
+    leadForm: {
+      name: '',
+      phone: '',
+      wechat: ''
+    },
     editForm: {
       title: '',
       greeting: '',
@@ -28,13 +36,20 @@ Page({
     }
     this.previewMode = isPreview;
     this.targetTenantId = incomingTid || consultStore.getCurrentTenantId();
+    const visitSource = rawScene
+      ? '太阳码扫码'
+      : ((options && (options.from || options.share === '1')) ? '转发链接打开' : '直接打开');
+    this.visitSource = visitSource;
     if (typeof wx.showShareMenu === 'function') {
       wx.showShareMenu({
         withShareTicket: true,
         menus: ['shareAppMessage', 'shareTimeline']
       });
     }
-    const updated = consultStore.recordBrochureView(this.targetTenantId);
+    const updated = consultStore.recordBrochureView(this.targetTenantId, {
+      source: visitSource,
+      detail: `通过${visitSource}浏览电子宣传单`
+    });
     this.syncState(updated);
   },
 
@@ -57,18 +72,122 @@ Page({
     });
   },
 
-  callCardPhone() {
-    const phone = (this.data.brochure && this.data.brochure.phone) || '400-880-6699';
-    wx.makePhoneCall({
-      phoneNumber: phone,
-      fail: () => {
-        wx.showToast({ title: '暂未唤起拨号', icon: 'none' });
+  hasVisitorContact() {
+    const auth = consultStore.getAuthSession();
+    const profile = typeof consultStore.getVisitorProfile === 'function'
+      ? consultStore.getVisitorProfile()
+      : { name: '', phone: '', wechat: '' };
+    return !!(auth.clientPhone || profile.phone || profile.wechat || auth.role === 'admin' || auth.role === 'platform');
+  },
+
+  openLeadPrompt(action) {
+    const auth = consultStore.getAuthSession();
+    const profile = typeof consultStore.getVisitorProfile === 'function'
+      ? consultStore.getVisitorProfile()
+      : { name: '', phone: '', wechat: '' };
+    this.setData({
+      leadModalVisible: true,
+      leadPendingAction: action,
+      leadForm: {
+        name: profile.name || auth.clientName || '',
+        phone: profile.phone || auth.clientPhone || '',
+        wechat: profile.wechat || ''
       }
     });
   },
 
+  closeLeadModal() {
+    this.setData({ leadModalVisible: false, leadPendingAction: '' });
+  },
+
+  onLeadNameInput(e) { this.setData({ 'leadForm.name': e.detail.value }); },
+  onLeadPhoneInput(e) { this.setData({ 'leadForm.phone': e.detail.value }); },
+  onLeadWechatInput(e) { this.setData({ 'leadForm.wechat': e.detail.value }); },
+
+  onGetWxPhoneNumber(e) {
+    const detail = (e && e.detail) || {};
+    if (!detail.code) {
+      if (detail.errMsg && detail.errMsg.indexOf('deny') === -1) {
+        wx.showToast({ title: '请手动输入手机号', icon: 'none' });
+      }
+      return;
+    }
+    if (typeof consultStore.fetchPhoneByCode !== 'function') return;
+    this.setData({ leadPhoneLoading: true });
+    consultStore.fetchPhoneByCode(detail.code)
+      .then(res => {
+        this.setData({ leadPhoneLoading: false });
+        if (res && res.ok && res.phone) {
+          this.setData({ 'leadForm.phone': res.phone });
+          wx.showToast({ title: '已获取微信手机号', icon: 'success' });
+        } else {
+          wx.showToast({ title: (res && res.msg) || '请手动输入手机号', icon: 'none' });
+        }
+      })
+      .catch(() => {
+        this.setData({ leadPhoneLoading: false });
+        wx.showToast({ title: '获取失败，请手动输入', icon: 'none' });
+      });
+  },
+
+  executePendingContactAction(action) {
+    if (action === 'phone') {
+      if (typeof consultStore.recordBrochurePhone === 'function') {
+        consultStore.recordBrochurePhone(this.targetTenantId, { detail: '点击一键拨号联系导师' });
+      }
+      const phone = (this.data.brochure && this.data.brochure.phone) || '400-880-6699';
+      wx.makePhoneCall({
+        phoneNumber: phone,
+        fail: () => {
+          wx.showToast({ title: '暂未唤起拨号', icon: 'none' });
+        }
+      });
+      return;
+    }
+    if (action === 'wechat') {
+      if (typeof consultStore.recordBrochureWechat === 'function') {
+        consultStore.recordBrochureWechat(this.targetTenantId, { detail: '打开导师微信联系卡' });
+      }
+      this.setData({ wechatModalVisible: true });
+    }
+  },
+
+  submitLeadAndContinue() {
+    const { name, phone, wechat } = this.data.leadForm || {};
+    const cleanPhone = String(phone || '').trim();
+    const cleanWechat = String(wechat || '').trim();
+    if (!cleanPhone && !cleanWechat) {
+      wx.showToast({ title: '请至少填写手机号或微信号', icon: 'none' });
+      return;
+    }
+    if (cleanPhone && !/^1\d{10}$/.test(cleanPhone)) {
+      wx.showToast({ title: '请填写正确的11位手机号', icon: 'none' });
+      return;
+    }
+    const action = this.data.leadPendingAction;
+    if (typeof consultStore.recordBrochureLead === 'function') {
+      consultStore.recordBrochureLead(
+        this.targetTenantId,
+        { name, phone: cleanPhone, wechat: cleanWechat },
+        action === 'phone' ? '拨号前留下联系方式' : '加微信前留下联系方式'
+      );
+    }
+    this.setData({ leadModalVisible: false, leadPendingAction: '' });
+    this.executePendingContactAction(action);
+  },
+
+  skipLeadAndContinue() {
+    const action = this.data.leadPendingAction;
+    this.setData({ leadModalVisible: false, leadPendingAction: '' });
+    this.executePendingContactAction(action);
+  },
+
+  callCardPhone() {
+    this.executePendingContactAction('phone');
+  },
+
   openWechatModal() {
-    this.setData({ wechatModalVisible: true });
+    this.executePendingContactAction('wechat');
   },
 
   closeWechatModal() {
@@ -78,6 +197,9 @@ Page({
   preventBubble() {},
 
   copyWechatId() {
+    if (typeof consultStore.recordBrochureWechat === 'function') {
+      consultStore.recordBrochureWechat(this.targetTenantId, { detail: '一键复制了导师微信号' });
+    }
     const wechat = (this.data.brochure && this.data.brochure.wechat) || 'zhenyan_advisory';
     wx.setClipboardData({
       data: wechat,
@@ -90,6 +212,9 @@ Page({
   previewBrochureImage(e) {
     const url = e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.url;
     if (!url) return;
+    if (typeof consultStore.recordBrochureImage === 'function') {
+      consultStore.recordBrochureImage(this.targetTenantId, '放大查看电子宣传单配图');
+    }
     const br = this.data.brochure || {};
     const urls = [
       br.coverImage,

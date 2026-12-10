@@ -228,18 +228,54 @@ async function setDoc(colName, id, data) {
   return { _id: String(id), ...clean };
 }
 
+async function deleteDoc(colName, id) {
+  if (!id) return false;
+  await ensureCollection(colName);
+  try {
+    await db.collection(colName).doc(String(id)).remove();
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function deleteDocsByTenant(colName, tenantId) {
+  if (!tenantId) return 0;
+  const docs = await listWhereDocs(colName, { tenantId }).catch(() => []);
+  let count = 0;
+  for (const d of docs) {
+    const docId = d._id || d.id;
+    if (docId) {
+      const ok = await deleteDoc(colName, docId);
+      if (ok) count += 1;
+    }
+  }
+  return count;
+}
+
+function isTenantArchived(tenant) {
+  return !!(tenant && (tenant.status === 'archived' || tenant.status === 'deleted'));
+}
+
 function getTenantStatusInfo(tenant) {
-  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0, isTrial: false };
+  if (!tenant) return { ok: false, stateKey: 'missing', label: '工作室不存在', daysLeft: 0, isTrial: false, isArchived: false, isFrozen: false };
   const isTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
-  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0, isTrial };
+  if (isTenantArchived(tenant)) {
+    return { ok: false, stateKey: 'archived', label: '已停用归档', daysLeft: 0, isTrial, isArchived: true, isFrozen: false };
+  }
+  if (tenant.status === 'frozen') {
+    return { ok: false, stateKey: 'frozen', label: '已冻结', daysLeft: 0, isTrial, isArchived: false, isFrozen: true };
+  }
   const today = new Date(formatDate(new Date()).replace(/-/g, '/'));
   const expire = new Date(String(tenant.expireTime || '2026-12-31').replace(/-/g, '/'));
   const daysLeft = Math.ceil((expire - today) / 86400000);
-  if (daysLeft < 0) return { ok: false, label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial };
+  if (daysLeft < 0) {
+    return { ok: false, stateKey: 'expired', label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial, isArchived: false, isFrozen: false };
+  }
   const label = isTrial
-    ? `体验期 · 剩余 ${daysLeft} 天`
+    ? `体验中 · 剩余 ${daysLeft} 天`
     : `${tenant.plan || '标准版'} · 剩余 ${daysLeft} 天`;
-  return { ok: true, label, daysLeft, isTrial };
+  return { ok: true, stateKey: isTrial ? 'trial' : 'active', label, daysLeft, isTrial, isArchived: false, isFrozen: false };
 }
 
 function defaultPasswordFromPhone(phone) {
@@ -714,7 +750,8 @@ async function handleMpSyncAll(payload, openid) {
   }
 
   const mpAuth = await getMpAuth(openid);
-  const safeTenants = tenants.map(t => (mpAuth.role === 'platform' ? sanitizeTenantForPlatform(t) : sanitizePublicTenant(t)));
+  const visibleTenants = tenants.filter(t => !isTenantArchived(t));
+  const safeTenants = visibleTenants.map(t => (mpAuth.role === 'platform' ? sanitizeTenantForPlatform(t) : sanitizePublicTenant(t)));
 
   let scopedProjects = [];
   if (mpAuth.role === 'platform') {
@@ -1249,16 +1286,37 @@ async function handleMpSaveClientPassword(payload, openid) {
   return { ok: false, msg: '越权拦截：无权修改该客户密码' };
 }
 
+const BROCHURE_EVENT_LABELS = {
+  view: '打开宣传单链接',
+  share: '转发分享链接',
+  wechat: '点击加微信',
+  phone: '点击拨打电话',
+  image: '放大查看图片',
+  lead: '留下联系方式'
+};
+
 async function handleMpTrackBrochure(payload, openid) {
   const tenantId = String((payload && payload.tenantId) || 'platform').trim() || 'platform';
   const eventType = String((payload && payload.eventType) || 'view').trim();
-  const viewerName = String((payload && payload.viewerName) || '').trim();
+  const viewerName = String((payload && payload.viewerName) || '').trim().slice(0, 40);
+  const viewerPhone = String((payload && payload.viewerPhone) || '').trim().slice(0, 30);
+  const viewerWechat = String((payload && payload.viewerWechat) || '').trim().slice(0, 50);
   const viewerRole = String((payload && payload.viewerRole) || 'guest').trim();
+  const source = String((payload && payload.source) || '').trim().slice(0, 40);
+  const detail = String((payload && payload.detail) || '').trim().slice(0, 120);
   const nowStr = formatNow();
   const nowTs = Date.now();
   const uid = openid || 'anon_' + nowTs.toString(36);
   const docId = `${tenantId}_${uid}`;
   const existing = await getDoc(COL_VISITS, docId);
+
+  const logEntry = {
+    time: nowStr,
+    ts: nowTs,
+    type: eventType,
+    label: BROCHURE_EVENT_LABELS[eventType] || '访问互动',
+    detail: detail || (source && eventType === 'view' ? `来源：${source}` : '')
+  };
 
   if (!existing) {
     const shortId = uid.slice(-4).toUpperCase();
@@ -1267,29 +1325,110 @@ async function handleMpTrackBrochure(payload, openid) {
       openid: uid,
       shortId,
       viewerName: viewerName || `微信访客 #${shortId}`,
+      viewerPhone,
+      viewerWechat,
       viewerRole,
-      viewCount: eventType === 'view' ? 1 : 1,
+      source: source || '直接打开',
+      viewCount: eventType === 'view' ? 1 : 0,
       shareCount: eventType === 'share' ? 1 : 0,
       wechatClickCount: eventType === 'wechat' ? 1 : 0,
       phoneClickCount: eventType === 'phone' ? 1 : 0,
+      imagePreviewCount: eventType === 'image' ? 1 : 0,
       firstVisitTime: nowStr,
       lastVisitTime: nowStr,
-      lastVisitTs: nowTs
+      lastVisitTs: nowTs,
+      actionLogs: [logEntry]
     });
   } else {
+    const prevLogs = Array.isArray(existing.actionLogs) ? existing.actionLogs : [];
+    const nextLogs = [logEntry, ...prevLogs].slice(0, 30);
     const updateData = {
       lastVisitTime: nowStr,
-      lastVisitTs: nowTs
+      lastVisitTs: nowTs,
+      actionLogs: nextLogs
     };
     if (viewerName) updateData.viewerName = viewerName;
+    if (viewerPhone) updateData.viewerPhone = viewerPhone;
+    if (viewerWechat) updateData.viewerWechat = viewerWechat;
     if (viewerRole && viewerRole !== 'guest') updateData.viewerRole = viewerRole;
+    if (source && (!existing.source || existing.source === '直接打开')) updateData.source = source;
     if (eventType === 'view') updateData.viewCount = _.inc(1);
     if (eventType === 'share') updateData.shareCount = _.inc(1);
     if (eventType === 'wechat') updateData.wechatClickCount = _.inc(1);
     if (eventType === 'phone') updateData.phoneClickCount = _.inc(1);
+    if (eventType === 'image') updateData.imagePreviewCount = _.inc(1);
     await db.collection(COL_VISITS).doc(docId).update({ data: updateData });
   }
   return { ok: true };
+}
+
+async function handleMpGetBrochureVisits(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  if (!mpAuth || (mpAuth.role !== 'admin' && mpAuth.role !== 'platform')) {
+    return { ok: false, msg: '仅工作室导师或平台管理员可查看获客雷达' };
+  }
+  const targetTenantId = mpAuth.role === 'platform'
+    ? String((payload && payload.tenantId) || mpAuth.tenantId || '').trim()
+    : String(mpAuth.tenantId || '').trim();
+  if (!targetTenantId) {
+    return { ok: false, msg: '缺少所属工作室标识' };
+  }
+  const rows = await listWhereDocs(COL_VISITS, { tenantId: targetTenantId }).catch(() => []);
+  const visitors = rows
+    .map(v => {
+      const copy = cleanDocId(v);
+      copy.isHighIntent = !!(
+        copy.viewerPhone ||
+        copy.viewerWechat ||
+        (Number(copy.wechatClickCount) || 0) > 0 ||
+        (Number(copy.phoneClickCount) || 0) > 0
+      );
+      copy.actionLogs = Array.isArray(copy.actionLogs) ? copy.actionLogs.slice(0, 30) : [];
+      return copy;
+    })
+    .sort((a, b) => (Number(b.lastVisitTs) || 0) - (Number(a.lastVisitTs) || 0))
+    .slice(0, 100);
+
+  let totalViews = 0;
+  let totalShares = 0;
+  let totalLeads = 0;
+  visitors.forEach(v => {
+    totalViews += Number(v.viewCount) || 0;
+    totalShares += Number(v.shareCount) || 0;
+    if (v.isHighIntent) totalLeads += 1;
+  });
+
+  return {
+    ok: true,
+    stats: {
+      totalVisitors: visitors.length,
+      totalViews,
+      totalShares,
+      totalLeads
+    },
+    visitors
+  };
+}
+
+async function handleMpGetPhoneNumber(payload, openid) {
+  const code = String((payload && payload.code) || '').trim();
+  if (!code) {
+    return { ok: false, msg: '缺少微信手机号授权凭证 code' };
+  }
+  try {
+    const res = await cloud.openapi.phonenumber.getPhoneNumber({ code });
+    const info = (res && res.phoneInfo) || {};
+    const phone = String(info.purePhoneNumber || info.phoneNumber || '').trim();
+    if (!phone) {
+      return { ok: false, msg: '未能解析到微信手机号，请手动填写' };
+    }
+    return { ok: true, phone };
+  } catch (err) {
+    return {
+      ok: false,
+      msg: (err && (err.errMsg || err.message)) || '微信一键获取手机号失败，请手动输入'
+    };
+  }
 }
 
 // ==================== PC 端登录与平台治理 / 工作室交付接口 ====================
@@ -1419,7 +1558,7 @@ async function handlePcPlatformOverview(auth) {
   if (auth.role !== 'platform') {
     return { ok: false, statusCode: 403, msg: '仅平台超级管理员可访问总控台大盘' };
   }
-  const [tenants, projects, billingConfig, upgradeOrdersRaw] = await Promise.all([
+  const [allTenants, projects, billingConfig, upgradeOrdersRaw] = await Promise.all([
     ensureSeedTenantsIfEmpty(),
     listAllDocs(COL_PROJECTS),
     getPlatformBillingConfig().catch(() => ({ ...DEFAULT_PLATFORM_BILLING })),
@@ -1429,7 +1568,7 @@ async function handlePcPlatformOverview(auth) {
     .sort((a, b) => (Number(b.createdTs) || 0) - (Number(a.createdTs) || 0))
     .slice(0, 50);
 
-  const enrichedTenants = tenants.map(t => {
+  const enrichTenant = t => {
     const own = projects.filter(p => p.tenantId === t.tenantId);
     const statusInfo = getTenantStatusInfo(t);
     return {
@@ -1442,14 +1581,34 @@ async function handlePcPlatformOverview(auth) {
         0
       )
     };
-  });
+  };
+
+  const enrichedAll = allTenants.map(enrichTenant);
+  const tenants = enrichedAll.filter(t => !(t.statusInfo && t.statusInfo.isArchived));
+  const archivedTenants = enrichedAll
+    .filter(t => t.statusInfo && t.statusInfo.isArchived)
+    .sort((a, b) => String(b.archivedAt || b.deletedAt || '').localeCompare(String(a.archivedAt || a.deletedAt || '')));
+
+  const activeTenantIds = new Set(tenants.map(t => t.tenantId));
+  const activeProjects = projects.filter(p => activeTenantIds.has(p.tenantId));
+
+  const statusCounts = {
+    all: tenants.length,
+    trial: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'trial').length,
+    active: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'active').length,
+    expired: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'expired').length,
+    frozen: tenants.filter(t => t.statusInfo && t.statusInfo.stateKey === 'frozen').length,
+    archived: archivedTenants.length
+  };
 
   return {
     ok: true,
     user: auth,
-    tenants: enrichedTenants,
-    totalProjects: projects.length,
-    totalPaid: projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
+    tenants,
+    archivedTenants,
+    statusCounts,
+    totalProjects: activeProjects.length,
+    totalPaid: activeProjects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
     billingConfig,
     upgradeOrders
   };
@@ -1475,7 +1634,11 @@ async function handlePcCreateTenant(payload, auth) {
   }
 
   const tenants = await ensureSeedTenantsIfEmpty();
-  if (tenants.some(t => t.ownerPhone === ownerPhone)) {
+  const conflict = tenants.find(t => t.ownerPhone === ownerPhone);
+  if (conflict) {
+    if (isTenantArchived(conflict)) {
+      return { ok: false, statusCode: 409, msg: `该手机号对应工作室【${conflict.studioName}】在回收站（已停用归档）中，请先恢复或彻底清理后再开通` };
+    }
     return { ok: false, statusCode: 409, msg: '该手机号已注册过工作室' };
   }
 
@@ -1547,10 +1710,19 @@ async function handlePcRenewTenant(payload, auth) {
 
   const wasTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
   tenant.expireTime = newExpireTime;
-  if (payload.plan) tenant.plan = String(payload.plan).trim();
-  const stillTrialPlan = /体验|试用/.test(String(tenant.plan || ''));
-  if (wasTrial && !stillTrialPlan && (mode === 'extend' || payload.convertFromTrial)) {
+  if (payload.isTrial === true) {
+    tenant.isTrial = true;
+    tenant.plan = String(payload.plan || '体验试用版').trim() || '体验试用版';
+  } else if (payload.isTrial === false) {
     tenant.isTrial = false;
+    const nextPlan = String(payload.plan || '').trim();
+    tenant.plan = (nextPlan && !/体验|试用/.test(nextPlan)) ? nextPlan : '标准独立品牌版';
+  } else {
+    if (payload.plan) tenant.plan = String(payload.plan).trim();
+    const stillTrialPlan = /体验|试用/.test(String(tenant.plan || ''));
+    if (wasTrial && !stillTrialPlan && (mode === 'extend' || payload.convertFromTrial)) {
+      tenant.isTrial = false;
+    }
   }
   if (tenant.status !== 'frozen' || mode !== 'exact') {
     tenant.status = 'active';
@@ -1567,11 +1739,16 @@ async function handlePcRenewTenant(payload, auth) {
   const remark = String(payload.remark || '').trim().slice(0, 200);
   const pad2 = n => String(n).padStart(2, '0');
   const nowStamp = `${todayStr} ${pad2(today.getHours())}:${pad2(today.getMinutes())}`;
+  const actionType = tenant.isTrial
+    ? (mode === 'exact' ? '体验调期' : '延长体验')
+    : (wasTrial ? '体验转正' : (mode === 'exact' ? '正式调期' : '正式续费'));
 
   const logEntry = {
     id: `ren_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     createdAt: nowStamp,
     operator: auth.name || auth.phone || '平台超管',
+    actionType,
+    isTrial: tenant.isTrial === true,
     mode: mode === 'exact' ? 'exact' : 'extend',
     days: daysUsed,
     oldExpireTime,
@@ -1595,9 +1772,91 @@ async function handlePcToggleFreezeTenant(payload, auth) {
   const tenantId = String(payload.tenantId || '').trim();
   const tenant = await getDoc(COL_TENANTS, tenantId);
   if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  if (isTenantArchived(tenant)) {
+    return { ok: false, statusCode: 400, msg: '该工作室已在回收站（已停用归档），请先恢复后再操作' };
+  }
   tenant.status = tenant.status === 'frozen' ? 'active' : 'frozen';
   await setDoc(COL_TENANTS, tenantId, tenant);
   return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+async function handlePcArchiveTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可停用归档工作室' };
+  }
+  const tenantId = String(payload.tenantId || '').trim();
+  const reason = String(payload.reason || '').trim().slice(0, 120);
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  if (isTenantArchived(tenant)) {
+    return { ok: false, statusCode: 400, msg: '该工作室已在回收站中' };
+  }
+  tenant.previousStatus = tenant.status === 'frozen' ? 'frozen' : 'active';
+  tenant.status = 'archived';
+  tenant.archivedAt = formatNow();
+  tenant.archivedBy = auth.name || auth.username || '平台超管';
+  tenant.archiveReason = reason || '合作终止 / 停用归档';
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+async function handlePcRestoreTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可恢复已归档工作室' };
+  }
+  const tenantId = String(payload.tenantId || '').trim();
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  if (!isTenantArchived(tenant)) {
+    return { ok: false, statusCode: 400, msg: '该工作室未在回收站中' };
+  }
+  tenant.status = tenant.previousStatus === 'frozen' ? 'frozen' : 'active';
+  delete tenant.previousStatus;
+  delete tenant.archivedAt;
+  delete tenant.archivedBy;
+  delete tenant.archiveReason;
+  delete tenant.deletedAt;
+  tenant.restoredAt = formatNow();
+  await setDoc(COL_TENANTS, tenantId, tenant);
+  return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+async function handlePcPurgeTenant(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可彻底清理工作室' };
+  }
+  const tenantId = String(payload.tenantId || '').trim();
+  const confirmName = String(payload.confirmStudioName || '').trim();
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  if (!isTenantArchived(tenant)) {
+    return { ok: false, statusCode: 400, msg: '仅允许清理已移入回收站（已停用归档）的工作室' };
+  }
+  if (!confirmName || confirmName !== String(tenant.studioName || '').trim()) {
+    return { ok: false, statusCode: 400, msg: '工作室名称校验不一致，已取消清理' };
+  }
+  const projects = await listWhereDocs(COL_PROJECTS, { tenantId }).catch(() => []);
+  const paidTotal = projects.reduce((sum, p) => sum + (Number(p.paidAmount) || 0), 0);
+  if (projects.length > 0 || paidTotal > 0) {
+    return {
+      ok: false,
+      statusCode: 400,
+      msg: `该工作室名下存在 ${projects.length} 位学员 / ¥${paidTotal} 业务数据，受财务与交付留档保护禁止物理删除，请保留在回收站中`
+    };
+  }
+  await Promise.all([
+    deleteDocsByTenant(COL_STAFF, tenantId),
+    deleteDocsByTenant(COL_PROJECTS, tenantId),
+    deleteDocsByTenant(COL_VISITS, tenantId),
+    deleteDocsByTenant(COL_PRODUCTS, tenantId),
+    deleteDocsByTenant(COL_CIRCLES, tenantId),
+    deleteDocsByTenant(COL_LEAD_MAGNETS, tenantId),
+    deleteDocsByTenant(COL_DISPATCH_LINKS, tenantId),
+    deleteDocsByTenant(COL_CASES, tenantId),
+    deleteDocsByTenant(COL_UPGRADE_ORDERS, tenantId)
+  ]);
+  await deleteDoc(COL_TENANTS, tenantId);
+  return { ok: true, purgedTenantId: tenantId };
 }
 
 const DEFAULT_BILLING_PLANS = [
@@ -1876,7 +2135,7 @@ async function handlePcStudioDashboard(payload, auth) {
   visits.forEach(v => {
     totalViews += Number(v.viewCount) || 0;
     totalShares += Number(v.shareCount) || 0;
-    if ((Number(v.wechatClickCount) || 0) > 0 || (Number(v.phoneClickCount) || 0) > 0) totalLeads += 1;
+    if (v.viewerPhone || v.viewerWechat || (Number(v.wechatClickCount) || 0) > 0 || (Number(v.phoneClickCount) || 0) > 0) totalLeads += 1;
   });
 
   const cleanProjects = projects.map(p => {
@@ -1911,7 +2170,7 @@ async function handlePcStudioDashboard(payload, auth) {
       totalShares,
       totalLeads
     },
-    visitors: visits,
+    visitors: visits.slice().sort((a, b) => (Number(b.lastVisitTs) || 0) - (Number(a.lastVisitTs) || 0)),
     products: hydratedProducts,
     circles: stripIdList(circles),
     leadMagnets: stripIdList(leadMagnets),
@@ -3490,6 +3749,8 @@ exports.main = async (event, context) => {
       if (action === 'mpDeleteProject') return await handleMpDeleteProject(payload, openid);
       if (action === 'mpSaveClientPassword') return await handleMpSaveClientPassword(payload, openid);
       if (action === 'mpTrackBrochure') return await handleMpTrackBrochure(payload, openid);
+      if (action === 'mpGetBrochureVisits') return await handleMpGetBrochureVisits(payload, openid);
+      if (action === 'mpGetPhoneNumber') return await handleMpGetPhoneNumber(payload, openid);
       if (action === 'mpGenerateWxacode') return await handleMpGenerateWxacode(payload);
       if (action === 'mpSubmitCase') return await handleMpSubmitCase(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
@@ -3535,6 +3796,9 @@ exports.main = async (event, context) => {
       else if (action === 'pcCreateTenant') res = await handlePcCreateTenant(payload, auth);
       else if (action === 'pcRenewTenant') res = await handlePcRenewTenant(payload, auth);
       else if (action === 'pcToggleFreezeTenant') res = await handlePcToggleFreezeTenant(payload, auth);
+      else if (action === 'pcArchiveTenant') res = await handlePcArchiveTenant(payload, auth);
+      else if (action === 'pcRestoreTenant') res = await handlePcRestoreTenant(payload, auth);
+      else if (action === 'pcPurgeTenant') res = await handlePcPurgeTenant(payload, auth);
       else if (action === 'pcGetBillingConfig') res = await handlePcGetBillingConfig(auth);
       else if (action === 'pcSaveBillingConfig') res = await handlePcSaveBillingConfig(payload, auth);
       else if (action === 'pcSubmitUpgradeOrder') res = await handlePcSubmitUpgradeOrder(payload, auth);

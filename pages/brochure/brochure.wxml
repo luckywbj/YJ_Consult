@@ -170,4 +170,35 @@
       </view>
     </view>
   </view>
+
+  <!-- ==================== 弹窗：首次联系极简留资（支持微信一键获取手机号） ==================== -->
+  <view class="modal-mask" wx:if="{{leadModalVisible}}" bindtap="closeLeadModal">
+    <view class="modal-box lead-box" catchtap="preventBubble">
+      <text class="em-title">{{leadPendingAction === 'phone' ? '📞 拨打前请留下联系方式' : '💬 添加导师微信前请留资'}}</text>
+      <text class="lead-sub">填写一次后系统将记住您，方便导师提前了解您的需求并为您安排专属沟通。</text>
+
+      <view class="ef-group">
+        <text class="ef-label">您的称呼</text>
+        <input class="ef-input" placeholder="如：王总 / 李女士" value="{{leadForm.name}}" bindinput="onLeadNameInput" />
+      </view>
+
+      <view class="ef-group">
+        <text class="ef-label">联系手机号（推荐微信一键获取）</text>
+        <view class="lead-phone-row">
+          <input class="ef-input lead-phone-input" type="number" maxlength="11" placeholder="输入11位手机号" value="{{leadForm.phone}}" bindinput="onLeadPhoneInput" />
+          <button class="wx-phone-btn" open-type="getPhoneNumber" bindgetphonenumber="onGetWxPhoneNumber" loading="{{leadPhoneLoading}}">微信一键获取</button>
+        </view>
+      </view>
+
+      <view class="ef-group">
+        <text class="ef-label">您的微信号（选填）</text>
+        <input class="ef-input" placeholder="方便导师直接加您微信" value="{{leadForm.wechat}}" bindinput="onLeadWechatInput" />
+      </view>
+
+      <view class="wm-btns">
+        <view class="wm-btn cancel" bindtap="skipLeadAndContinue">暂不填写，直接继续</view>
+        <view class="wm-btn confirm" bindtap="submitLeadAndContinue">{{leadPendingAction === 'phone' ? '保存并立即拨号' : '保存并查看微信'}}</view>
+      </view>
+    </view>
+  </view>
 </view>

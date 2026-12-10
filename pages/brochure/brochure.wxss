@@ -571,3 +571,39 @@
 .ef-textarea.small {
   height: 108rpx;
 }
+
+.lead-sub {
+  display: block;
+  font-size: 22rpx;
+  color: #7A6F64;
+  line-height: 1.5;
+  margin-bottom: 18rpx;
+}
+
+.lead-phone-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.lead-phone-input {
+  flex: 1;
+}
+
+.wx-phone-btn {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 20rpx;
+  height: 70rpx;
+  line-height: 70rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #FFFFFF;
+  background: #07C160;
+  border-radius: 10rpx;
+  border: none;
+}
+
+.wx-phone-btn::after {
+  border: none;
+}

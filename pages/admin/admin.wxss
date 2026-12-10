@@ -995,3 +995,270 @@
   line-height: 1.5;
   padding: 0 16rpx;
 }
+
+/* ==================== 获客雷达（宣传单访客追踪） ==================== */
+.radar-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.radar-refresh-btn {
+  flex-shrink: 0;
+  font-size: 22rpx;
+  color: #8D6238;
+  background: #FBF5EC;
+  border: 1rpx solid #E5CEB0;
+  border-radius: 999rpx;
+  padding: 8rpx 20rpx;
+  font-weight: 600;
+}
+
+.radar-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
+  margin-bottom: 20rpx;
+}
+
+.radar-kpi-item {
+  background: #FAF7F2;
+  border: 1rpx solid #EFE6D8;
+  border-radius: 14rpx;
+  padding: 16rpx 8rpx;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.radar-kpi-item.hot {
+  background: #FFF6F0;
+  border-color: #F0C7A8;
+}
+
+.rk-val {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #221D19;
+  line-height: 1.2;
+}
+
+.radar-kpi-item.hot .rk-val {
+  color: #B83227;
+}
+
+.rk-lbl {
+  font-size: 20rpx;
+  color: #7A6F64;
+  margin-top: 6rpx;
+}
+
+.radar-filter-row {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+}
+
+.rf-chip {
+  font-size: 22rpx;
+  color: #5C5249;
+  background: #F5F1EA;
+  border: 1rpx solid #E7DFD2;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+}
+
+.rf-chip.active {
+  background: #221D19;
+  color: #F6E2BE;
+  border-color: #221D19;
+  font-weight: 600;
+}
+
+.radar-loading {
+  text-align: center;
+  font-size: 24rpx;
+  color: #8D6238;
+  padding: 40rpx 0;
+}
+
+.radar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.radar-visitor-card {
+  background: #FCFAF6;
+  border: 1rpx solid #EFE7DB;
+  border-radius: 14rpx;
+  padding: 18rpx 20rpx;
+}
+
+.radar-visitor-card.hot {
+  background: #FFFBF7;
+  border-color: #EAC49B;
+}
+
+.rv-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.rv-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+
+.rv-name {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #221D19;
+}
+
+.rv-hot-tag {
+  font-size: 20rpx;
+  color: #B83227;
+  background: #FDECEB;
+  border: 1rpx solid #F4C4C0;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  font-weight: 600;
+}
+
+.rv-time {
+  font-size: 21rpx;
+  color: #8C8176;
+  flex-shrink: 0;
+}
+
+.rv-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.rv-tag {
+  font-size: 21rpx;
+  color: #6B6158;
+  background: #F3EEE6;
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+}
+
+.rv-tag.accent {
+  color: #8D4B16;
+  background: #FBEBD8;
+  font-weight: 600;
+}
+
+.radar-empty {
+  text-align: center;
+  padding: 44rpx 20rpx;
+}
+
+.re-txt {
+  display: block;
+  font-size: 24rpx;
+  color: #8C8176;
+  line-height: 1.6;
+  margin-bottom: 24rpx;
+}
+
+.re-btns {
+  display: flex;
+  justify-content: center;
+  gap: 18rpx;
+}
+
+.re-btn {
+  font-size: 24rpx;
+  padding: 12rpx 28rpx;
+  border-radius: 999rpx;
+  font-weight: 600;
+}
+
+.re-btn.outline {
+  color: #8D6238;
+  border: 1rpx solid #D5B895;
+  background: #FFFDF9;
+}
+
+.re-btn.primary {
+  color: #F8E7C9;
+  background: #221D19;
+}
+
+.rv-source-tag {
+  font-size: 19rpx;
+  color: #8D6238;
+  background: #F6EFE4;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+}
+
+.rv-contact-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 12rpx;
+}
+
+.rv-contact-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #8D6238;
+  background: #FBF4EA;
+  border: 1rpx solid #E7CEAF;
+  padding: 6rpx 16rpx;
+  border-radius: 10rpx;
+}
+
+.rv-contact-pill.wx {
+  color: #236B43;
+  background: #EEF8F2;
+  border-color: #BFE3CE;
+}
+
+.rvc-act {
+  font-size: 19rpx;
+  opacity: 0.78;
+}
+
+.rv-logs {
+  margin-top: 12rpx;
+  padding-top: 10rpx;
+  border-top: 1rpx dashed #E9E0D3;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.rv-log-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12rpx;
+  font-size: 20rpx;
+}
+
+.rvl-lbl {
+  color: #5C5249;
+  flex: 1;
+}
+
+.rvl-time {
+  color: #9C9186;
+  flex-shrink: 0;
+}
