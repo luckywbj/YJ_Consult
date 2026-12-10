@@ -2144,7 +2144,7 @@ function logout(options = {}) {
     staffName: ''
   };
   wx.setStorageSync(AUTH_KEY, guestSession);
-  if (prev.role === 'admin' || prev.role === 'platform' || options.exitStudio) {
+  if (prev.role === 'platform' || options.exitStudio) {
     clearCurrentTenant();
   }
   return guestSession;
