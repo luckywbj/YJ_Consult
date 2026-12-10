@@ -2140,6 +2140,7 @@
           name: buyerName, phone: buyerPhone, industry: buyerIndustry,
           productId: String(payload.productId || '').trim(), productName,
           totalPrice: totalAmount, paidAmount, ownerName,
+          clientPassword: String(payload.clientPassword || '').trim(),
           problem: remark || `购买产品：${productName}`
         });
         if (pRes && pRes.project) {
@@ -2198,6 +2199,7 @@
           name: order.buyerName, phone: order.buyerPhone, industry: order.buyerIndustry || '待补充',
           productId: order.productId || '', productName: order.productName,
           totalPrice: totalAmount, paidAmount: nextPaid, ownerName: order.ownerName || operatorName,
+          clientPassword: String(payload.clientPassword || '').trim(),
           problem: order.remark || `购买产品：${order.productName}`
         });
         const freshDb = getDemoDb();
@@ -2254,6 +2256,7 @@
           totalPrice: Math.max(0, Number(order.totalAmount) || 0),
           paidAmount: Math.max(0, Number(order.paidAmount) || 0),
           ownerName: order.ownerName || operatorName,
+          clientPassword: String(payload.clientPassword || '').trim(),
           problem: order.remark || `购买产品：${order.productName}`
         });
         const freshDb = getDemoDb();

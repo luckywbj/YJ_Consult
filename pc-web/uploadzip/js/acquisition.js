@@ -438,7 +438,6 @@
           <div>
             <div class="mp-studio-strip">
               <span style="font-weight:600;">📍 ${escapeHtml(draft.navTitle || '岩姐咨询')}</span>
-              <span style="color:var(--pv-accent);font-weight:600;">返回臻言广场 ›</span>
             </div>
             <div class="mp-brand-section">
               <div class="mp-brand-title">${escapeHtml(bp.brandName || draft.navTitle || '咨询工作室')}</div>

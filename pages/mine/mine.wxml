@@ -75,11 +75,11 @@
     </view>
   </view>
 
-  <!-- 我的咨询项目与交付空间（平台态展示双端快捷指引；进入后仅登录后展示项目） -->
-  <view class="section-block luxury-card" wx:if="{{brand.isPlatformDefault || auth.role !== 'guest'}}">
+  <!-- 我的咨询项目与交付空间（平台态展示双端快捷指引；导师端移除客户项目档案列表，仅保留签约客户专属交付空间） -->
+  <view class="section-block luxury-card" wx:if="{{brand.isPlatformDefault || auth.role === 'client'}}">
     <view class="block-header">
-      <text class="block-title">{{brand.isPlatformDefault ? '臻言咨询 · 双端快捷指引' : (auth.role === 'admin' ? '本工作室客户咨询项目档案' : '我的专属咨询交付空间')}}</text>
-      <text class="record-count" wx:if="{{auth.role !== 'guest'}}">共 {{appointments.length}} 个项目</text>
+      <text class="block-title">{{brand.isPlatformDefault ? '臻言咨询 · 双端快捷指引' : '我的专属咨询交付空间'}}</text>
+      <text class="record-count" wx:if="{{auth.role === 'client'}}">共 {{appointments.length}} 个项目</text>
     </view>
 
     <!-- 未进入具体导师工作室时（平台中性态），提供双端清晰入口而不直接暴露他人工作室切入 -->

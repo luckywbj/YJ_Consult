@@ -1506,6 +1506,7 @@
               </div>
               <div class="hsc-actions">
                 <button class="btn btn-outline btn-sm" id="btnCopyClientPass">📋 复制客户账号密码</button>
+                <button class="btn btn-outline btn-sm" id="btnStageReport">🏆 阶段复盘战报</button>
                 <button class="btn btn-primary btn-sm" id="btnPrintReport">🖨️ 导出 PDF 报告</button>
               </div>
             </div>
@@ -1545,6 +1546,9 @@
       const studio = state.studioData.tenant || {};
       const pass = (state.studioData.clientPasswords || {})[proj.phone] || proj.phone.slice(-6);
       copyText(`【${studio.studioName || '臻言咨询'}】专属交付空间账号\n登录手机号：${proj.phone}\n登录密码：${pass}\n专属小程序入口：/pages/index/index?tenantId=${studio.tenantId || ''}`, '账号密码与专属入口已复制');
+    });
+    document.getElementById('btnStageReport').addEventListener('click', () => {
+      if (window.YZService && window.YZService.openStageReportModal) window.YZService.openStageReportModal(proj, moduleCtx());
     });
     document.getElementById('btnPrintReport').addEventListener('click', () => printStudentReport(proj, stats));
     container.querySelectorAll('#cockpitSubTabs .w-tab').forEach(tab => {

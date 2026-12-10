@@ -167,6 +167,7 @@
                   </td>
                   <td style="white-space:nowrap;">
                     <button type="button" class="btn btn-primary btn-sm js-sm-cockpit" data-id="${escapeHtml(p.id)}">进入驾驶舱 ›</button>
+                    <button type="button" class="btn btn-outline btn-sm js-sm-report" data-id="${escapeHtml(p.id)}">🏆 战报</button>
                     <button type="button" class="btn btn-outline btn-sm js-sm-toggle" data-id="${escapeHtml(p.id)}">${done ? '恢复存续' : '标为完成'}</button>
                     ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-sm-del" data-id="${escapeHtml(p.id)}">删除</button>` : ''}
                   </td>
@@ -194,6 +195,10 @@
       state.selectedProjectId = b.dataset.id;
       state.view = 'cockpit';
       ctx.renderShell();
+    }));
+    container.querySelectorAll('.js-sm-report').forEach(b => b.addEventListener('click', () => {
+      const hit = projects.find(x => x.id === b.dataset.id);
+      if (hit) openStageReportModal(hit, ctx);
     }));
     container.querySelectorAll('.js-sm-toggle').forEach(b => b.addEventListener('click', async () => {
       const hit = projects.find(x => x.id === b.dataset.id);
@@ -2172,6 +2177,10 @@
           <input type="checkbox" id="ordAutoProject" checked>
           <label for="ordAutoProject" style="margin:0;font-size:13px;color:#2E2A25;cursor:pointer;">同步为该学员开通陪跑交付档案（进入服务管理与驾驶舱）</label>
         </div>
+        <div class="form-group" id="ordClientPassWrap">
+          <label class="form-label">学员登录密码（选填，留空默认取手机号后 6 位）</label>
+          <input type="text" class="form-control" id="ordClientPassword" placeholder="输入 4~20 位登录密码，留空则默认手机号后 6 位" maxlength="20">
+        </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
           <button type="button" class="btn btn-outline" id="ordCancelBtn">取消</button>
           <button type="submit" class="btn btn-primary" id="ordSubmitBtn">确认录入订单</button>
@@ -2209,10 +2218,23 @@
     });
     totalInp.addEventListener('input', syncPaidByStatus);
     statusSel.addEventListener('change', syncPaidByStatus);
+    const autoProjCb = document.getElementById('ordAutoProject');
+    const passWrap = document.getElementById('ordClientPassWrap');
+    const syncPassWrap = () => {
+      if (passWrap) passWrap.style.display = autoProjCb.checked ? '' : 'none';
+    };
+    syncPassWrap();
+    autoProjCb.addEventListener('change', syncPassWrap);
     document.getElementById('ordCancelBtn').addEventListener('click', closeModal);
 
     document.getElementById('orderCreateForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const autoCreate = autoProjCb.checked;
+      const clientPassword = (document.getElementById('ordClientPassword').value || '').trim();
+      if (autoCreate && clientPassword && clientPassword.length < 4) {
+        showToast('学员登录密码至少 4 位，或留空自动使用手机号后 6 位');
+        return;
+      }
       const btn = document.getElementById('ordSubmitBtn');
       btn.disabled = true;
       btn.textContent = '提交中...';
@@ -2229,7 +2251,8 @@
           status: statusSel.value,
           payChannel: document.getElementById('ordPayChannel').value,
           remark: document.getElementById('ordRemark').value.trim(),
-          autoCreateProject: document.getElementById('ordAutoProject').checked
+          autoCreateProject: autoCreate,
+          clientPassword: autoCreate ? clientPassword : ''
         });
         if (res.order) replaceOrderInState(state, res.order);
         if (res.project) replaceProjectInState(res.project);
@@ -2276,6 +2299,10 @@
             <input type="checkbox" id="payAutoProj" checked>
             <label for="payAutoProj" style="margin:0;font-size:13px;color:#2E2A25;cursor:pointer;">收款后同步开通学员交付档案</label>
           </div>
+          <div class="form-group" id="payClientPassWrap">
+            <label class="form-label">学员登录密码（选填，留空默认取手机号后 6 位）</label>
+            <input type="text" class="form-control" id="payClientPassword" placeholder="输入 4~20 位登录密码，留空则默认手机号后 6 位" maxlength="20">
+          </div>
         ` : ''}
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
           <button type="button" class="btn btn-outline" id="payCancelBtn">取消</button>
@@ -2284,20 +2311,34 @@
       </form>
     `;
     openModal(paid > 0 ? '补录尾款' : '确认到账', html);
+    const payAutoProjEl = document.getElementById('payAutoProj');
+    const payPassWrap = document.getElementById('payClientPassWrap');
+    if (payAutoProjEl && payPassWrap) {
+      payAutoProjEl.addEventListener('change', () => {
+        payPassWrap.style.display = payAutoProjEl.checked ? '' : 'none';
+      });
+    }
     document.getElementById('payCancelBtn').addEventListener('click', closeModal);
     document.getElementById('ordPayForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const autoCreate = !!(payAutoProjEl && payAutoProjEl.checked);
+      const payPassEl = document.getElementById('payClientPassword');
+      const clientPassword = payPassEl ? payPassEl.value.trim() : '';
+      if (autoCreate && clientPassword && clientPassword.length < 4) {
+        showToast('学员登录密码至少 4 位，或留空自动使用手机号后 6 位');
+        return;
+      }
       const btn = document.getElementById('paySubmitBtn');
       btn.disabled = true;
       btn.textContent = '提交中...';
       try {
-        const autoProjEl = document.getElementById('payAutoProj');
         const res = await API.manageOrder(getActiveTenantId(), 'confirmPay', {
           id: order.id,
           amount: Number(document.getElementById('payAddAmount').value) || 0,
           payChannel: document.getElementById('payAddChannel').value,
           note: document.getElementById('payAddNote').value.trim(),
-          autoCreateProject: !!(autoProjEl && autoProjEl.checked)
+          autoCreateProject: autoCreate,
+          clientPassword: autoCreate ? clientPassword : ''
         });
         if (res.order) replaceOrderInState(state, res.order);
         if (res.project) replaceProjectInState(res.project);
@@ -2488,6 +2529,519 @@
     });
   }
 
+  // ==========================================================================
+  // 阶段复盘战报（一键生成朋友圈长图 PNG + 复制朋友圈配文 + 一键沉淀案例库）
+  // ==========================================================================
+  const REPORT_THEMES = {
+    gold: {
+      name: '暖金尊享',
+      bgTop: '#1E1813', bgMid: '#2A2118', bgBot: '#18130E',
+      cardBg: 'rgba(255,250,242,0.07)', cardBorder: 'rgba(226,182,120,0.28)',
+      innerBg: 'rgba(255,248,236,0.05)',
+      accent: '#E2B678', accentStrong: '#F3D299', accentBg: 'rgba(226,182,120,0.16)',
+      title: '#FFF8EE', text: '#EFE4D4', muted: '#B5A591', line: 'rgba(226,182,120,0.18)',
+      footerBg: '#130F0B'
+    },
+    ivory: {
+      name: '象牙雅白',
+      bgTop: '#FAF6F0', bgMid: '#F5EFE5', bgBot: '#EFE6D8',
+      cardBg: '#FFFFFF', cardBorder: '#E7DAC6',
+      innerBg: '#FAF6F0',
+      accent: '#9A6F38', accentStrong: '#7E5623', accentBg: '#F4E8D5',
+      title: '#241E18', text: '#42382E', muted: '#857768', line: '#ECE2D3',
+      footerBg: '#241E18'
+    },
+    obsidian: {
+      name: '黑曜典藏',
+      bgTop: '#0F1115', bgMid: '#171A21', bgBot: '#0D0F13',
+      cardBg: 'rgba(255,255,255,0.06)', cardBorder: 'rgba(212,175,55,0.26)',
+      innerBg: 'rgba(255,255,255,0.04)',
+      accent: '#D8B36A', accentStrong: '#F0D594', accentBg: 'rgba(216,179,106,0.15)',
+      title: '#F7F8FA', text: '#D9DDE5', muted: '#8F96A3', line: 'rgba(255,255,255,0.1)',
+      footerBg: '#090A0D'
+    }
+  };
+
+  function maskStudentName(name) {
+    const s = String(name || '').trim();
+    if (!s) return '某学员';
+    return s.slice(0, 1) + '总';
+  }
+
+  function drawRoundedRectPath(ctx2d, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx2d.beginPath();
+    ctx2d.moveTo(x + rr, y);
+    ctx2d.arcTo(x + w, y, x + w, y + h, rr);
+    ctx2d.arcTo(x + w, y + h, x, y + h, rr);
+    ctx2d.arcTo(x, y + h, x, y, rr);
+    ctx2d.arcTo(x, y, x + w, y, rr);
+    ctx2d.closePath();
+  }
+
+  function wrapCanvasLines(ctx2d, text, maxWidth, maxLines) {
+    const raw = String(text || '').replace(/\r/g, '');
+    const paras = raw.split('\n');
+    const lines = [];
+    for (let p = 0; p < paras.length; p++) {
+      const chars = Array.from(paras[p]);
+      let line = '';
+      for (let i = 0; i < chars.length; i++) {
+        const test = line + chars[i];
+        if (ctx2d.measureText(test).width > maxWidth && line) {
+          lines.push(line);
+          line = chars[i];
+          if (maxLines && lines.length >= maxLines) {
+            lines[lines.length - 1] = lines[lines.length - 1].slice(0, -1) + '…';
+            return lines;
+          }
+        } else {
+          line = test;
+        }
+      }
+      if (line || paras[p] === '') lines.push(line);
+      if (maxLines && lines.length >= maxLines) return lines.slice(0, maxLines);
+    }
+    return lines.length ? lines : [''];
+  }
+
+  function drawStageReportCanvas(canvas, cfg) {
+    const W = 750;
+    const PAD = 44;
+    const CARD_W = W - PAD * 2;
+    const theme = REPORT_THEMES[cfg.theme] || REPORT_THEMES.gold;
+    const fontSans = '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif';
+    const dpr = 2;
+
+    const tmpCtx = canvas.getContext('2d');
+    tmpCtx.font = `400 24px ${fontSans}`;
+    const summaryLines = wrapCanvasLines(tmpCtx, cfg.summary || '在导师 1 对 1 深度陪跑下，已完成核心定位梳理与商业闭环落地。', CARD_W - 64, 6);
+    const milestones = (cfg.milestones || []).slice(0, 3);
+
+    const headerH = 310;
+    const kpiH = 164;
+    const metricsH = 294;
+    const milestoneH = milestones.length ? (96 + milestones.length * 74 + 14) : 0;
+    const summaryH = 112 + summaryLines.length * 38;
+    const footerH = cfg.showFooter ? 196 : 64;
+    const gap = 26;
+    const totalH = 44 + headerH + gap + kpiH + gap + metricsH + (milestoneH ? gap + milestoneH : 0) + gap + summaryH + 36 + footerH;
+
+    canvas.width = W * dpr;
+    canvas.height = totalH * dpr;
+    const c = canvas.getContext('2d');
+    c.scale(dpr, dpr);
+
+    const bgGrad = c.createLinearGradient(0, 0, 0, totalH);
+    bgGrad.addColorStop(0, theme.bgTop);
+    bgGrad.addColorStop(0.5, theme.bgMid);
+    bgGrad.addColorStop(1, theme.bgBot);
+    c.fillStyle = bgGrad;
+    c.fillRect(0, 0, W, totalH);
+
+    const glow = c.createRadialGradient(W * 0.5, 90, 20, W * 0.5, 90, 380);
+    glow.addColorStop(0, cfg.theme === 'ivory' ? 'rgba(212,167,106,0.22)' : 'rgba(226,182,120,0.20)');
+    glow.addColorStop(1, 'rgba(226,182,120,0)');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, W, 420);
+
+    let y = 44;
+
+    drawRoundedRectPath(c, PAD, y, CARD_W, headerH, 24);
+    c.fillStyle = theme.cardBg;
+    c.fill();
+    c.strokeStyle = theme.cardBorder;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    c.fillStyle = theme.accent;
+    c.font = `600 22px ${fontSans}`;
+    c.fillText(`✦ ${cfg.studioName || '臻言咨询工作室'}`, PAD + 32, y + 48);
+
+    c.textAlign = 'right';
+    c.fillStyle = theme.muted;
+    c.font = `500 20px ${fontSans}`;
+    c.fillText(cfg.dateText || '', PAD + CARD_W - 32, y + 48);
+    c.textAlign = 'left';
+
+    c.fillStyle = theme.title;
+    c.font = `700 42px ${fontSans}`;
+    c.fillText(cfg.reportTitle || '阶段陪跑复盘战报', PAD + 32, y + 114);
+
+    c.fillStyle = theme.accent;
+    c.fillRect(PAD + 32, y + 134, 72, 4);
+
+    drawRoundedRectPath(c, PAD + 28, y + 158, CARD_W - 56, 124, 16);
+    c.fillStyle = theme.innerBg;
+    c.fill();
+
+    c.fillStyle = theme.title;
+    c.font = `700 30px ${fontSans}`;
+    c.fillText(cfg.displayName || '学员', PAD + 52, y + 206);
+
+    const badgeTxt = cfg.stepName || '深度陪跑中';
+    c.font = `600 20px ${fontSans}`;
+    const bw = Math.min(260, c.measureText(badgeTxt).width + 32);
+    drawRoundedRectPath(c, PAD + CARD_W - 52 - bw, y + 178, bw, 38, 19);
+    c.fillStyle = theme.accentBg;
+    c.fill();
+    c.fillStyle = theme.accentStrong;
+    c.textAlign = 'center';
+    c.fillText(badgeTxt, PAD + CARD_W - 52 - bw / 2, y + 204);
+    c.textAlign = 'left';
+
+    c.fillStyle = theme.muted;
+    c.font = `400 22px ${fontSans}`;
+    const metaLine = `${cfg.industry || '商业增长'}  ｜  ${cfg.productName || '年度陪跑全案'}`;
+    const metaTrunc = wrapCanvasLines(c, metaLine, CARD_W - 104, 1)[0];
+    c.fillText(metaTrunc, PAD + 52, y + 252);
+
+    y += headerH + gap;
+
+    drawRoundedRectPath(c, PAD, y, CARD_W, kpiH, 22);
+    c.fillStyle = theme.cardBg;
+    c.fill();
+    c.strokeStyle = theme.cardBorder;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    const kpis = [
+      { label: '驾驶舱推进度', val: `${cfg.taskPercent || 0}%`, sub: `${cfg.taskDone || 0}/${cfg.taskTotal || 42} 节点` },
+      { label: '运营线里程碑', val: `${cfg.pipeDone || 0}/${cfg.pipeTotal || 10}`, sub: '标准闭环落地' },
+      { label: '1 对 1 深度辅导', val: `${cfg.sessionCount || 0} 次`, sub: `交付文档 ${cfg.deliverableCount || 0} 份` }
+    ];
+    const colW = CARD_W / 3;
+    kpis.forEach((k, idx) => {
+      const cx = PAD + colW * idx + colW / 2;
+      if (idx > 0) {
+        c.strokeStyle = theme.line;
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(PAD + colW * idx, y + 32);
+        c.lineTo(PAD + colW * idx, y + kpiH - 32);
+        c.stroke();
+      }
+      c.textAlign = 'center';
+      c.fillStyle = theme.muted;
+      c.font = `500 20px ${fontSans}`;
+      c.fillText(k.label, cx, y + 48);
+      c.fillStyle = theme.accentStrong;
+      c.font = `700 40px ${fontSans}`;
+      c.fillText(k.val, cx, y + 102);
+      c.fillStyle = theme.muted;
+      c.font = `400 18px ${fontSans}`;
+      c.fillText(k.sub, cx, y + 136);
+    });
+    c.textAlign = 'left';
+    y += kpiH + gap;
+
+    drawRoundedRectPath(c, PAD, y, CARD_W, metricsH, 22);
+    c.fillStyle = theme.cardBg;
+    c.fill();
+    c.strokeStyle = theme.cardBorder;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    c.fillStyle = theme.accent;
+    c.font = `700 24px ${fontSans}`;
+    c.fillText('📈 核心经营指标突破', PAD + 30, y + 46);
+
+    const cellW = (CARD_W - 60 - 18) / 2;
+    const cellH = 98;
+    const metricCards = cfg.metricCards || [];
+    metricCards.slice(0, 4).forEach((m, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const mx = PAD + 30 + col * (cellW + 18);
+      const my = y + 68 + row * (cellH + 16);
+      drawRoundedRectPath(c, mx, my, cellW, cellH, 14);
+      c.fillStyle = theme.innerBg;
+      c.fill();
+      c.fillStyle = theme.muted;
+      c.font = `500 19px ${fontSans}`;
+      c.fillText(m.label, mx + 18, my + 30);
+      c.fillStyle = theme.muted;
+      c.font = `400 18px ${fontSans}`;
+      const bef = wrapCanvasLines(c, `入营前：${m.before || '待梳理'}`, cellW - 36, 1)[0];
+      c.fillText(bef, mx + 18, my + 56);
+      c.fillStyle = theme.accentStrong;
+      c.font = `700 22px ${fontSans}`;
+      const aft = wrapCanvasLines(c, `现在：${m.after || '持续提升中'}`, cellW - 36, 1)[0];
+      c.fillText(aft, mx + 18, my + 84);
+    });
+    y += metricsH + gap;
+
+    if (milestoneH > 0) {
+      drawRoundedRectPath(c, PAD, y, CARD_W, milestoneH, 22);
+      c.fillStyle = theme.cardBg;
+      c.fill();
+      c.strokeStyle = theme.cardBorder;
+      c.lineWidth = 1.5;
+      c.stroke();
+
+      c.fillStyle = theme.accent;
+      c.font = `700 24px ${fontSans}`;
+      c.fillText('🏅 近期阶段交付与实战记录', PAD + 30, y + 46);
+
+      milestones.forEach((ms, idx) => {
+        const ry = y + 78 + idx * 74;
+        drawRoundedRectPath(c, PAD + 30, ry, CARD_W - 60, 60, 12);
+        c.fillStyle = theme.innerBg;
+        c.fill();
+        c.fillStyle = theme.accent;
+        c.beginPath();
+        c.arc(PAD + 52, ry + 30, 5, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = theme.title;
+        c.font = `600 21px ${fontSans}`;
+        const tLine = wrapCanvasLines(c, ms.title || '', CARD_W - 210, 1)[0];
+        c.fillText(tLine, PAD + 70, ry + 37);
+        c.textAlign = 'right';
+        c.fillStyle = theme.muted;
+        c.font = `400 18px ${fontSans}`;
+        c.fillText(ms.date || '', PAD + CARD_W - 46, ry + 36);
+        c.textAlign = 'left';
+      });
+      y += milestoneH + gap;
+    }
+
+    drawRoundedRectPath(c, PAD, y, CARD_W, summaryH, 22);
+    c.fillStyle = theme.cardBg;
+    c.fill();
+    c.strokeStyle = theme.cardBorder;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    c.fillStyle = theme.accent;
+    c.font = `700 24px ${fontSans}`;
+    c.fillText('💬 阶段复盘亮点与导师寄语', PAD + 30, y + 46);
+
+    c.fillStyle = theme.text;
+    c.font = `400 24px ${fontSans}`;
+    summaryLines.forEach((ln, idx) => {
+      c.fillText(ln, PAD + 32, y + 92 + idx * 38);
+    });
+    y += summaryH + 36;
+
+    if (cfg.showFooter) {
+      c.fillStyle = theme.footerBg;
+      c.fillRect(0, y, W, footerH);
+      c.fillStyle = theme.accent;
+      c.fillRect(0, y, W, 3);
+
+      c.fillStyle = '#FFF7EC';
+      c.font = `700 28px ${fontSans}`;
+      c.fillText(cfg.studioName || '臻言咨询工作室', PAD, y + 66);
+
+      c.fillStyle = '#E2B678';
+      c.font = `500 21px ${fontSans}`;
+      const mentorLine = `主理导师：${cfg.mentorName || '首席顾问'}${cfg.contactText ? '  ｜  ' + cfg.contactText : ''}`;
+      c.fillText(wrapCanvasLines(c, mentorLine, CARD_W, 1)[0], PAD, y + 108);
+
+      c.fillStyle = '#A89B8B';
+      c.font = `400 20px ${fontSans}`;
+      c.fillText(cfg.footerCta || '私信回复「陪跑」，预约 1 对 1 商业定位深度诊断', PAD, y + 148);
+    } else {
+      c.textAlign = 'center';
+      c.fillStyle = theme.muted;
+      c.font = `400 18px ${fontSans}`;
+      c.fillText(`${cfg.studioName || '臻言咨询'} · 阶段复盘战报`, W / 2, y + 36);
+      c.textAlign = 'left';
+    }
+  }
+
+  function openStageReportModal(proj, ctx) {
+    const { state, API, WF, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, renderShell } = ctx;
+    if (!proj) return;
+    const stats = WF.calcProjectStats(proj);
+    const tenant = state.studioData.tenant || {};
+    const brand = state.studioData.brandConfig || tenant.brandConfig || {};
+    const studioName = brand.brandName || tenant.studioName || '臻言咨询工作室';
+    const mentorName = brand.mentorName || tenant.mentorName || proj.ownerName || '首席导师';
+    const contactText = brand.wechat ? `微信：${brand.wechat}` : (brand.phone ? `电话：${brand.phone}` : '');
+    const m = proj.metrics || {};
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const sessions = Array.isArray(proj.sessions) ? proj.sessions : [];
+    const deliverables = Array.isArray(proj.deliverables) ? proj.deliverables : [];
+    const milestones = [];
+    sessions.slice(-3).reverse().forEach(s => {
+      milestones.push({ title: `第 ${s.sessionNo || 1} 次辅导：${s.title || '1V1 深度陪跑'}`, date: String(s.date || '').slice(0, 10) });
+    });
+    if (milestones.length < 3) {
+      deliverables.slice(0, 3 - milestones.length).forEach(d => {
+        milestones.push({ title: `交付成果：${d.title || d.name || '定制方案'}`, date: String(d.date || '').slice(0, 10) });
+      });
+    }
+
+    const defaultSummary = m.highlightSummary || `${proj.name}（${proj.industry || '商业实战'}）已完成 ${stats.taskDone}/${stats.taskTotal} 项陪跑节点与 ${sessions.length} 次 1 对 1 深度辅导，商业定位与转化链路持续升级。`;
+
+    const html = `
+      <div style="display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;align-items:start;">
+        <div style="background:#F4EFE7;border-radius:14px;padding:12px;max-height:66vh;overflow-y:auto;text-align:center;border:1px solid #E8DEC8;">
+          <canvas id="stageReportCanvas" style="width:100%;height:auto;border-radius:10px;box-shadow:0 8px 24px rgba(30,24,19,0.18);display:block;"></canvas>
+        </div>
+        <div>
+          <div class="form-group">
+            <label class="form-label">战报视觉风格</label>
+            <div class="pill-tabs" id="repThemeTabs">
+              <button type="button" class="pill-tab active" data-theme="gold">暖金尊享</button>
+              <button type="button" class="pill-tab" data-theme="ivory">象牙雅白</button>
+              <button type="button" class="pill-tab" data-theme="obsidian">黑曜典藏</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">战报主标题</label>
+            <input type="text" class="form-control" id="repTitle" value="阶段陪跑复盘战报" maxlength="20">
+          </div>
+          <div class="form-group" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="repMaskName" checked> 姓名脱敏（显示为「${escapeHtml(maskStudentName(proj.name))}」）
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="repShowFooter" checked> 显示底部工作室引流名片
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="form-label">阶段复盘亮点 / 导师寄语</label>
+            <textarea class="form-control" id="repSummary" rows="4">${escapeHtml(defaultSummary)}</textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">底部引流引导语</label>
+            <input type="text" class="form-control" id="repFooterCta" value="私信回复「陪跑」，预约 1 对 1 商业定位深度诊断">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+            <button type="button" class="btn btn-primary" id="btnDownloadStageReport" style="width:100%;">📥 一键下载朋友圈高清长图 (PNG)</button>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button type="button" class="btn btn-outline" id="btnCopyMomentsText">📋 复制朋友圈配文</button>
+              <button type="button" class="btn btn-outline" id="btnSaveReportToCase">✨ 沉淀到成功案例库</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    openModal(`🏆 阶段复盘战报 · ${proj.name}`, html);
+
+    let currentTheme = 'gold';
+    const canvas = document.getElementById('stageReportCanvas');
+    const getCfg = () => {
+      const masked = document.getElementById('repMaskName').checked;
+      return {
+        theme: currentTheme,
+        studioName,
+        mentorName,
+        contactText,
+        dateText: todayStr,
+        reportTitle: document.getElementById('repTitle').value.trim() || '阶段陪跑复盘战报',
+        displayName: masked ? maskStudentName(proj.name) : proj.name,
+        stepName: proj.stepName || '陪跑进行中',
+        industry: proj.industry || '商业增长',
+        productName: proj.productName || proj.type || '年度陪跑全案',
+        taskPercent: stats.taskPercent,
+        taskDone: stats.taskDone,
+        taskTotal: stats.taskTotal,
+        pipeDone: stats.pipeDone,
+        pipeTotal: stats.pipeTotal,
+        sessionCount: sessions.length,
+        deliverableCount: deliverables.length,
+        metricCards: [
+          { label: '核心客单价', before: m.ticketBefore, after: m.ticketAfter },
+          { label: '产品毛利率', before: m.marginBefore, after: m.marginAfter },
+          { label: '阶段业绩/营收', before: m.revenueBefore, after: m.revenueAfter },
+          { label: '私域成交转化', before: m.conversionBefore, after: m.conversionAfter }
+        ],
+        milestones,
+        summary: document.getElementById('repSummary').value.trim(),
+        showFooter: document.getElementById('repShowFooter').checked,
+        footerCta: document.getElementById('repFooterCta').value.trim()
+      };
+    };
+
+    const redraw = () => { if (canvas) drawStageReportCanvas(canvas, getCfg()); };
+    redraw();
+
+    document.querySelectorAll('#repThemeTabs .pill-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentTheme = btn.dataset.theme;
+        document.querySelectorAll('#repThemeTabs .pill-tab').forEach(b => b.classList.toggle('active', b === btn));
+        redraw();
+      });
+    });
+    ['repTitle', 'repSummary', 'repFooterCta'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', redraw);
+    });
+    ['repMaskName', 'repShowFooter'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', redraw);
+    });
+
+    document.getElementById('btnDownloadStageReport').addEventListener('click', () => {
+      const cfg = getCfg();
+      drawStageReportCanvas(canvas, cfg);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png', 1.0);
+      a.download = `${cfg.displayName}_阶段复盘战报_${todayStr}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('朋友圈高清战报长图已开始下载');
+    });
+
+    document.getElementById('btnCopyMomentsText').addEventListener('click', async () => {
+      const cfg = getCfg();
+      const lines = [
+        `🏆【${cfg.studioName} · 学员阶段复盘战报】`,
+        `恭喜 ${cfg.industry} 的「${cfg.displayName}」顺利推进至【${cfg.stepName}】！`,
+        `✅ 已完成 ${cfg.taskDone}/${cfg.taskTotal} 项陪跑节点（${cfg.taskPercent}%）· 深度 1V1 辅导 ${cfg.sessionCount} 次`,
+        cfg.summary,
+        `——`,
+        cfg.footerCta || '私信预约 1 对 1 商业定位诊断'
+      ];
+      const txt = lines.filter(Boolean).join('\n');
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast('朋友圈配文已复制，直接粘贴配图即可发布');
+      } catch (_) {
+        showToast('请手动复制战报配文');
+      }
+    });
+
+    document.getElementById('btnSaveReportToCase').addEventListener('click', async () => {
+      const btn = document.getElementById('btnSaveReportToCase');
+      const cfg = getCfg();
+      btn.disabled = true;
+      btn.textContent = '沉淀中...';
+      try {
+        const metricHighlight = [m.ticketAfter && `客单：${m.ticketAfter}`, m.revenueAfter && `营收：${m.revenueAfter}`].filter(Boolean).join(' ｜ ') || `陪跑进度 ${cfg.taskPercent}%`;
+        const res = await API.manageCase(getActiveTenantId(), 'save', {
+          nickname: cfg.displayName,
+          industry: cfg.industry,
+          productId: proj.productId || '',
+          productName: cfg.productName,
+          title: `${cfg.displayName} · ${cfg.reportTitle}`,
+          content: cfg.summary,
+          metricHighlight,
+          tags: ['阶段战报', cfg.industry].filter(Boolean),
+          status: 'approved',
+          featuredOnSite: true
+        });
+        if (res && res.caseItem) {
+          const list = state.studioData.cases || [];
+          list.unshift(res.caseItem);
+          state.studioData.cases = list;
+        }
+        showToast('已一键沉淀至「成功案例库」并推荐上首页');
+        closeModal();
+        renderShell();
+      } catch (err) {
+        showToast(err.message || '沉淀案例失败');
+        btn.disabled = false;
+        btn.textContent = '✨ 沉淀到成功案例库';
+      }
+    });
+  }
+
   function render(view, container, ctx) {
     if (view === 'svc_management') renderServiceManagement(container, ctx);
     else if (view === 'svc_orders') renderOrdersView(container, ctx);
@@ -2496,5 +3050,5 @@
     else if (view === 'svc_circles') renderCirclesView(container, ctx);
   }
 
-  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal };
+  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal, openStageReportModal };
 })(typeof window !== 'undefined' ? window : this);

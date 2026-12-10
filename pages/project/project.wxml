@@ -24,6 +24,9 @@
 
     <text class="hero-plan-name">{{project.type}}</text>
     <text class="hero-client-info">客户：{{project.name}}（{{project.industry}}） · 操盘：{{project.consultant}}</text>
+    <view class="hero-report-row">
+      <view class="hero-report-btn" bindtap="openStageReportModal">🏆 生成阶段复盘战报（朋友圈长图）</view>
+    </view>
 
     <!-- 若未支付定金，提供一键支付立项入口 -->
     <view class="unpaid-alert" wx:if="{{project.paidAmount === 0}}">
@@ -395,4 +398,32 @@
       </view>
     </view>
   </view>
+
+  <!-- 阶段复盘战报（朋友圈长图）弹窗 -->
+  <view class="modal-mask" wx:if="{{reportModal.visible}}" bindtap="closeStageReportModal">
+    <view class="modal-box report-modal-box" catchtap="noop">
+      <view class="modal-title">🏆 阶段复盘战报</view>
+      <view class="report-toolbar">
+        <view class="report-theme-tabs">
+          <view class="rt-tab {{reportModal.theme === 'gold' ? 'active' : ''}}" bindtap="switchReportTheme" data-theme="gold">暖金尊享</view>
+          <view class="rt-tab {{reportModal.theme === 'ivory' ? 'active' : ''}}" bindtap="switchReportTheme" data-theme="ivory">象牙雅白</view>
+          <view class="rt-tab {{reportModal.theme === 'obsidian' ? 'active' : ''}}" bindtap="switchReportTheme" data-theme="obsidian">黑曜典藏</view>
+        </view>
+        <view class="report-mask-toggle" bindtap="toggleReportMask">
+          <text>{{reportModal.maskName ? '☑ 已脱敏姓名' : '☐ 显示实名'}}</text>
+        </view>
+      </view>
+      <scroll-view scroll-y class="report-preview-scroll">
+        <view class="report-loading" wx:if="{{reportModal.generating}}">正在生成高清朋友圈战报...</view>
+        <image wx:if="{{reportModal.imagePath}}" src="{{reportModal.imagePath}}" mode="widthFix" class="report-preview-img" bindtap="previewStageReportImage"></image>
+      </scroll-view>
+      <view class="modal-btns" style="margin-top:20rpx;">
+        <view class="m-btn cancel" bindtap="closeStageReportModal">关闭</view>
+        <view class="m-btn confirm" bindtap="saveStageReportToAlbum">保存到相册发朋友圈</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 离屏绘制用 Canvas 2D -->
+  <canvas type="2d" id="stageReportCanvas" class="offscreen-report-canvas"></canvas>
 </view>

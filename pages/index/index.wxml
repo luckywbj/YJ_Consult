@@ -6,7 +6,6 @@
   <!-- 已进入具体导师工作室时，顶部显示轻量工作室位置条 -->
   <view class="studio-context-strip" wx:if="{{!brand.isPlatformDefault}}">
     <text class="scs-name">📍 {{siteConfig.navTitle || brand.navTitle}}</text>
-    <text class="scs-exit" wx:if="{{auth.role !== 'admin'}}" bindtap="exitCurrentStudio">返回臻言广场 ›</text>
   </view>
 
   <!-- 品牌主标题（平台态展示臻言咨询 Logo，工作室态展示该导师白牌） -->

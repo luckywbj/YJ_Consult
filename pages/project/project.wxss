@@ -1084,3 +1084,91 @@
   padding: 6rpx 14rpx;
   border-radius: 20rpx;
 }
+
+/* 阶段复盘战报入口与弹窗 */
+.hero-report-row {
+  margin-top: 18rpx;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.hero-report-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #E7C286, #C9964D);
+  color: #24190E;
+  font-size: 24rpx;
+  font-weight: 700;
+  box-shadow: 0 6rpx 18rpx rgba(201, 150, 77, 0.35);
+}
+
+.report-modal-box {
+  width: 90%;
+  max-width: 680rpx;
+}
+
+.report-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16rpx;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.report-theme-tabs {
+  display: flex;
+  gap: 10rpx;
+}
+
+.rt-tab {
+  font-size: 22rpx;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  background: #F4EFE7;
+  color: #6E6256;
+}
+
+.rt-tab.active {
+  background: #2E241B;
+  color: #E8C589;
+  font-weight: 600;
+}
+
+.report-mask-toggle {
+  font-size: 22rpx;
+  color: #8D6238;
+  font-weight: 600;
+  padding: 6rpx 12rpx;
+}
+
+.report-preview-scroll {
+  max-height: 62vh;
+  background: #F4EFE7;
+  border-radius: 16rpx;
+  padding: 16rpx;
+  box-sizing: border-box;
+}
+
+.report-loading {
+  text-align: center;
+  padding: 80rpx 0;
+  font-size: 26rpx;
+  color: #8D7D6E;
+}
+
+.report-preview-img {
+  width: 100%;
+  border-radius: 12rpx;
+  display: block;
+}
+
+.offscreen-report-canvas {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 750px;
+  height: 1400px;
+}

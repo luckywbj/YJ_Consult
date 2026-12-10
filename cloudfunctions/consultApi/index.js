@@ -3110,6 +3110,7 @@ async function handlePcManageOrder(payload, auth) {
         paidAmount,
         payMode: status === 'paid' ? `已付全款 ¥${paidAmount.toLocaleString()}` : (paidAmount > 0 ? `已付定金 ¥${paidAmount.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}` : `待核验到账 ¥${totalAmount.toLocaleString()}`),
         ownerName,
+        clientPassword: String(payload.clientPassword || '').trim(),
         problem: remark || `购买产品：${productName}`
       }, auth);
       if (projRes && projRes.ok && projRes.project) {
@@ -3197,6 +3198,7 @@ async function handlePcManageOrder(payload, auth) {
         paidAmount: nextPaid,
         payMode: order.status === 'paid' ? `已付全款 ¥${nextPaid.toLocaleString()}` : `已付 ¥${nextPaid.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}`,
         ownerName: order.ownerName || operatorName,
+        clientPassword: String(payload.clientPassword || '').trim(),
         problem: order.remark || `购买产品：${order.productName}`
       }, auth);
       if (projRes && projRes.ok && projRes.project) {
@@ -3266,6 +3268,7 @@ async function handlePcManageOrder(payload, auth) {
         paidAmount: Math.max(0, Number(order.paidAmount) || 0),
         payMode: order.status === 'paid' ? `已付全款 ¥${(Number(order.paidAmount) || 0).toLocaleString()}` : `已付 ¥${(Number(order.paidAmount) || 0).toLocaleString()}`,
         ownerName: order.ownerName || operatorName,
+        clientPassword: String(payload.clientPassword || '').trim(),
         problem: order.remark || `购买产品：${order.productName}`
       }, auth);
       if (!projRes || !projRes.ok || !projRes.project) {
