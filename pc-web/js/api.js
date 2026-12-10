@@ -426,7 +426,8 @@
       circles: buildSeedCircles(),
       leadMagnets: buildSeedLeadMagnets(),
       dispatchLinks: buildSeedDispatchLinks(),
-      cases: buildSeedCases()
+      cases: buildSeedCases(),
+      orders: buildSeedOrders()
     };
   }
 
@@ -799,6 +800,47 @@
     ];
   }
 
+  function buildSeedOrders() {
+    return [
+      {
+        id: 'ORD-DEMO-01', orderNo: 'ZYO20261118001', tenantId: 't_ruizhi', projectId: 'YY2026001',
+        buyerName: '林志远', buyerPhone: '13800138001', buyerIndustry: '高端家装设计',
+        productId: 'PROD-RZ-01', productName: '高客单商业操盘全案（年度陪跑）',
+        totalAmount: 128000, paidAmount: 128000, refundAmount: 0, status: 'paid',
+        payChannel: '对公转账', source: 'offline', ownerName: '张老师',
+        remark: '全款一次性到账，已开具电子收据', createTime: '2026-11-18 14:20', updateTime: '2026-11-18 14:20',
+        payLogs: [{ amount: 128000, channel: '对公转账', time: '2026-11-18 14:20', operator: '张老师', note: '线下录单全款收齐' }]
+      },
+      {
+        id: 'ORD-DEMO-02', orderNo: 'ZYO20261202002', tenantId: 't_ruizhi', projectId: 'YY2026001',
+        buyerName: '林志远', buyerPhone: '13800138001', buyerIndustry: '高端家装设计',
+        productId: 'PROD-RZ-02', productName: '私董会年度复训加餐包',
+        totalAmount: 19800, paidAmount: 19800, refundAmount: 0, status: 'paid',
+        payChannel: '微信支付', source: 'miniprogram', ownerName: '张老师',
+        remark: '老学员复购第二单', createTime: '2026-12-02 10:05', updateTime: '2026-12-02 10:05',
+        payLogs: [{ amount: 19800, channel: '微信支付', time: '2026-12-02 10:05', operator: '学员小程序下单', note: '下单支付' }]
+      },
+      {
+        id: 'ORD-DEMO-03', orderNo: 'ZYO20261205003', tenantId: 't_ruizhi', projectId: 'YY2026002',
+        buyerName: '陈美琪', buyerPhone: '13900139002', buyerIndustry: '医美轻奢机构',
+        productId: 'PROD-RZ-01', productName: '高客单商业操盘全案（年度陪跑）',
+        totalAmount: 98000, paidAmount: 30000, refundAmount: 0, status: 'partial',
+        payChannel: '微信转账', source: 'offline', ownerName: '林助教',
+        remark: '首期定金 3 万已付，余款 6.8 万约定下周打款', createTime: '2026-12-05 16:40', updateTime: '2026-12-05 16:40',
+        payLogs: [{ amount: 30000, channel: '微信转账', time: '2026-12-05 16:40', operator: '林助教', note: '线下录单首笔定金' }]
+      },
+      {
+        id: 'ORD-DEMO-04', orderNo: 'ZYO20261209004', tenantId: 't_ruizhi', projectId: '',
+        buyerName: '周明轩', buyerPhone: '13700137008', buyerIndustry: '企业财税咨询',
+        productId: 'PROD-RZ-02', productName: '1对1商业定位深度诊断（90分钟）',
+        totalAmount: 6800, paidAmount: 0, refundAmount: 0, status: 'pending',
+        payChannel: '微信转账', source: 'offline', ownerName: '张老师',
+        remark: '学员已发转账截图，待财务核验到账后开通档案', createTime: '2026-12-09 09:30', updateTime: '2026-12-09 09:30',
+        payLogs: []
+      }
+    ];
+  }
+
   function buildSeedCases() {
     return [
       {
@@ -874,6 +916,7 @@
     if (!Array.isArray(db.leadMagnets)) { db.leadMagnets = buildSeedLeadMagnets(); dirty = true; }
     if (!Array.isArray(db.dispatchLinks)) { db.dispatchLinks = buildSeedDispatchLinks(); dirty = true; }
     if (!Array.isArray(db.cases)) { db.cases = buildSeedCases(); dirty = true; }
+    if (!Array.isArray(db.orders)) { db.orders = buildSeedOrders(); dirty = true; }
     (db.tenants || []).forEach(t => {
       if (!t.siteConfig) { t.siteConfig = buildDefaultSiteConfig(t); dirty = true; }
       if (!Array.isArray(t.caseTags)) { t.caseTags = DEFAULT_CASE_TAGS.slice(); dirty = true; }
@@ -1350,12 +1393,15 @@
       throw new Error('工作室名称校验不一致，已取消清理');
     }
     const own = db.projects.filter(p => p.tenantId === tenantId);
+    const ownOrders = (db.orders || []).filter(o => o.tenantId === tenantId);
     const paidTotal = own.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
-    if (own.length > 0 || paidTotal > 0) {
-      throw new Error(`该工作室存在 ${own.length} 位学员 / ¥${paidTotal} 业务数据，受留档保护禁止物理删除`);
+    const orderPaidTotal = ownOrders.reduce((s, o) => s + (Number(o.paidAmount) || 0), 0);
+    if (own.length > 0 || paidTotal > 0 || ownOrders.length > 0 || orderPaidTotal > 0) {
+      throw new Error(`该工作室存在 ${own.length} 位学员 / ${ownOrders.length} 笔订单 / ¥${Math.max(paidTotal, orderPaidTotal)} 业务数据，受留档保护禁止物理删除`);
     }
     db.tenants.splice(idx, 1);
     db.staffUsers = (db.staffUsers || []).filter(x => x.tenantId !== tenantId);
+    db.orders = (db.orders || []).filter(x => x.tenantId !== tenantId);
     db.visitors = (db.visitors || []).filter(x => x.tenantId !== tenantId);
     db.products = (db.products || []).filter(x => x.tenantId !== tenantId);
     db.circles = (db.circles || []).filter(x => x.tenantId !== tenantId);
@@ -1401,6 +1447,7 @@
     const leadMagnets = (db.leadMagnets || []).filter(x => x.tenantId === tid);
     const dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId === tid);
     const cases = (db.cases || []).filter(x => x.tenantId === tid);
+    const orders = (db.orders || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
     const defaultSite = buildDefaultSiteConfig(tenant);
     const siteConfig = tenant.siteConfig ? {
       ...defaultSite,
@@ -1425,7 +1472,8 @@
       circles,
       leadMagnets,
       dispatchLinks,
-      cases
+      cases,
+      orders
     };
   }
 
@@ -1457,7 +1505,8 @@
       starLevel: Math.min(5, Math.max(1, Number(payload.starLevel) || 5)),
       serviceStatus: 'active',
       totalPrice: Number(payload.totalPrice) || 128000,
-      paidAmount: Number(payload.totalPrice) || 128000,
+      paidAmount: payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : (Number(payload.totalPrice) || 128000),
+      payMode: String(payload.payMode || '').trim() || `已付全款 ¥${(payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : (Number(payload.totalPrice) || 128000)).toLocaleString()}`,
       status: '服务进行中',
       currentStep: 2,
       stepName: '02 深度问诊',
@@ -2057,6 +2106,183 @@
     return { ok: true, caseItem: existing || doc };
   }
 
+  async function manageOrder(targetTenantId, op, payload = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcManageOrder', { targetTenantId, op, ...payload });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    db.orders = db.orders || [];
+    const sess = getSession();
+    const operatorName = (sess && sess.user && (sess.user.name || sess.user.username)) || '主理人';
+    const tNow = nowStr();
+
+    if (op === 'create') {
+      const buyerName = String(payload.buyerName || '').trim();
+      const buyerPhone = String(payload.buyerPhone || '').trim();
+      const productName = String(payload.productName || '').trim();
+      if (!buyerName || !buyerPhone || !productName) throw new Error('请填写客户姓名、手机号与购买产品');
+      const totalAmount = Math.max(0, Number(payload.totalAmount) || 0);
+      let paidAmount = payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : totalAmount;
+      let status = String(payload.status || '').trim();
+      if (status === 'pending') paidAmount = 0;
+      else if (!['paid', 'partial', 'pending'].includes(status)) status = (totalAmount === 0 || paidAmount >= totalAmount) ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
+      else if (status === 'paid' && paidAmount < totalAmount) paidAmount = totalAmount;
+      const payChannel = String(payload.payChannel || '微信转账').trim();
+      const buyerIndustry = String(payload.buyerIndustry || '待补充').trim();
+      const ownerName = String(payload.ownerName || operatorName).trim();
+      const remark = String(payload.remark || '').trim();
+      let projectId = String(payload.projectId || '').trim();
+      let createdProject = null;
+      let assignedPassword = '';
+      if (payload.autoCreateProject && !projectId) {
+        const pRes = await createProject(tid, {
+          name: buyerName, phone: buyerPhone, industry: buyerIndustry,
+          productId: String(payload.productId || '').trim(), productName,
+          totalPrice: totalAmount, paidAmount, ownerName,
+          problem: remark || `购买产品：${productName}`
+        });
+        if (pRes && pRes.project) {
+          createdProject = pRes.project;
+          projectId = pRes.project.id;
+          assignedPassword = pRes.assignedPassword || '';
+        }
+      }
+      const order = {
+        id: 'ORD-' + Date.now().toString(36).toUpperCase(),
+        orderNo: 'ZYO' + Date.now().toString().slice(-10) + Math.floor(Math.random() * 90 + 10),
+        tenantId: tid, projectId, buyerName, buyerPhone, buyerIndustry,
+        productId: String(payload.productId || '').trim(), productName,
+        totalAmount, paidAmount, refundAmount: 0, status, payChannel,
+        source: String(payload.source || 'offline').trim(), ownerName, remark,
+        payLogs: paidAmount > 0 ? [{ amount: paidAmount, channel: payChannel, time: tNow, operator: operatorName, note: status === 'paid' ? '线下录单全款收齐' : '线下录单首笔定金' }] : [],
+        createTime: tNow, updateTime: tNow
+      };
+      const freshDb = getDemoDb();
+      freshDb.orders = freshDb.orders || [];
+      freshDb.orders.unshift(order);
+      saveDemoDb(freshDb);
+      return { ok: true, order, project: createdProject, assignedPassword };
+    }
+
+    const idx = db.orders.findIndex(x => x.id === payload.id && x.tenantId === tid);
+    if (idx === -1) throw new Error('订单不存在或无权操作');
+    const order = db.orders[idx];
+
+    if (op === 'delete') {
+      const role = sess && sess.user && sess.user.role;
+      if (role !== 'platform' && role !== 'tenant_owner') throw new Error('仅工作室主理人或平台超管可删除订单');
+      db.orders.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'confirmPay') {
+      if (order.status === 'cancelled' || order.status === 'refunded') throw new Error('已作废或已退款订单不可继续收款');
+      const totalAmount = Math.max(0, Number(order.totalAmount) || 0);
+      const curPaid = Math.max(0, Number(order.paidAmount) || 0);
+      const addAmount = payload.amount !== undefined ? Math.max(0, Number(payload.amount) || 0) : Math.max(0, totalAmount - curPaid);
+      if (addAmount <= 0 && totalAmount > 0) throw new Error('本次实收金额须大于 0');
+      const payChannel = String(payload.payChannel || order.payChannel || '微信转账').trim();
+      const nextPaid = curPaid + addAmount;
+      order.paidAmount = nextPaid;
+      order.payChannel = payChannel;
+      order.status = (totalAmount === 0 || nextPaid >= totalAmount) ? 'paid' : 'partial';
+      order.payLogs = Array.isArray(order.payLogs) ? order.payLogs : [];
+      order.payLogs.push({ amount: addAmount, channel: payChannel, time: tNow, operator: operatorName, note: String(payload.note || (curPaid > 0 ? '补录尾款' : '确认到账')).trim() });
+      order.updateTime = tNow;
+      let createdProject = null;
+      let assignedPassword = '';
+      if (payload.autoCreateProject && !order.projectId) {
+        saveDemoDb(db);
+        const pRes = await createProject(tid, {
+          name: order.buyerName, phone: order.buyerPhone, industry: order.buyerIndustry || '待补充',
+          productId: order.productId || '', productName: order.productName,
+          totalPrice: totalAmount, paidAmount: nextPaid, ownerName: order.ownerName || operatorName,
+          problem: order.remark || `购买产品：${order.productName}`
+        });
+        const freshDb = getDemoDb();
+        const o2 = (freshDb.orders || []).find(x => x.id === order.id);
+        if (pRes && pRes.project && o2) {
+          createdProject = pRes.project;
+          assignedPassword = pRes.assignedPassword || '';
+          o2.projectId = pRes.project.id;
+          order.projectId = pRes.project.id;
+          saveDemoDb(freshDb);
+        }
+        return { ok: true, order, project: createdProject, assignedPassword };
+      }
+      if (order.projectId) {
+        const linked = (db.projects || []).find(p => p.id === order.projectId && p.tenantId === tid);
+        if (linked) {
+          linked.paidAmount = nextPaid;
+          linked.payMode = order.status === 'paid' ? `已付全款 ¥${nextPaid.toLocaleString()}` : `已付 ¥${nextPaid.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}`;
+          linked.updateTime = tNow;
+        }
+      }
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    if (op === 'refund') {
+      if (order.status === 'cancelled') throw new Error('已作废订单不可退款');
+      const refundAmount = payload.refundAmount !== undefined ? Math.max(0, Number(payload.refundAmount) || 0) : Math.max(0, Number(order.paidAmount) || 0);
+      if (refundAmount <= 0) throw new Error('请填写大于 0 的退款金额');
+      const refundReason = String(payload.refundReason || '协商退款').trim();
+      order.refundAmount = refundAmount;
+      order.refundReason = refundReason;
+      order.refundTime = tNow;
+      order.status = 'refunded';
+      order.payLogs = Array.isArray(order.payLogs) ? order.payLogs : [];
+      order.payLogs.push({ amount: -refundAmount, channel: order.payChannel || '原路退回', time: tNow, operator: operatorName, note: `退款：${refundReason}` });
+      order.updateTime = tNow;
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    if (op === 'cancel') {
+      if (order.status === 'refunded') throw new Error('已退款订单无需再作废');
+      order.status = 'cancelled';
+      order.cancelReason = String(payload.cancelReason || '人工取消/作废').trim();
+      order.cancelTime = tNow;
+      order.updateTime = tNow;
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    if (op === 'linkProject') {
+      if (payload.createProject) {
+        const pRes = await createProject(tid, {
+          name: order.buyerName, phone: order.buyerPhone, industry: order.buyerIndustry || '待补充',
+          productId: order.productId || '', productName: order.productName,
+          totalPrice: Math.max(0, Number(order.totalAmount) || 0),
+          paidAmount: Math.max(0, Number(order.paidAmount) || 0),
+          ownerName: order.ownerName || operatorName,
+          problem: order.remark || `购买产品：${order.productName}`
+        });
+        const freshDb = getDemoDb();
+        const o2 = (freshDb.orders || []).find(x => x.id === order.id);
+        if (pRes && pRes.project && o2) {
+          o2.projectId = pRes.project.id;
+          o2.updateTime = tNow;
+          saveDemoDb(freshDb);
+          return { ok: true, order: o2, project: pRes.project, assignedPassword: pRes.assignedPassword || '' };
+        }
+        throw new Error('开通学员档案失败');
+      }
+      order.projectId = String(payload.projectId || '').trim();
+      order.updateTime = tNow;
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    if (op === 'updateNote') {
+      if (payload.remark !== undefined) order.remark = String(payload.remark || '').trim();
+      if (payload.ownerName !== undefined) order.ownerName = String(payload.ownerName || '').trim();
+      if (payload.payChannel !== undefined) order.payChannel = String(payload.payChannel || '').trim();
+      if (payload.buyerIndustry !== undefined) order.buyerIndustry = String(payload.buyerIndustry || '').trim();
+      order.updateTime = tNow;
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    throw new Error(`不支持的订单操作: ${op}`);
+  }
+
   function buildDispatchUrl(tenantId, code) {
     const base = getPublicBaseUrl() || 'https://vip.example.com';
     return `${base}/?t=${encodeURIComponent(String(tenantId || ''))}&l=${encodeURIComponent(String(code || ''))}`;
@@ -2521,6 +2747,6 @@
     uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
-    saveSiteConfig, manageProduct, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
+    saveSiteConfig, manageProduct, manageOrder, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
   };
 });

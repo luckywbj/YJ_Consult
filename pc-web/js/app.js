@@ -16,7 +16,7 @@
       user: null, tenant: null, brandConfig: {}, brochureConfig: null, siteConfig: null, caseTags: [],
       projects: [], staffUsers: [], clientPasswords: {},
       visitorStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 }, visitors: [],
-      products: [], circles: [], leadMagnets: [], dispatchLinks: [], cases: []
+      products: [], circles: [], leadMagnets: [], dispatchLinks: [], cases: [], orders: []
     },
     boardStepFilter: 0,
     boardSearch: '',
@@ -44,6 +44,11 @@
     svcCircleTab: 'mine', // 'mine' | 'all'
     svcCircleStatus: 'active', // 'active' | 'stopped' | 'all'
     svcCircleSearch: '',
+    svcOrderTab: 'all', // 'all' | 'pending' | 'partial' | 'paid' | 'refunded' | 'cancelled'
+    svcOrderProduct: '',
+    svcOrderChannel: '',
+    svcOrderRange: 'all', // 'all' | '7d' | '30d' | 'month'
+    svcOrderSearch: '',
     // 获客模块状态（无分销）
     acqSiteTopTab: 'content', // 'content' | 'skin'
     acqSiteSubTab: 'home', // 'home' | 'cases' | 'learn' | 'mine'
@@ -263,7 +268,7 @@
   }
 
   const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
-  const SVC_VIEWS = ['svc_management', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_circles', 'board'];
+  const SVC_VIEWS = ['svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_circles', 'board'];
   const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
 
   function enterMainApp() {
@@ -410,6 +415,7 @@
       const onlineProdCount = (state.studioData.products || []).filter(p => p.status === 'online').length;
       const activeCircleCount = (state.studioData.circles || []).filter(c => c.status === 'active').length;
       const pendingCaseCount = (state.studioData.cases || []).filter(c => c.status === 'pending').length;
+      const pendingOrderCount = (state.studioData.orders || []).filter(o => o.status === 'pending' || o.status === 'partial').length;
 
       if (state.studioModule === 'acquisition') {
         navEl.innerHTML = `
@@ -451,6 +457,9 @@
           <div class="nav-item ${state.view === 'svc_management' ? 'active' : ''}" data-view="svc_management">
             <span>📋 服务管理</span><span class="nav-count">${activeSvcCount}</span>
           </div>
+          <div class="nav-item ${state.view === 'svc_orders' ? 'active' : ''}" data-view="svc_orders">
+            <span>🧾 订单管理</span>${pendingOrderCount > 0 ? `<span class="nav-count">${pendingOrderCount}</span>` : ''}
+          </div>
           <div class="nav-item ${state.view === 'cockpit' ? 'active' : ''}" data-view="cockpit">
             <span>🧭 学员陪跑驾驶舱</span>
           </div>
@@ -485,6 +494,7 @@
 
       const titleMap = {
         svc_management: '服务 › 业务处理 › 服务管理',
+        svc_orders: '服务 › 业务处理 › 订单管理',
         cockpit: '服务 › 业务处理 › 学员陪跑驾驶舱',
         scripts: '服务 › 业务处理 › 话术与 SOP 库',
         svc_products: '服务 › 服务内容 › 产品管理',
@@ -511,6 +521,10 @@
         primaryBtn.classList.remove('hidden');
         primaryBtn.textContent = '+ 新建学员建档';
         primaryBtn.onclick = openNewStudentModal;
+      } else if (state.view === 'svc_orders' && window.YZService) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 录入线下订单';
+        primaryBtn.onclick = () => window.YZService.openOrderModal(null, moduleCtx());
       } else if (state.view === 'svc_products' && window.YZService) {
         primaryBtn.classList.remove('hidden');
         primaryBtn.textContent = '+ 新建产品';
@@ -562,7 +576,7 @@
         renderAccountsView(container);
       }
     }
-    else if (window.YZService && ['svc_management', 'svc_products', 'svc_product_design', 'svc_circles', 'board'].includes(state.view)) {
+    else if (window.YZService && ['svc_management', 'svc_orders', 'svc_products', 'svc_product_design', 'svc_circles', 'board'].includes(state.view)) {
       window.YZService.render(state.view === 'board' ? 'svc_management' : state.view, container, moduleCtx());
     } else if (window.YZAcquisition && ACQ_VIEWS.includes(state.view)) {
       window.YZAcquisition.render(state.view, container, moduleCtx());

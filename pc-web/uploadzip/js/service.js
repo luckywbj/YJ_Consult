@@ -27,6 +27,18 @@
     state.studioData.circles = list;
   }
 
+  function replaceOrderInState(state, order) {
+    const list = state.studioData.orders || [];
+    const idx = list.findIndex(x => x.id === order.id);
+    if (idx !== -1) list[idx] = order;
+    else list.unshift(order);
+    state.studioData.orders = list;
+  }
+
+  function removeOrderFromState(state, orderId) {
+    state.studioData.orders = (state.studioData.orders || []).filter(x => x.id !== orderId);
+  }
+
   // ==================== 1. 业务处理：服务管理 ====================
   function renderServiceManagement(container, ctx) {
     const { state, API, WF, escapeHtml, showToast } = ctx;
@@ -1743,12 +1755,746 @@
     renderBody();
   }
 
+  // ==========================================================================
+  // 订单管理（独立订单集合 zy_orders：收款/尾款/退款/关联学员/CSV 对账单）
+  // ==========================================================================
+  const ORDER_STATUS_META = {
+    pending: { label: '待核验', cls: 'badge-pending' },
+    partial: { label: '部分收款', cls: 'badge-progress' },
+    paid: { label: '已收款', cls: 'badge-done' },
+    refunded: { label: '已退款', cls: 'badge-red' },
+    cancelled: { label: '已作废', cls: 'badge-pending' }
+  };
+
+  const ORDER_SOURCE_LABEL = {
+    miniprogram: '小程序下单',
+    miniprogram_admin: '小程序导师代录',
+    offline: 'PC 线下录入'
+  };
+
+  function formatMoney(n) {
+    return '¥' + (Number(n) || 0).toLocaleString();
+  }
+
+  function matchOrderDateRange(createTime, range) {
+    if (!range || range === 'all') return true;
+    const s = String(createTime || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + 'T00:00:00');
+    const now = new Date();
+    if (range === 'month') {
+      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    }
+    const days = range === '7d' ? 7 : 30;
+    const diffMs = now.getTime() - d.getTime();
+    return diffMs >= -86400000 && diffMs <= days * 86400000;
+  }
+
+  function exportOrdersCsv(orders, studioName) {
+    const headers = ['订单号', '下单时间', '学员姓名', '手机号', '行业', '购买产品', '成交金额', '已收金额', '待收尾款', '退款金额', '订单状态', '收款渠道', '订单来源', '负责人', '关联档案ID', '备注'];
+    const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = orders.map(o => {
+      const remain = (o.status === 'cancelled' || o.status === 'refunded') ? 0 : Math.max(0, (Number(o.totalAmount) || 0) - (Number(o.paidAmount) || 0));
+      const st = (ORDER_STATUS_META[o.status] && ORDER_STATUS_META[o.status].label) || o.status || '';
+      return [
+        o.orderNo || o.id, o.createTime || '', o.buyerName || '', o.buyerPhone || '', o.buyerIndustry || '',
+        o.productName || '', Number(o.totalAmount) || 0, Number(o.paidAmount) || 0, remain,
+        Number(o.refundAmount) || 0, st, o.payChannel || '', ORDER_SOURCE_LABEL[o.source] || o.source || '',
+        o.ownerName || '', o.projectId || '未关联', o.remark || ''
+      ].map(escCsv).join(',');
+    });
+    const csv = '\uFEFF' + [headers.map(escCsv).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `${(studioName || '工作室').replace(/[\\/:*?"<>|]/g, '_')}_订单对账单_${dStr}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderOrdersView(container, ctx) {
+    const { state, escapeHtml, showToast, canManageCurrentStudio } = ctx;
+    const allOrders = state.studioData.orders || [];
+    const projects = state.studioData.projects || [];
+    const products = state.studioData.products || [];
+    const projectMap = {};
+    projects.forEach(p => { projectMap[p.id] = p; });
+
+    const tab = state.svcOrderTab || 'all';
+    const prodFilter = state.svcOrderProduct || '';
+    const chanFilter = state.svcOrderChannel || '';
+    const rangeFilter = state.svcOrderRange || 'all';
+    const kw = String(state.svcOrderSearch || '').trim().toLowerCase();
+
+    let totalNetPaid = 0;
+    let monthPaid = 0;
+    let monthCount = 0;
+    let unpaidBalance = 0;
+    let unpaidCount = 0;
+    let totalRefund = 0;
+    const counts = { all: allOrders.length, pending: 0, partial: 0, paid: 0, refunded: 0, cancelled: 0 };
+
+    allOrders.forEach(o => {
+      const st = o.status || 'pending';
+      if (counts[st] !== undefined) counts[st] += 1;
+      const tot = Number(o.totalAmount) || 0;
+      const paid = Number(o.paidAmount) || 0;
+      const ref = Number(o.refundAmount) || 0;
+      if (st !== 'cancelled') {
+        totalNetPaid += Math.max(0, paid - ref);
+      }
+      if (matchOrderDateRange(o.createTime, 'month') && st !== 'cancelled' && st !== 'refunded') {
+        monthPaid += paid;
+        monthCount += 1;
+      }
+      if (st === 'pending' || st === 'partial') {
+        unpaidBalance += Math.max(0, tot - paid);
+        unpaidCount += 1;
+      }
+      if (st === 'refunded') {
+        totalRefund += ref;
+      }
+    });
+
+    const productNames = Array.from(new Set([
+      ...products.map(p => p.name).filter(Boolean),
+      ...allOrders.map(o => o.productName).filter(Boolean)
+    ]));
+    const channels = Array.from(new Set([
+      '微信支付', '微信转账', '支付宝', '对公转账', '银行卡/POS',
+      ...allOrders.map(o => o.payChannel).filter(Boolean)
+    ]));
+
+    const filtered = allOrders.filter(o => {
+      if (tab !== 'all' && o.status !== tab) return false;
+      if (prodFilter && o.productName !== prodFilter) return false;
+      if (chanFilter && o.payChannel !== chanFilter) return false;
+      if (!matchOrderDateRange(o.createTime, rangeFilter)) return false;
+      if (kw) {
+        const hay = `${o.orderNo || ''} ${o.buyerName || ''} ${o.buyerPhone || ''} ${o.productName || ''} ${o.ownerName || ''} ${o.remark || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    const isOwnerOrPlatform = !!(state.session && state.session.user && (state.session.user.role === 'platform' || state.session.user.role === 'tenant_owner'));
+    const canEdit = canManageCurrentStudio();
+
+    container.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px;">
+        <div class="card" style="padding:16px 18px;">
+          <div style="font-size:12px;color:#8A7E72;margin-bottom:6px;">累计实收净额</div>
+          <div style="font-size:24px;font-weight:700;color:#2E2A25;">${formatMoney(totalNetPaid)}</div>
+          <div style="font-size:12px;color:#A19588;margin-top:4px;">共 ${allOrders.length} 笔订单（已扣退款）</div>
+        </div>
+        <div class="card" style="padding:16px 18px;">
+          <div style="font-size:12px;color:#8A7E72;margin-bottom:6px;">本月成交实收</div>
+          <div style="font-size:24px;font-weight:700;color:#8C6B32;">${formatMoney(monthPaid)}</div>
+          <div style="font-size:12px;color:#A19588;margin-top:4px;">本月有效成单 ${monthCount} 笔</div>
+        </div>
+        <div class="card" style="padding:16px 18px;">
+          <div style="font-size:12px;color:#8A7E72;margin-bottom:6px;">待核验 / 待收尾款</div>
+          <div style="font-size:24px;font-weight:700;color:#C47A1C;">${formatMoney(unpaidBalance)}</div>
+          <div style="font-size:12px;color:#A19588;margin-top:4px;">待跟进订单 ${unpaidCount} 笔</div>
+        </div>
+        <div class="card" style="padding:16px 18px;">
+          <div style="font-size:12px;color:#8A7E72;margin-bottom:6px;">累计退款金额</div>
+          <div style="font-size:24px;font-weight:700;color:#B84A39;">${formatMoney(totalRefund)}</div>
+          <div style="font-size:12px;color:#A19588;margin-top:4px;">已退款 ${counts.refunded} 笔 · 已作废 ${counts.cancelled} 笔</div>
+        </div>
+      </div>
+
+      <div class="card" style="padding:16px 18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
+          <div class="pill-tabs" id="ordStatusTabs">
+            <button class="pill-tab ${tab === 'all' ? 'active' : ''}" data-tab="all">全部 (${counts.all})</button>
+            <button class="pill-tab ${tab === 'pending' ? 'active' : ''}" data-tab="pending">待核验 (${counts.pending})</button>
+            <button class="pill-tab ${tab === 'partial' ? 'active' : ''}" data-tab="partial">部分收款 (${counts.partial})</button>
+            <button class="pill-tab ${tab === 'paid' ? 'active' : ''}" data-tab="paid">已收款 (${counts.paid})</button>
+            <button class="pill-tab ${tab === 'refunded' ? 'active' : ''}" data-tab="refunded">已退款 (${counts.refunded})</button>
+            <button class="pill-tab ${tab === 'cancelled' ? 'active' : ''}" data-tab="cancelled">已作废 (${counts.cancelled})</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-outline btn-sm" id="btnExportOrdersCsv">导出 CSV 对账单</button>
+            ${canEdit ? '<button class="btn btn-primary btn-sm" id="btnAddOrderInline">+ 录入线下订单</button>' : ''}
+          </div>
+        </div>
+
+        <div class="filter-bar" style="margin-bottom:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+          <select class="form-control" id="ordProdFilter" style="width:200px;">
+            <option value="">全部产品</option>
+            ${productNames.map(n => `<option value="${escapeHtml(n)}" ${prodFilter === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+          </select>
+          <select class="form-control" id="ordChanFilter" style="width:140px;">
+            <option value="">全部渠道</option>
+            ${channels.map(c => `<option value="${escapeHtml(c)}" ${chanFilter === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+          </select>
+          <select class="form-control" id="ordRangeFilter" style="width:130px;">
+            <option value="all" ${rangeFilter === 'all' ? 'selected' : ''}>全部时间</option>
+            <option value="7d" ${rangeFilter === '7d' ? 'selected' : ''}>近 7 天</option>
+            <option value="30d" ${rangeFilter === '30d' ? 'selected' : ''}>近 30 天</option>
+            <option value="month" ${rangeFilter === 'month' ? 'selected' : ''}>本月</option>
+          </select>
+          <input type="text" class="form-control" id="ordSearchInput" placeholder="搜索订单号 / 学员姓名 / 手机号 / 备注..." value="${escapeHtml(state.svcOrderSearch || '')}" style="flex:1;min-width:220px;">
+        </div>
+
+        ${filtered.length === 0 ? `
+          <div style="text-align:center;padding:48px 16px;color:#8A7E72;">
+            <div style="font-size:32px;margin-bottom:8px;">🧾</div>
+            <div style="font-size:15px;font-weight:600;color:#2E2A25;margin-bottom:6px;">暂无符合条件的订单</div>
+            <div style="font-size:13px;">学员通过小程序下单会自动沉淀到此，也可点击右上角「+ 录入线下订单」补录微信转账/对公打款记录。</div>
+          </div>
+        ` : `
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>订单号 / 时间</th>
+                  <th>学员信息</th>
+                  <th>购买产品</th>
+                  <th>金额明细</th>
+                  <th>状态</th>
+                  <th>渠道 / 来源</th>
+                  <th>关联学员档案</th>
+                  <th style="text-align:right;">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(o => {
+                  const meta = ORDER_STATUS_META[o.status] || { label: o.status || '未知', cls: 'badge-pending' };
+                  const tot = Number(o.totalAmount) || 0;
+                  const paid = Number(o.paidAmount) || 0;
+                  const ref = Number(o.refundAmount) || 0;
+                  const remain = (o.status === 'cancelled' || o.status === 'refunded') ? 0 : Math.max(0, tot - paid);
+                  const linkedProj = o.projectId ? projectMap[o.projectId] : null;
+                  return `
+                    <tr>
+                      <td>
+                        <div style="font-weight:600;color:#2E2A25;font-family:monospace;font-size:12px;">${escapeHtml(o.orderNo || o.id)}</div>
+                        <div style="font-size:12px;color:#8A7E72;margin-top:2px;">${escapeHtml(o.createTime || '')}</div>
+                      </td>
+                      <td>
+                        <div style="font-weight:600;color:#2E2A25;">${escapeHtml(o.buyerName || '-')}</div>
+                        <div style="font-size:12px;color:#8A7E72;">${escapeHtml(o.buyerPhone || '-')}${o.buyerIndustry ? ' · ' + escapeHtml(o.buyerIndustry) : ''}</div>
+                      </td>
+                      <td>
+                        <div style="font-weight:500;color:#2E2A25;max-width:210px;">${escapeHtml(o.productName || '-')}</div>
+                        ${o.ownerName ? `<div style="font-size:12px;color:#8A7E72;margin-top:2px;">负责：${escapeHtml(o.ownerName)}</div>` : ''}
+                      </td>
+                      <td>
+                        <div style="font-weight:600;color:#2E2A25;">成交 ${formatMoney(tot)}</div>
+                        <div style="font-size:12px;color:#2F7D4C;">实收 ${formatMoney(paid)}${remain > 0 ? ` <span style="color:#C47A1C;">· 待收 ${formatMoney(remain)}</span>` : ''}</div>
+                        ${ref > 0 ? `<div style="font-size:12px;color:#B84A39;">已退 ${formatMoney(ref)}</div>` : ''}
+                      </td>
+                      <td><span class="badge ${meta.cls}">${meta.label}</span></td>
+                      <td>
+                        <div style="font-size:13px;color:#2E2A25;">${escapeHtml(o.payChannel || '-')}</div>
+                        <div style="font-size:12px;color:#8A7E72;">${escapeHtml(ORDER_SOURCE_LABEL[o.source] || o.source || '-')}</div>
+                      </td>
+                      <td>
+                        ${linkedProj ? `
+                          <button class="btn btn-outline btn-sm ord-jump-proj" data-proj-id="${escapeHtml(linkedProj.id)}" title="进入学员陪跑驾驶舱">🎯 ${escapeHtml(linkedProj.name)}</button>
+                        ` : (o.projectId ? `<span class="badge badge-gold">${escapeHtml(o.projectId)}</span>` : (canEdit && o.status !== 'cancelled' ? `
+                          <button class="btn btn-outline btn-sm ord-quick-proj" data-ord-id="${escapeHtml(o.id)}">+ 一键开通档案</button>
+                        ` : `<span style="font-size:12px;color:#A19588;">未关联</span>`))}
+                      </td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        <button class="btn btn-outline btn-sm ord-detail-btn" data-ord-id="${escapeHtml(o.id)}">详情</button>
+                        ${canEdit && (o.status === 'pending' || o.status === 'partial') ? `<button class="btn btn-primary btn-sm ord-pay-btn" data-ord-id="${escapeHtml(o.id)}" style="margin-left:4px;">${o.status === 'pending' ? '确认到账' : '补录尾款'}</button>` : ''}
+                        ${canEdit && (o.status === 'paid' || o.status === 'partial') ? `<button class="btn btn-outline btn-sm ord-refund-btn" data-ord-id="${escapeHtml(o.id)}" style="margin-left:4px;">退款</button>` : ''}
+                        ${isOwnerOrPlatform ? `<button class="btn btn-danger btn-sm ord-del-btn" data-ord-id="${escapeHtml(o.id)}" style="margin-left:4px;">删除</button>` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    container.querySelectorAll('#ordStatusTabs .pill-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.svcOrderTab = btn.dataset.tab;
+        renderOrdersView(container, ctx);
+      });
+    });
+    const prodSel = container.querySelector('#ordProdFilter');
+    if (prodSel) prodSel.addEventListener('change', () => { state.svcOrderProduct = prodSel.value; renderOrdersView(container, ctx); });
+    const chanSel = container.querySelector('#ordChanFilter');
+    if (chanSel) chanSel.addEventListener('change', () => { state.svcOrderChannel = chanSel.value; renderOrdersView(container, ctx); });
+    const rangeSel = container.querySelector('#ordRangeFilter');
+    if (rangeSel) rangeSel.addEventListener('change', () => { state.svcOrderRange = rangeSel.value; renderOrdersView(container, ctx); });
+    const searchInp = container.querySelector('#ordSearchInput');
+    if (searchInp) searchInp.addEventListener('input', () => { state.svcOrderSearch = searchInp.value; renderOrdersView(container, ctx); });
+
+    const expBtn = container.querySelector('#btnExportOrdersCsv');
+    if (expBtn) expBtn.addEventListener('click', () => {
+      if (!filtered.length) return showToast('当前列表没有可导出的订单');
+      const studioName = (state.studioData.tenant && state.studioData.tenant.studioName) || '工作室';
+      exportOrdersCsv(filtered, studioName);
+      showToast(`已导出 ${filtered.length} 笔订单对账单`);
+    });
+    const addBtn = container.querySelector('#btnAddOrderInline');
+    if (addBtn) addBtn.addEventListener('click', () => openOrderModal(null, ctx));
+
+    container.querySelectorAll('.ord-jump-proj').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.selectedProjectId = btn.dataset.projId;
+        state.view = 'cockpit';
+        ctx.renderShell();
+      });
+    });
+    container.querySelectorAll('.ord-quick-proj').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ord = allOrders.find(x => x.id === btn.dataset.ordId);
+        if (!ord) return;
+        if (!confirm(`确定为「${ord.buyerName}」开通学员交付档案并关联此订单吗？`)) return;
+        try {
+          const res = await ctx.API.manageOrder(ctx.getActiveTenantId(), 'linkProject', { id: ord.id, createProject: true });
+          if (res.order) replaceOrderInState(state, res.order);
+          if (res.project) ctx.replaceProjectInState(res.project);
+          showToast(res.assignedPassword ? `已开通档案，初始密码：${res.assignedPassword}` : '已开通学员档案并关联订单');
+          ctx.renderShell();
+        } catch (err) { showToast(err.message || '开通档案失败'); }
+      });
+    });
+    container.querySelectorAll('.ord-detail-btn').forEach(btn => {
+      btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.ordId, ctx));
+    });
+    container.querySelectorAll('.ord-pay-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ord = allOrders.find(x => x.id === btn.dataset.ordId);
+        if (ord) openOrderPayModal(ord, ctx);
+      });
+    });
+    container.querySelectorAll('.ord-refund-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ord = allOrders.find(x => x.id === btn.dataset.ordId);
+        if (ord) openOrderRefundModal(ord, ctx);
+      });
+    });
+    container.querySelectorAll('.ord-del-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ord = allOrders.find(x => x.id === btn.dataset.ordId);
+        if (!ord) return;
+        if (!confirm(`确定永久删除订单「${ord.orderNo || ord.id}」（${ord.buyerName} · ${formatMoney(ord.totalAmount)}）吗？此操作不可撤销。`)) return;
+        try {
+          await ctx.API.manageOrder(ctx.getActiveTenantId(), 'delete', { id: ord.id });
+          removeOrderFromState(state, ord.id);
+          showToast('订单已删除');
+          ctx.renderShell();
+        } catch (err) { showToast(err.message || '删除订单失败'); }
+      });
+    });
+  }
+
+  function openOrderModal(existingOrder, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, replaceProjectInState, renderShell } = ctx;
+    const products = state.studioData.products || [];
+    const defaultOwner = (state.studioData.tenant && (state.studioData.tenant.mentorName || (state.studioData.tenant.brandConfig && state.studioData.tenant.brandConfig.mentorName))) || (state.session && state.session.user && state.session.user.name) || '主理人';
+
+    const html = `
+      <form id="orderCreateForm">
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">学员姓名 *</label>
+            <input type="text" class="form-control" id="ordBuyerName" required placeholder="例如：张先生">
+          </div>
+          <div class="form-group">
+            <label class="form-label">学员手机号 *</label>
+            <input type="text" class="form-control" id="ordBuyerPhone" required placeholder="11 位手机号">
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">所属行业</label>
+            <input type="text" class="form-control" id="ordBuyerIndustry" placeholder="例如：教培 / 美业 / 企业服务">
+          </div>
+          <div class="form-group">
+            <label class="form-label">成交负责人</label>
+            <input type="text" class="form-control" id="ordOwnerName" value="${escapeHtml(defaultOwner)}">
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">选择已有产品（可选）</label>
+            <select class="form-control" id="ordProductSelect">
+              <option value="">-- 手动输入自定义产品 --</option>
+              ${products.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-price="${Number(p.price) || 0}">${escapeHtml(p.name)}（¥${(Number(p.price) || 0).toLocaleString()}）</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">购买产品名称 *</label>
+            <input type="text" class="form-control" id="ordProductName" required placeholder="输入产品或服务名称">
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">订单成交总额（元）*</label>
+            <input type="number" min="0" step="1" class="form-control" id="ordTotalAmount" required value="0">
+          </div>
+          <div class="form-group">
+            <label class="form-label">收款状态</label>
+            <select class="form-control" id="ordInitStatus">
+              <option value="paid">已收全款</option>
+              <option value="partial">部分收款（定金/分期）</option>
+              <option value="pending">待核验到账（暂未收款）</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">本次已收金额（元）</label>
+            <input type="number" min="0" step="1" class="form-control" id="ordPaidAmount" value="0">
+          </div>
+          <div class="form-group">
+            <label class="form-label">收款渠道</label>
+            <select class="form-control" id="ordPayChannel">
+              <option value="微信转账">微信转账</option>
+              <option value="对公转账">对公转账</option>
+              <option value="支付宝">支付宝</option>
+              <option value="微信支付">微信支付</option>
+              <option value="银行卡/POS">银行卡/POS</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">订单备注</label>
+          <input type="text" class="form-control" id="ordRemark" placeholder="例如：分两期付款 / 含赠送 1 对 1 诊断">
+        </div>
+        <div class="form-group" style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+          <input type="checkbox" id="ordAutoProject" checked>
+          <label for="ordAutoProject" style="margin:0;font-size:13px;color:#2E2A25;cursor:pointer;">同步为该学员开通陪跑交付档案（进入服务管理与驾驶舱）</label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+          <button type="button" class="btn btn-outline" id="ordCancelBtn">取消</button>
+          <button type="submit" class="btn btn-primary" id="ordSubmitBtn">确认录入订单</button>
+        </div>
+      </form>
+    `;
+    openModal('录入线下订单', html);
+
+    const prodSel = document.getElementById('ordProductSelect');
+    const prodNameInp = document.getElementById('ordProductName');
+    const totalInp = document.getElementById('ordTotalAmount');
+    const paidInp = document.getElementById('ordPaidAmount');
+    const statusSel = document.getElementById('ordInitStatus');
+
+    const syncPaidByStatus = () => {
+      if (statusSel.value === 'paid') {
+        paidInp.value = totalInp.value || 0;
+        paidInp.readOnly = true;
+      } else if (statusSel.value === 'pending') {
+        paidInp.value = 0;
+        paidInp.readOnly = true;
+      } else {
+        paidInp.readOnly = false;
+      }
+    };
+    syncPaidByStatus();
+
+    prodSel.addEventListener('change', () => {
+      const opt = prodSel.options[prodSel.selectedIndex];
+      if (opt && opt.value) {
+        prodNameInp.value = opt.dataset.name || '';
+        totalInp.value = opt.dataset.price || 0;
+        syncPaidByStatus();
+      }
+    });
+    totalInp.addEventListener('input', syncPaidByStatus);
+    statusSel.addEventListener('change', syncPaidByStatus);
+    document.getElementById('ordCancelBtn').addEventListener('click', closeModal);
+
+    document.getElementById('orderCreateForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('ordSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = '提交中...';
+      try {
+        const res = await API.manageOrder(getActiveTenantId(), 'create', {
+          buyerName: document.getElementById('ordBuyerName').value.trim(),
+          buyerPhone: document.getElementById('ordBuyerPhone').value.trim(),
+          buyerIndustry: document.getElementById('ordBuyerIndustry').value.trim(),
+          ownerName: document.getElementById('ordOwnerName').value.trim(),
+          productId: prodSel.value,
+          productName: prodNameInp.value.trim(),
+          totalAmount: Number(totalInp.value) || 0,
+          paidAmount: Number(paidInp.value) || 0,
+          status: statusSel.value,
+          payChannel: document.getElementById('ordPayChannel').value,
+          remark: document.getElementById('ordRemark').value.trim(),
+          autoCreateProject: document.getElementById('ordAutoProject').checked
+        });
+        if (res.order) replaceOrderInState(state, res.order);
+        if (res.project) replaceProjectInState(res.project);
+        closeModal();
+        showToast(res.assignedPassword ? `订单已录入并开通档案，学员初始密码：${res.assignedPassword}` : '线下订单已录入');
+        renderShell();
+      } catch (err) {
+        showToast(err.message || '录入订单失败');
+        btn.disabled = false;
+        btn.textContent = '确认录入订单';
+      }
+    });
+  }
+
+  function openOrderPayModal(order, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, replaceProjectInState, renderShell } = ctx;
+    const total = Number(order.totalAmount) || 0;
+    const paid = Number(order.paidAmount) || 0;
+    const remain = Math.max(0, total - paid);
+    const html = `
+      <form id="ordPayForm">
+        <div style="background:#FAF7F2;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#5A5047;">
+          <div>订单号：<strong>${escapeHtml(order.orderNo || order.id)}</strong> · 学员：<strong>${escapeHtml(order.buyerName)}</strong></div>
+          <div style="margin-top:4px;">成交总额：${formatMoney(total)} · 已收：${formatMoney(paid)} · <span style="color:#C47A1C;font-weight:600;">当前待收：${formatMoney(remain)}</span></div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">本次实收金额（元）*</label>
+            <input type="number" min="0" step="1" class="form-control" id="payAddAmount" required value="${remain}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">收款渠道</label>
+            <select class="form-control" id="payAddChannel">
+              ${['微信转账', '对公转账', '支付宝', '微信支付', '银行卡/POS'].map(c => `<option value="${c}" ${order.payChannel === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">收款备注</label>
+          <input type="text" class="form-control" id="payAddNote" value="${paid > 0 ? '补录尾款' : '确认到账'}">
+        </div>
+        ${!order.projectId ? `
+          <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" id="payAutoProj" checked>
+            <label for="payAutoProj" style="margin:0;font-size:13px;color:#2E2A25;cursor:pointer;">收款后同步开通学员交付档案</label>
+          </div>
+        ` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button type="button" class="btn btn-outline" id="payCancelBtn">取消</button>
+          <button type="submit" class="btn btn-primary" id="paySubmitBtn">确认收款</button>
+        </div>
+      </form>
+    `;
+    openModal(paid > 0 ? '补录尾款' : '确认到账', html);
+    document.getElementById('payCancelBtn').addEventListener('click', closeModal);
+    document.getElementById('ordPayForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('paySubmitBtn');
+      btn.disabled = true;
+      btn.textContent = '提交中...';
+      try {
+        const autoProjEl = document.getElementById('payAutoProj');
+        const res = await API.manageOrder(getActiveTenantId(), 'confirmPay', {
+          id: order.id,
+          amount: Number(document.getElementById('payAddAmount').value) || 0,
+          payChannel: document.getElementById('payAddChannel').value,
+          note: document.getElementById('payAddNote').value.trim(),
+          autoCreateProject: !!(autoProjEl && autoProjEl.checked)
+        });
+        if (res.order) replaceOrderInState(state, res.order);
+        if (res.project) replaceProjectInState(res.project);
+        closeModal();
+        showToast(res.assignedPassword ? `已确认收款并开通档案，密码：${res.assignedPassword}` : '收款记录已更新');
+        renderShell();
+      } catch (err) {
+        showToast(err.message || '确认收款失败');
+        btn.disabled = false;
+        btn.textContent = '确认收款';
+      }
+    });
+  }
+
+  function openOrderRefundModal(order, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, renderShell } = ctx;
+    const paid = Number(order.paidAmount) || 0;
+    const html = `
+      <form id="ordRefundForm">
+        <div style="background:#FDF3F2;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#7A2E25;">
+          订单 <strong>${escapeHtml(order.orderNo || order.id)}</strong>（${escapeHtml(order.buyerName)}）累计已收 <strong>${formatMoney(paid)}</strong>，标记退款后订单状态将变为「已退款」并计入退款统计。
+        </div>
+        <div class="form-group">
+          <label class="form-label">退款金额（元）*</label>
+          <input type="number" min="1" step="1" class="form-control" id="refAmount" required value="${paid}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">退款原因 *</label>
+          <input type="text" class="form-control" id="refReason" required placeholder="例如：学员时间冲突协商退费">
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button type="button" class="btn btn-outline" id="refCancelBtn">取消</button>
+          <button type="submit" class="btn btn-danger" id="refSubmitBtn">确认标记退款</button>
+        </div>
+      </form>
+    `;
+    openModal('订单退款登记', html);
+    document.getElementById('refCancelBtn').addEventListener('click', closeModal);
+    document.getElementById('ordRefundForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('refSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = '处理中...';
+      try {
+        const res = await API.manageOrder(getActiveTenantId(), 'refund', {
+          id: order.id,
+          refundAmount: Number(document.getElementById('refAmount').value) || 0,
+          refundReason: document.getElementById('refReason').value.trim()
+        });
+        if (res.order) replaceOrderInState(state, res.order);
+        closeModal();
+        showToast('已登记退款');
+        renderShell();
+      } catch (err) {
+        showToast(err.message || '退款登记失败');
+        btn.disabled = false;
+        btn.textContent = '确认标记退款';
+      }
+    });
+  }
+
+  function openOrderDetailModal(orderId, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, canManageCurrentStudio, replaceProjectInState, renderShell } = ctx;
+    const order = (state.studioData.orders || []).find(x => x.id === orderId);
+    if (!order) return;
+    const projects = state.studioData.projects || [];
+    const meta = ORDER_STATUS_META[order.status] || { label: order.status || '', cls: 'badge-pending' };
+    const canEdit = canManageCurrentStudio();
+    const logs = Array.isArray(order.payLogs) ? order.payLogs : [];
+
+    const html = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div>
+          <div style="font-family:monospace;font-weight:700;font-size:15px;color:#2E2A25;">${escapeHtml(order.orderNo || order.id)}</div>
+          <div style="font-size:12px;color:#8A7E72;margin-top:2px;">下单时间：${escapeHtml(order.createTime || '-')} · 来源：${escapeHtml(ORDER_SOURCE_LABEL[order.source] || order.source || '-')}</div>
+        </div>
+        <span class="badge ${meta.cls}">${meta.label}</span>
+      </div>
+      <div style="background:#FAF7F2;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.8;">
+        <div><strong>学员：</strong>${escapeHtml(order.buyerName)}（${escapeHtml(order.buyerPhone)}）${order.buyerIndustry ? ' · ' + escapeHtml(order.buyerIndustry) : ''}</div>
+        <div><strong>产品：</strong>${escapeHtml(order.productName)}</div>
+        <div><strong>金额：</strong>成交 ${formatMoney(order.totalAmount)} · 已收 ${formatMoney(order.paidAmount)}${Number(order.refundAmount) > 0 ? ` · 已退 ${formatMoney(order.refundAmount)}` : ''} · 渠道：${escapeHtml(order.payChannel || '-')}</div>
+        ${order.refundReason ? `<div style="color:#B84A39;"><strong>退款原因：</strong>${escapeHtml(order.refundReason)}（${escapeHtml(order.refundTime || '')}）</div>` : ''}
+        ${order.cancelReason ? `<div style="color:#8A7E72;"><strong>作废原因：</strong>${escapeHtml(order.cancelReason)}（${escapeHtml(order.cancelTime || '')}）</div>` : ''}
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="font-size:13px;font-weight:600;color:#2E2A25;margin-bottom:8px;">收款 / 退款流水（${logs.length} 条）</div>
+        ${logs.length === 0 ? `<div style="font-size:12px;color:#A19588;">暂无收款流水记录</div>` : `
+          <div style="border:1px solid #EFE8DC;border-radius:8px;overflow:hidden;">
+            ${logs.map(l => `
+              <div style="display:flex;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #F5EFE6;font-size:12px;">
+                <div><strong>${Number(l.amount) >= 0 ? '+' + formatMoney(l.amount) : '-' + formatMoney(Math.abs(Number(l.amount)))}</strong> · ${escapeHtml(l.channel || '')} · ${escapeHtml(l.note || '')}</div>
+                <div style="color:#8A7E72;">${escapeHtml(l.operator || '')} · ${escapeHtml(l.time || '')}</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      ${canEdit ? `
+        <div class="two-col-grid" style="margin-bottom:12px;">
+          <div class="form-group">
+            <label class="form-label">关联学员交付档案</label>
+            <select class="form-control" id="detLinkProj">
+              <option value="">-- 暂不关联 --</option>
+              ${projects.map(p => `<option value="${escapeHtml(p.id)}" ${order.projectId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}（${escapeHtml(p.phone)}）</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">负责人</label>
+            <input type="text" class="form-control" id="detOwner" value="${escapeHtml(order.ownerName || '')}">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">订单备注</label>
+          <input type="text" class="form-control" id="detRemark" value="${escapeHtml(order.remark || '')}">
+        </div>
+      ` : ''}
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;">
+          ${canEdit && order.status !== 'cancelled' && order.status !== 'refunded' ? `<button class="btn btn-outline btn-sm" id="detCancelOrderBtn">作废订单</button>` : ''}
+          ${canEdit && !order.projectId && order.status !== 'cancelled' ? `<button class="btn btn-outline btn-sm" id="detCreateProjBtn">一键开通学员档案</button>` : ''}
+          ${order.projectId ? `<button class="btn btn-outline btn-sm" id="detJumpProjBtn">进入学员驾驶舱</button>` : ''}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline" id="detCloseBtn">关闭</button>
+          ${canEdit ? `<button class="btn btn-primary" id="detSaveBtn">保存修改</button>` : ''}
+        </div>
+      </div>
+    `;
+    openModal('订单详情', html);
+    document.getElementById('detCloseBtn').addEventListener('click', closeModal);
+
+    const jumpBtn = document.getElementById('detJumpProjBtn');
+    if (jumpBtn) jumpBtn.addEventListener('click', () => {
+      closeModal();
+      state.selectedProjectId = order.projectId;
+      state.view = 'cockpit';
+      renderShell();
+    });
+    const createProjBtn = document.getElementById('detCreateProjBtn');
+    if (createProjBtn) createProjBtn.addEventListener('click', async () => {
+      try {
+        const res = await API.manageOrder(getActiveTenantId(), 'linkProject', { id: order.id, createProject: true });
+        if (res.order) replaceOrderInState(state, res.order);
+        if (res.project) replaceProjectInState(res.project);
+        closeModal();
+        showToast(res.assignedPassword ? `已开通档案，初始密码：${res.assignedPassword}` : '已开通学员档案');
+        renderShell();
+      } catch (err) { showToast(err.message || '开通失败'); }
+    });
+    const cancelOrdBtn = document.getElementById('detCancelOrderBtn');
+    if (cancelOrdBtn) cancelOrdBtn.addEventListener('click', async () => {
+      const reason = prompt('请输入作废原因（可选）：', '录单有误/客户取消');
+      if (reason === null) return;
+      try {
+        const res = await API.manageOrder(getActiveTenantId(), 'cancel', { id: order.id, cancelReason: reason });
+        if (res.order) replaceOrderInState(state, res.order);
+        closeModal();
+        showToast('订单已作废');
+        renderShell();
+      } catch (err) { showToast(err.message || '作废失败'); }
+    });
+    const saveBtn = document.getElementById('detSaveBtn');
+    if (saveBtn) saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      try {
+        const nextProjId = document.getElementById('detLinkProj').value;
+        if (nextProjId !== (order.projectId || '')) {
+          const r1 = await API.manageOrder(getActiveTenantId(), 'linkProject', { id: order.id, projectId: nextProjId });
+          if (r1.order) replaceOrderInState(state, r1.order);
+        }
+        const r2 = await API.manageOrder(getActiveTenantId(), 'updateNote', {
+          id: order.id,
+          ownerName: document.getElementById('detOwner').value.trim(),
+          remark: document.getElementById('detRemark').value.trim()
+        });
+        if (r2.order) replaceOrderInState(state, r2.order);
+        closeModal();
+        showToast('订单信息已更新');
+        renderShell();
+      } catch (err) {
+        showToast(err.message || '保存失败');
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
   function render(view, container, ctx) {
     if (view === 'svc_management') renderServiceManagement(container, ctx);
+    else if (view === 'svc_orders') renderOrdersView(container, ctx);
     else if (view === 'svc_products') renderProductsView(container, ctx);
     else if (view === 'svc_product_design') renderProductDesigner(container, ctx);
     else if (view === 'svc_circles') renderCirclesView(container, ctx);
   }
 
-  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner };
+  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal };
 })(typeof window !== 'undefined' ? window : this);

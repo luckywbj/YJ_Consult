@@ -26,6 +26,7 @@ const COL_DISPATCH_LINKS = 'zy_dispatch_links';
 const COL_CASES = 'zy_cases';
 const COL_BILLING_CFG = 'zy_platform_config';
 const COL_UPGRADE_ORDERS = 'zy_upgrade_orders';
+const COL_ORDERS = 'zy_orders';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -1082,6 +1083,36 @@ async function handleMpCreateOrder(payload, openid) {
   delete cleanProj.assignedPassword;
   await setDoc(COL_PROJECTS, cleanProj.id, cleanProj);
 
+  const nowOrderStr = formatNow();
+  const orderTotal = Math.max(0, Number(cleanProj.totalPrice) || 0);
+  const orderPaid = Math.max(0, Number(cleanProj.paidAmount !== undefined ? cleanProj.paidAmount : orderTotal) || 0);
+  const orderStatus = (orderTotal === 0 || orderPaid >= orderTotal) ? 'paid' : (orderPaid > 0 ? 'partial' : 'pending');
+  const orderId = makeShortId('ORD');
+  const orderNo = 'ZYO' + Date.now().toString().slice(-10) + Math.floor(Math.random() * 90 + 10);
+  const orderDoc = {
+    id: orderId,
+    orderNo,
+    tenantId: cleanProj.tenantId,
+    projectId: cleanProj.id,
+    buyerName: String(cleanProj.name || '').trim(),
+    buyerPhone: String(cleanProj.phone || '').trim(),
+    buyerIndustry: String(cleanProj.industry || '').trim(),
+    productId: String(cleanProj.productId || '').trim(),
+    productName: String(cleanProj.productName || cleanProj.type || '咨询陪跑产品').trim(),
+    totalAmount: orderTotal,
+    paidAmount: orderPaid,
+    refundAmount: 0,
+    status: orderStatus,
+    payChannel: String((payload && payload.payChannel) || '微信支付').trim(),
+    source: fromAdmin ? 'miniprogram_admin' : 'miniprogram',
+    ownerName: String(cleanProj.ownerName || (tenant.brandConfig && tenant.brandConfig.mentorName) || tenant.mentorName || '').trim(),
+    remark: String((payload && payload.remark) || cleanProj.payMode || '').trim(),
+    payLogs: orderPaid > 0 ? [{ amount: orderPaid, channel: String((payload && payload.payChannel) || '微信支付').trim(), time: nowOrderStr, operator: fromAdmin ? '小程序导师端' : '学员小程序下单', note: '下单支付' }] : [],
+    createTime: cleanProj.createTime || nowOrderStr,
+    updateTime: nowOrderStr
+  };
+  await setDoc(COL_ORDERS, orderId, orderDoc);
+
   const cleanPhone = String(project.phone).trim();
   const customPass = String((payload && payload.clientPassword) || '').trim();
   const existingPass = await getDoc(COL_CLIENT_PASS, cleanPhone);
@@ -1113,6 +1144,7 @@ async function handleMpCreateOrder(payload, openid) {
   return {
     ok: true,
     project: cleanProj,
+    order: orderDoc,
     assignedPassword,
     session: nextSession
   };
@@ -2011,18 +2043,23 @@ async function handlePcPurgeTenant(payload, auth) {
   if (!confirmName || confirmName !== String(tenant.studioName || '').trim()) {
     return { ok: false, statusCode: 400, msg: '工作室名称校验不一致，已取消清理' };
   }
-  const projects = await listWhereDocs(COL_PROJECTS, { tenantId }).catch(() => []);
+  const [projects, orders] = await Promise.all([
+    listWhereDocs(COL_PROJECTS, { tenantId }).catch(() => []),
+    listWhereDocs(COL_ORDERS, { tenantId }).catch(() => [])
+  ]);
   const paidTotal = projects.reduce((sum, p) => sum + (Number(p.paidAmount) || 0), 0);
-  if (projects.length > 0 || paidTotal > 0) {
+  const orderPaidTotal = orders.reduce((sum, o) => sum + (Number(o.paidAmount) || 0), 0);
+  if (projects.length > 0 || paidTotal > 0 || orders.length > 0 || orderPaidTotal > 0) {
     return {
       ok: false,
       statusCode: 400,
-      msg: `该工作室名下存在 ${projects.length} 位学员 / ¥${paidTotal} 业务数据，受财务与交付留档保护禁止物理删除，请保留在回收站中`
+      msg: `该工作室名下存在 ${projects.length} 位学员 / ${orders.length} 笔订单 / ¥${Math.max(paidTotal, orderPaidTotal)} 业务数据，受财务与交付留档保护禁止物理删除，请保留在回收站中`
     };
   }
   await Promise.all([
     deleteDocsByTenant(COL_STAFF, tenantId),
     deleteDocsByTenant(COL_PROJECTS, tenantId),
+    deleteDocsByTenant(COL_ORDERS, tenantId),
     deleteDocsByTenant(COL_VISITS, tenantId),
     deleteDocsByTenant(COL_PRODUCTS, tenantId),
     deleteDocsByTenant(COL_CIRCLES, tenantId),
@@ -2279,9 +2316,10 @@ async function handlePcStudioDashboard(payload, auth) {
     return { ok: false, statusCode: 400, msg: '请指定要访问的工作室 tenantId' };
   }
 
-  const [tenant, projects, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases] = await Promise.all([
+  const [tenant, projects, orders, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases] = await Promise.all([
     getDoc(COL_TENANTS, tenantId),
     listWhereDocs(COL_PROJECTS, { tenantId }),
+    listWhereDocs(COL_ORDERS, { tenantId }).catch(() => []),
     listWhereDocs(COL_STAFF, { tenantId }),
     listAllDocs(COL_CLIENT_PASS),
     listWhereDocs(COL_VISITS, { tenantId }),
@@ -2351,7 +2389,8 @@ async function handlePcStudioDashboard(payload, auth) {
     circles: stripIdList(circles),
     leadMagnets: stripIdList(leadMagnets),
     dispatchLinks: stripIdList(dispatchLinks),
-    cases: stripIdList(cases)
+    cases: stripIdList(cases),
+    orders: stripIdList(orders).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')))
   };
 }
 
@@ -2424,8 +2463,8 @@ async function handlePcCreateProject(payload, auth) {
     serviceStatus: stepObj.step === 5 ? 'completed' : 'active',
     planId: 's2',
     totalPrice,
-    paidAmount: totalPrice,
-    payMode: `已付全款 ¥${totalPrice.toLocaleString()}`,
+    paidAmount: payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : totalPrice,
+    payMode: String(payload.payMode || '').trim() || `已付全款 ¥${(payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : totalPrice).toLocaleString()}`, 
     status: stepObj.step === 5 ? '已交付结案' : '服务进行中',
     currentStep: stepObj.step,
     stepName: `${stepObj.code} ${stepObj.title}`,
@@ -3022,6 +3061,245 @@ async function handlePcManageProduct(payload, auth) {
   delete doc._id;
   await setDoc(COL_PRODUCTS, id, doc);
   return { ok: true, product: doc };
+}
+
+async function handlePcManageOrder(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String((payload && payload.op) || 'create').trim();
+  const nowStr = formatNow();
+  const operatorName = String((auth && (auth.name || auth.username)) || '主理人');
+
+  if (op === 'create') {
+    const buyerName = String(payload.buyerName || '').trim();
+    const buyerPhone = String(payload.buyerPhone || '').trim();
+    const productName = String(payload.productName || '').trim();
+    if (!buyerName || !buyerPhone || !productName) {
+      return { ok: false, statusCode: 400, msg: '请填写客户姓名、手机号与购买产品' };
+    }
+    const totalAmount = Math.max(0, Number(payload.totalAmount) || 0);
+    let paidAmount = payload.paidAmount !== undefined ? Math.max(0, Number(payload.paidAmount) || 0) : totalAmount;
+    let status = String(payload.status || '').trim();
+    if (status === 'pending') {
+      paidAmount = 0;
+    } else if (!['paid', 'partial', 'pending'].includes(status)) {
+      status = (totalAmount === 0 || paidAmount >= totalAmount) ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending');
+    } else if (status === 'paid' && paidAmount < totalAmount) {
+      paidAmount = totalAmount;
+    }
+    const payChannel = String(payload.payChannel || '微信转账').trim();
+    const buyerIndustry = String(payload.buyerIndustry || '待补充').trim();
+    const ownerName = String(payload.ownerName || operatorName).trim();
+    const remark = String(payload.remark || '').trim();
+    const orderId = makeShortId('ORD');
+    const orderNo = 'ZYO' + Date.now().toString().slice(-10) + Math.floor(Math.random() * 90 + 10);
+    let projectId = String(payload.projectId || '').trim();
+    let createdProject = null;
+    let assignedPassword = '';
+
+    if (payload.autoCreateProject && !projectId) {
+      const projRes = await handlePcCreateProject({
+        targetTenantId: tenantId,
+        name: buyerName,
+        phone: buyerPhone,
+        industry: buyerIndustry,
+        productId: String(payload.productId || '').trim(),
+        productName,
+        totalPrice: totalAmount,
+        paidAmount,
+        payMode: status === 'paid' ? `已付全款 ¥${paidAmount.toLocaleString()}` : (paidAmount > 0 ? `已付定金 ¥${paidAmount.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}` : `待核验到账 ¥${totalAmount.toLocaleString()}`),
+        ownerName,
+        problem: remark || `购买产品：${productName}`
+      }, auth);
+      if (projRes && projRes.ok && projRes.project) {
+        createdProject = projRes.project;
+        projectId = projRes.project.id;
+        assignedPassword = projRes.assignedPassword || '';
+      }
+    }
+
+    const orderDoc = {
+      id: orderId,
+      orderNo,
+      tenantId,
+      projectId,
+      buyerName,
+      buyerPhone,
+      buyerIndustry,
+      productId: String(payload.productId || '').trim(),
+      productName,
+      totalAmount,
+      paidAmount,
+      refundAmount: 0,
+      status,
+      payChannel,
+      source: String(payload.source || 'offline').trim(),
+      ownerName,
+      remark,
+      payLogs: paidAmount > 0 ? [{ amount: paidAmount, channel: payChannel, time: nowStr, operator: operatorName, note: status === 'paid' ? '线下录单全款收齐' : '线下录单首笔定金' }] : [],
+      createTime: nowStr,
+      updateTime: nowStr
+    };
+    await setDoc(COL_ORDERS, orderId, orderDoc);
+    return { ok: true, order: orderDoc, project: createdProject, assignedPassword };
+  }
+
+  const id = String((payload && payload.id) || '').trim();
+  if (!id) return { ok: false, statusCode: 400, msg: '缺少订单 ID' };
+  const existing = await getDoc(COL_ORDERS, id);
+  if (!existing || existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 404, msg: '订单不存在或无权操作' };
+  }
+  const order = { ...existing };
+  delete order._id;
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除订单' };
+    }
+    await deleteDoc(COL_ORDERS, id);
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'confirmPay') {
+    if (order.status === 'cancelled' || order.status === 'refunded') {
+      return { ok: false, statusCode: 400, msg: '已作废或已退款订单不可继续收款' };
+    }
+    const totalAmount = Math.max(0, Number(order.totalAmount) || 0);
+    const curPaid = Math.max(0, Number(order.paidAmount) || 0);
+    const remain = Math.max(0, totalAmount - curPaid);
+    const addAmount = payload.amount !== undefined ? Math.max(0, Number(payload.amount) || 0) : remain;
+    if (addAmount <= 0 && totalAmount > 0) {
+      return { ok: false, statusCode: 400, msg: '本次实收金额须大于 0' };
+    }
+    const payChannel = String(payload.payChannel || order.payChannel || '微信转账').trim();
+    const note = String(payload.note || (curPaid > 0 ? '补录尾款' : '确认到账')).trim();
+    const nextPaid = curPaid + addAmount;
+    order.paidAmount = nextPaid;
+    order.payChannel = payChannel;
+    order.status = (totalAmount === 0 || nextPaid >= totalAmount) ? 'paid' : 'partial';
+    order.payLogs = Array.isArray(order.payLogs) ? order.payLogs.slice() : [];
+    order.payLogs.push({ amount: addAmount, channel: payChannel, time: nowStr, operator: operatorName, note });
+    order.updateTime = nowStr;
+
+    let createdProject = null;
+    let assignedPassword = '';
+    if (payload.autoCreateProject && !order.projectId) {
+      const projRes = await handlePcCreateProject({
+        targetTenantId: tenantId,
+        name: order.buyerName,
+        phone: order.buyerPhone,
+        industry: order.buyerIndustry || '待补充',
+        productId: order.productId || '',
+        productName: order.productName,
+        totalPrice: totalAmount,
+        paidAmount: nextPaid,
+        payMode: order.status === 'paid' ? `已付全款 ¥${nextPaid.toLocaleString()}` : `已付 ¥${nextPaid.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}`,
+        ownerName: order.ownerName || operatorName,
+        problem: order.remark || `购买产品：${order.productName}`
+      }, auth);
+      if (projRes && projRes.ok && projRes.project) {
+        createdProject = projRes.project;
+        order.projectId = projRes.project.id;
+        assignedPassword = projRes.assignedPassword || '';
+      }
+    } else if (order.projectId) {
+      const linkedProj = await getDoc(COL_PROJECTS, order.projectId).catch(() => null);
+      if (linkedProj && linkedProj.tenantId === tenantId) {
+        const cleanLinked = { ...linkedProj };
+        delete cleanLinked._id;
+        cleanLinked.paidAmount = nextPaid;
+        cleanLinked.payMode = order.status === 'paid' ? `已付全款 ¥${nextPaid.toLocaleString()}` : `已付 ¥${nextPaid.toLocaleString()} / 总额 ¥${totalAmount.toLocaleString()}`;
+        cleanLinked.updateTime = nowStr;
+        await setDoc(COL_PROJECTS, cleanLinked.id, cleanLinked);
+      }
+    }
+    await setDoc(COL_ORDERS, id, order);
+    return { ok: true, order, project: createdProject, assignedPassword };
+  }
+
+  if (op === 'refund') {
+    if (order.status === 'cancelled') {
+      return { ok: false, statusCode: 400, msg: '已作废订单不可退款' };
+    }
+    const curPaid = Math.max(0, Number(order.paidAmount) || 0);
+    const refundAmount = payload.refundAmount !== undefined ? Math.max(0, Number(payload.refundAmount) || 0) : curPaid;
+    if (refundAmount <= 0) {
+      return { ok: false, statusCode: 400, msg: '请填写大于 0 的退款金额' };
+    }
+    const refundReason = String(payload.refundReason || '协商退款').trim();
+    order.refundAmount = refundAmount;
+    order.refundReason = refundReason;
+    order.refundTime = nowStr;
+    order.status = 'refunded';
+    order.payLogs = Array.isArray(order.payLogs) ? order.payLogs.slice() : [];
+    order.payLogs.push({ amount: -refundAmount, channel: order.payChannel || '原路退回', time: nowStr, operator: operatorName, note: `退款：${refundReason}` });
+    order.updateTime = nowStr;
+    await setDoc(COL_ORDERS, id, order);
+    return { ok: true, order };
+  }
+
+  if (op === 'cancel') {
+    if (order.status === 'refunded') {
+      return { ok: false, statusCode: 400, msg: '已退款订单无需再作废' };
+    }
+    const cancelReason = String(payload.cancelReason || '人工取消/作废').trim();
+    order.status = 'cancelled';
+    order.cancelReason = cancelReason;
+    order.cancelTime = nowStr;
+    order.updateTime = nowStr;
+    await setDoc(COL_ORDERS, id, order);
+    return { ok: true, order };
+  }
+
+  if (op === 'linkProject') {
+    if (payload.createProject) {
+      const projRes = await handlePcCreateProject({
+        targetTenantId: tenantId,
+        name: order.buyerName,
+        phone: order.buyerPhone,
+        industry: order.buyerIndustry || '待补充',
+        productId: order.productId || '',
+        productName: order.productName,
+        totalPrice: Math.max(0, Number(order.totalAmount) || 0),
+        paidAmount: Math.max(0, Number(order.paidAmount) || 0),
+        payMode: order.status === 'paid' ? `已付全款 ¥${(Number(order.paidAmount) || 0).toLocaleString()}` : `已付 ¥${(Number(order.paidAmount) || 0).toLocaleString()}`,
+        ownerName: order.ownerName || operatorName,
+        problem: order.remark || `购买产品：${order.productName}`
+      }, auth);
+      if (!projRes || !projRes.ok || !projRes.project) {
+        return { ok: false, statusCode: 400, msg: (projRes && projRes.msg) || '开通学员档案失败' };
+      }
+      order.projectId = projRes.project.id;
+      order.updateTime = nowStr;
+      await setDoc(COL_ORDERS, id, order);
+      return { ok: true, order, project: projRes.project, assignedPassword: projRes.assignedPassword || '' };
+    }
+    const targetProjId = String(payload.projectId || '').trim();
+    if (targetProjId) {
+      const proj = await getDoc(COL_PROJECTS, targetProjId);
+      if (!proj || proj.tenantId !== tenantId) {
+        return { ok: false, statusCode: 404, msg: '目标学员档案不存在' };
+      }
+    }
+    order.projectId = targetProjId;
+    order.updateTime = nowStr;
+    await setDoc(COL_ORDERS, id, order);
+    return { ok: true, order };
+  }
+
+  if (op === 'updateNote') {
+    if (payload.remark !== undefined) order.remark = String(payload.remark || '').trim();
+    if (payload.ownerName !== undefined) order.ownerName = String(payload.ownerName || '').trim();
+    if (payload.payChannel !== undefined) order.payChannel = String(payload.payChannel || '').trim();
+    if (payload.buyerIndustry !== undefined) order.buyerIndustry = String(payload.buyerIndustry || '').trim();
+    order.updateTime = nowStr;
+    await setDoc(COL_ORDERS, id, order);
+    return { ok: true, order };
+  }
+
+  return { ok: false, statusCode: 400, msg: `不支持的订单操作: ${op}` };
 }
 
 async function handlePcUploadImage(payload, auth) {
@@ -3993,6 +4271,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcSaveStudioBrand') res = await handlePcSaveStudioBrand(payload, auth);
       else if (action === 'pcSaveSiteConfig') res = await handlePcSaveSiteConfig(payload, auth);
       else if (action === 'pcManageProduct') res = await handlePcManageProduct(payload, auth);
+      else if (action === 'pcManageOrder') res = await handlePcManageOrder(payload, auth);
       else if (action === 'pcManageCircle') res = await handlePcManageCircle(payload, auth);
       else if (action === 'pcManageLeadMagnet') res = await handlePcManageLeadMagnet(payload, auth);
       else if (action === 'pcManageDispatchLink') res = await handlePcManageDispatchLink(payload, auth);
