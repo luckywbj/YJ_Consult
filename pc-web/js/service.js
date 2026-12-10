@@ -520,16 +520,11 @@
       const cx = (750 - drawW) / 2 + offsetX * ratio;
       const cy = (600 - drawH) / 2 + offsetY * ratio;
       octx.drawImage(loadedImg, cx, cy, drawW, drawH);
-      const dataUrl = outCanvas.toDataURL('image/jpeg', 0.84);
       const btnOk = document.getElementById('mCropOk');
       btnOk.disabled = true;
       btnOk.textContent = '上传中...';
       try {
-        const res = await API.uploadImage(ctx.getActiveTenantId(), {
-          base64: dataUrl,
-          folder: 'product_covers',
-          fileName: 'cover.jpg'
-        });
+        const { res, dataUrl } = await uploadCanvasWithRetry(ctx, outCanvas, 'product_covers', 'cover.jpg');
         closeModal();
         if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
         showToast('封面已裁剪并上传');
@@ -541,8 +536,51 @@
     });
   }
 
+  function compressCanvasToBudget(srcCanvas, maxBytes = 85000) {
+    const scales = [1, 0.84, 0.7, 0.56, 0.44];
+    const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.34];
+    let best = '';
+    for (let si = 0; si < scales.length; si += 1) {
+      const sc = scales[si];
+      let target = srcCanvas;
+      if (sc < 1) {
+        target = document.createElement('canvas');
+        target.width = Math.max(120, Math.round(srcCanvas.width * sc));
+        target.height = Math.max(120, Math.round(srcCanvas.height * sc));
+        const tctx = target.getContext('2d');
+        tctx.fillStyle = '#ffffff';
+        tctx.fillRect(0, 0, target.width, target.height);
+        tctx.drawImage(srcCanvas, 0, 0, target.width, target.height);
+      }
+      for (let qi = 0; qi < qualities.length; qi += 1) {
+        const out = target.toDataURL('image/jpeg', qualities[qi]);
+        best = out;
+        if (out.length <= maxBytes) return out;
+      }
+    }
+    return best;
+  }
+
+  async function uploadCanvasWithRetry(ctx, srcCanvas, folder, fileName) {
+    const { API } = ctx;
+    const tid = ctx.getActiveTenantId();
+    let dataUrl = compressCanvasToBudget(srcCanvas, 85000);
+    try {
+      const res = await API.uploadImage(tid, { base64: dataUrl, folder, fileName });
+      return { res, dataUrl };
+    } catch (err) {
+      const msg = String((err && err.message) || '');
+      if (/413|too large|payload|过大/i.test(msg)) {
+        dataUrl = compressCanvasToBudget(srcCanvas, 52000);
+        const res = await API.uploadImage(tid, { base64: dataUrl, folder, fileName });
+        return { res, dataUrl };
+      }
+      throw err;
+    }
+  }
+
   function pickAndUploadSimpleImage(ctx, folder, fileName, onDone) {
-    const { API, showToast } = ctx;
+    const { showToast } = ctx;
     const inp = document.createElement('input');
     inp.type = 'file';
     inp.accept = 'image/png,image/bmp,image/jpeg,image/jpg,image/gif';
@@ -562,9 +600,8 @@
           x.fillStyle = '#ffffff';
           x.fillRect(0, 0, c.width, c.height);
           x.drawImage(img, 0, 0, c.width, c.height);
-          const dataUrl = c.toDataURL('image/jpeg', 0.85);
           try {
-            const res = await API.uploadImage(ctx.getActiveTenantId(), { base64: dataUrl, folder, fileName });
+            const { res, dataUrl } = await uploadCanvasWithRetry(ctx, c, folder, fileName);
             if (onDone) onDone({ url: (res && res.url) || dataUrl, fileId: (res && res.fileId) || '' });
             showToast('图片上传成功');
           } catch (err) {
