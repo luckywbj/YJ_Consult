@@ -23,6 +23,8 @@ const COL_CIRCLES = 'zy_circles';
 const COL_LEAD_MAGNETS = 'zy_lead_magnets';
 const COL_DISPATCH_LINKS = 'zy_dispatch_links';
 const COL_CASES = 'zy_cases';
+const COL_BILLING_CFG = 'zy_platform_config';
+const COL_UPGRADE_ORDERS = 'zy_upgrade_orders';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -227,13 +229,17 @@ async function setDoc(colName, id, data) {
 }
 
 function getTenantStatusInfo(tenant) {
-  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0 };
-  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0 };
+  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0, isTrial: false };
+  const isTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
+  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0, isTrial };
   const today = new Date(formatDate(new Date()).replace(/-/g, '/'));
   const expire = new Date(String(tenant.expireTime || '2026-12-31').replace(/-/g, '/'));
   const daysLeft = Math.ceil((expire - today) / 86400000);
-  if (daysLeft < 0) return { ok: false, label: '已到期', daysLeft: 0 };
-  return { ok: true, label: `${tenant.plan || '标准版'} · 剩余 ${daysLeft} 天`, daysLeft };
+  if (daysLeft < 0) return { ok: false, label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial };
+  const label = isTrial
+    ? `体验期 · 剩余 ${daysLeft} 天`
+    : `${tenant.plan || '标准版'} · 剩余 ${daysLeft} 天`;
+  return { ok: true, label, daysLeft, isTrial };
 }
 
 function defaultPasswordFromPhone(phone) {
@@ -387,6 +393,7 @@ function sanitizePublicTenant(t) {
     mentorName: t.mentorName,
     presetKey: t.presetKey,
     plan: t.plan,
+    isTrial: t.isTrial === true,
     status: t.status,
     createTime: t.createTime,
     expireTime: t.expireTime,
@@ -1412,10 +1419,15 @@ async function handlePcPlatformOverview(auth) {
   if (auth.role !== 'platform') {
     return { ok: false, statusCode: 403, msg: '仅平台超级管理员可访问总控台大盘' };
   }
-  const [tenants, projects] = await Promise.all([
+  const [tenants, projects, billingConfig, upgradeOrdersRaw] = await Promise.all([
     ensureSeedTenantsIfEmpty(),
-    listAllDocs(COL_PROJECTS)
+    listAllDocs(COL_PROJECTS),
+    getPlatformBillingConfig().catch(() => ({ ...DEFAULT_PLATFORM_BILLING })),
+    listAllDocs(COL_UPGRADE_ORDERS).catch(() => [])
   ]);
+  const upgradeOrders = (Array.isArray(upgradeOrdersRaw) ? upgradeOrdersRaw : [])
+    .sort((a, b) => (Number(b.createdTs) || 0) - (Number(a.createdTs) || 0))
+    .slice(0, 50);
 
   const enrichedTenants = tenants.map(t => {
     const own = projects.filter(p => p.tenantId === t.tenantId);
@@ -1437,7 +1449,9 @@ async function handlePcPlatformOverview(auth) {
     user: auth,
     tenants: enrichedTenants,
     totalProjects: projects.length,
-    totalPaid: projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0)
+    totalPaid: projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
+    billingConfig,
+    upgradeOrders
   };
 }
 
@@ -1450,8 +1464,11 @@ async function handlePcCreateTenant(payload, auth) {
   const ownerPhone = String(payload.ownerPhone || payload.phone || '').trim();
   const password = String(payload.password || '8888').trim();
   const presetKey = String(payload.presetKey || 'yanjie').trim();
-  const plan = String(payload.plan || '标准独立品牌版').trim();
-  const days = Number(payload.days) || 365;
+  const isTrial = payload.isTrial === true || (payload.isTrial !== false && /体验|试用/.test(String(payload.plan || '')));
+  const defaultPlan = isTrial ? '体验试用版' : '标准独立品牌版';
+  const plan = String(payload.plan || defaultPlan).trim();
+  const rawDays = Number(payload.days);
+  const days = Math.max(1, Math.min(3650, Math.round(rawDays || (isTrial ? 14 : 365))));
 
   if (!studioName || !mentorName || !/^1\d{10}$/.test(ownerPhone) || password.length < 4) {
     return { ok: false, statusCode: 400, msg: '请填写工作室名、导师姓名、11位手机号及至少4位密码' };
@@ -1472,6 +1489,8 @@ async function handlePcCreateTenant(payload, auth) {
     password: hashPassword(password),
     presetKey,
     plan,
+    isTrial,
+    trialDays: isTrial ? days : 0,
     status: 'active',
     createTime: formatDate(now),
     expireTime: formatDate(addDays(now, days))
@@ -1495,18 +1514,78 @@ async function handlePcRenewTenant(payload, auth) {
     return { ok: false, statusCode: 403, msg: '仅平台超级管理员可执行续费操作' };
   }
   const tenantId = String(payload.tenantId || '').trim();
-  const days = Number(payload.days) || 365;
   const tenant = await getDoc(COL_TENANTS, tenantId);
   if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
 
   const today = new Date();
-  const curExp = new Date(String(tenant.expireTime || formatDate(today)).replace(/-/g, '/'));
-  const base = curExp > today ? curExp : today;
-  tenant.expireTime = formatDate(addDays(base, days));
+  const todayStr = formatDate(today);
+  const oldExpireTime = String(tenant.expireTime || todayStr);
+  const mode = String(payload.mode || (payload.expireDate ? 'exact' : 'extend')).trim();
+  let newExpireTime = oldExpireTime;
+  let daysUsed = null;
+
+  if (mode === 'exact') {
+    const rawDate = String(payload.expireDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      return { ok: false, statusCode: 400, msg: '请选择有效的到期日期（YYYY-MM-DD）' };
+    }
+    const parsed = new Date(rawDate.replace(/-/g, '/'));
+    if (Number.isNaN(parsed.getTime())) {
+      return { ok: false, statusCode: 400, msg: '到期日期格式无效' };
+    }
+    newExpireTime = rawDate;
+  } else {
+    const days = Math.round(Number(payload.days) || 0);
+    if (!Number.isFinite(days) || days < 1 || days > 3650) {
+      return { ok: false, statusCode: 400, msg: '续费天数需在 1 至 3650 天之间' };
+    }
+    daysUsed = days;
+    const curExp = new Date(oldExpireTime.replace(/-/g, '/'));
+    const base = (!Number.isNaN(curExp.getTime()) && curExp > today) ? curExp : today;
+    newExpireTime = formatDate(addDays(base, days));
+  }
+
+  const wasTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
+  tenant.expireTime = newExpireTime;
   if (payload.plan) tenant.plan = String(payload.plan).trim();
-  tenant.status = 'active';
+  const stillTrialPlan = /体验|试用/.test(String(tenant.plan || ''));
+  if (wasTrial && !stillTrialPlan && (mode === 'extend' || payload.convertFromTrial)) {
+    tenant.isTrial = false;
+  }
+  if (tenant.status !== 'frozen' || mode !== 'exact') {
+    tenant.status = 'active';
+  }
+
+  const amountRaw = payload.amount;
+  const amountNum = (amountRaw === '' || amountRaw === null || amountRaw === undefined)
+    ? null
+    : Number(amountRaw);
+  const safeAmount = (amountNum !== null && Number.isFinite(amountNum) && amountNum >= 0)
+    ? Math.round(amountNum * 100) / 100
+    : null;
+  const payChannel = String(payload.payChannel || '').trim().slice(0, 40);
+  const remark = String(payload.remark || '').trim().slice(0, 200);
+  const pad2 = n => String(n).padStart(2, '0');
+  const nowStamp = `${todayStr} ${pad2(today.getHours())}:${pad2(today.getMinutes())}`;
+
+  const logEntry = {
+    id: `ren_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: nowStamp,
+    operator: auth.name || auth.phone || '平台超管',
+    mode: mode === 'exact' ? 'exact' : 'extend',
+    days: daysUsed,
+    oldExpireTime,
+    newExpireTime,
+    plan: tenant.plan || '',
+    amount: safeAmount,
+    payChannel,
+    remark
+  };
+  const prevLogs = Array.isArray(tenant.renewLogs) ? tenant.renewLogs : [];
+  tenant.renewLogs = [logEntry, ...prevLogs].slice(0, 50);
+
   await setDoc(COL_TENANTS, tenantId, tenant);
-  return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+  return { ok: true, tenant: sanitizeTenantForPlatform(tenant), renewLog: logEntry };
 }
 
 async function handlePcToggleFreezeTenant(payload, auth) {
@@ -1519,6 +1598,241 @@ async function handlePcToggleFreezeTenant(payload, auth) {
   tenant.status = tenant.status === 'frozen' ? 'active' : 'frozen';
   await setDoc(COL_TENANTS, tenantId, tenant);
   return { ok: true, tenant: sanitizeTenantForPlatform(tenant) };
+}
+
+const DEFAULT_BILLING_PLANS = [
+  {
+    id: 'plan_std_year',
+    name: '标准独立品牌版',
+    price: 2980,
+    days: 365,
+    unitLabel: '年',
+    badge: '推荐',
+    desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 10+42 交付驾驶舱'
+  },
+  {
+    id: 'plan_flg_year',
+    name: '旗舰私董交付版',
+    price: 5980,
+    days: 365,
+    unitLabel: '年',
+    badge: '',
+    desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与高级获客雷达 · 1V1 上线陪跑'
+  }
+];
+
+const DEFAULT_PLATFORM_BILLING = {
+  wechatQrUrl: '',
+  alipayQrUrl: '',
+  bankInfo: '',
+  advisorWechat: 'zhenyan_advisory',
+  advisorPhone: '',
+  standardPrice: 2980,
+  flagshipPrice: 5980,
+  plans: DEFAULT_BILLING_PLANS,
+  notice: '扫码付款时请务必在转账备注中填写上方订单编号，付款后点击「我已付款，提交核验」，平台核实到账后 5 分钟内为您一键转正。'
+};
+
+function inferUnitLabel(days) {
+  const d = Number(days) || 365;
+  if (d === 30) return '月';
+  if (d === 90) return '季';
+  if (d === 180) return '半年';
+  if (d === 365) return '年';
+  if (d > 365 && d % 365 === 0) return `${d / 365}年`;
+  return `${d}天`;
+}
+
+function sanitizeBillingPlans(rawPlans, fallbackStdPrice, fallbackFlgPrice) {
+  if (!Array.isArray(rawPlans) || !rawPlans.length) {
+    return DEFAULT_BILLING_PLANS.map((p, idx) => ({
+      ...p,
+      price: idx === 0 && fallbackStdPrice > 0 ? fallbackStdPrice
+        : (idx === 1 && fallbackFlgPrice > 0 ? fallbackFlgPrice : p.price)
+    }));
+  }
+  const cleaned = rawPlans.slice(0, 12).map((p, idx) => {
+    const name = String((p && p.name) || '').trim().slice(0, 40);
+    const priceNum = Number(p && p.price);
+    const daysNum = Math.round(Number(p && p.days) || 365);
+    const days = Math.max(1, Math.min(3650, Number.isFinite(daysNum) ? daysNum : 365));
+    const unitLabel = String((p && p.unitLabel) || '').trim().slice(0, 16) || inferUnitLabel(days);
+    const badge = String((p && p.badge) || '').trim().slice(0, 16);
+    const desc = String((p && p.desc) || '').trim().slice(0, 240);
+    return {
+      id: String((p && p.id) || `plan_${Date.now()}_${idx}`).trim().slice(0, 40),
+      name,
+      price: (Number.isFinite(priceNum) && priceNum > 0) ? Math.round(priceNum * 100) / 100 : 0,
+      days,
+      unitLabel,
+      badge,
+      desc
+    };
+  }).filter(p => p.name && p.price > 0);
+  return cleaned.length ? cleaned : DEFAULT_BILLING_PLANS.map(p => ({ ...p }));
+}
+
+async function getPlatformBillingConfig() {
+  const doc = await getDoc(COL_BILLING_CFG, 'billing');
+  if (!doc) {
+    return {
+      ...DEFAULT_PLATFORM_BILLING,
+      plans: DEFAULT_BILLING_PLANS.map(p => ({ ...p }))
+    };
+  }
+  const merged = { ...DEFAULT_PLATFORM_BILLING, ...doc };
+  delete merged._id;
+  merged.plans = sanitizeBillingPlans(doc.plans, Number(merged.standardPrice), Number(merged.flagshipPrice));
+  return merged;
+}
+
+async function handlePcGetBillingConfig(auth) {
+  if (!auth) return { ok: false, statusCode: 401, msg: '未登录' };
+  const config = await getPlatformBillingConfig();
+  return { ok: true, config };
+}
+
+async function handlePcSaveBillingConfig(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可修改官方收款配置' };
+  }
+  const cur = await getPlatformBillingConfig();
+  const plans = payload.plans !== undefined
+    ? sanitizeBillingPlans(payload.plans, cur.standardPrice, cur.flagshipPrice)
+    : cur.plans;
+  const stdPrice = Number(payload.standardPrice) || (plans[0] && plans[0].price) || cur.standardPrice;
+  const flgPrice = Number(payload.flagshipPrice) || (plans[1] && plans[1].price) || cur.flagshipPrice;
+  const next = {
+    wechatQrUrl: String(payload.wechatQrUrl !== undefined ? payload.wechatQrUrl : cur.wechatQrUrl).trim(),
+    alipayQrUrl: String(payload.alipayQrUrl !== undefined ? payload.alipayQrUrl : cur.alipayQrUrl).trim(),
+    bankInfo: String(payload.bankInfo !== undefined ? payload.bankInfo : cur.bankInfo).trim().slice(0, 500),
+    advisorWechat: String(payload.advisorWechat !== undefined ? payload.advisorWechat : cur.advisorWechat).trim().slice(0, 60) || 'zhenyan_advisory',
+    advisorPhone: String(payload.advisorPhone !== undefined ? payload.advisorPhone : cur.advisorPhone).trim().slice(0, 40),
+    standardPrice: (Number.isFinite(stdPrice) && stdPrice > 0) ? Math.round(stdPrice * 100) / 100 : cur.standardPrice,
+    flagshipPrice: (Number.isFinite(flgPrice) && flgPrice > 0) ? Math.round(flgPrice * 100) / 100 : cur.flagshipPrice,
+    plans,
+    notice: String(payload.notice !== undefined ? payload.notice : cur.notice).trim().slice(0, 300),
+    updatedAt: formatDate(new Date())
+  };
+  await setDoc(COL_BILLING_CFG, 'billing', next);
+  return { ok: true, config: next };
+}
+
+async function handlePcSubmitUpgradeOrder(payload, auth) {
+  const tenantId = String(payload.tenantId || auth.tenantId || '').trim();
+  if (!tenantId || !checkTenantMutationAllowed(auth, tenantId)) {
+    return { ok: false, statusCode: 403, msg: '无权为该工作室提交订购单' };
+  }
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  const cfg = await getPlatformBillingConfig();
+  const matchedPlan = (Array.isArray(cfg.plans) ? cfg.plans : []).find(
+    p => (payload.planId && p.id === payload.planId) || (payload.plan && p.name === payload.plan)
+  );
+  const plan = String(payload.plan || (matchedPlan && matchedPlan.name) || '标准独立品牌版').trim().slice(0, 40);
+  const rawDays = Number(payload.days);
+  const days = (Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 3650)
+    ? Math.round(rawDays)
+    : (matchedPlan ? matchedPlan.days : Math.max(1, Math.min(5, Math.round(Number(payload.years) || 1))) * 365);
+  const unitLabel = String(payload.unitLabel || (matchedPlan && matchedPlan.unitLabel) || inferUnitLabel(days)).trim().slice(0, 16);
+  const years = Math.max(1, Math.round((days / 365) * 10) / 10);
+  const rawAmount = Number(payload.amount);
+  const fallbackPrice = matchedPlan ? matchedPlan.price : (/旗舰/.test(plan) ? (Number(cfg.flagshipPrice) || 5980) : (Number(cfg.standardPrice) || 2980));
+  const amount = (Number.isFinite(rawAmount) && rawAmount > 0) ? Math.round(rawAmount * 100) / 100 : Math.round(fallbackPrice * 100) / 100;
+  const payChannel = String(payload.payChannel || '微信扫码').trim().slice(0, 30);
+  const payerNote = String(payload.payerNote || '').trim().slice(0, 200);
+  const now = new Date();
+  const pad2 = n => String(n).padStart(2, '0');
+  const orderNo = String(payload.orderNo || '').trim().slice(0, 40)
+    || `ORD${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${String(Date.now()).slice(-5)}`;
+  const id = `uo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const createdAt = `${formatDate(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+  const order = {
+    id,
+    orderNo,
+    tenantId,
+    studioName: tenant.studioName || '',
+    mentorName: tenant.mentorName || '',
+    ownerPhone: tenant.ownerPhone || '',
+    planId: (matchedPlan && matchedPlan.id) || String(payload.planId || ''),
+    plan,
+    unitLabel,
+    years,
+    days,
+    amount,
+    payChannel,
+    payerNote,
+    status: 'pending',
+    createdAt,
+    createdTs: Date.now(),
+    submittedBy: auth.name || auth.phone || tenant.mentorName || '工作室主理人',
+    reviewedAt: '',
+    reviewedBy: '',
+    reviewRemark: '',
+    newExpireTime: ''
+  };
+  await setDoc(COL_UPGRADE_ORDERS, id, order);
+  return { ok: true, order };
+}
+
+async function handlePcListUpgradeOrders(payload, auth) {
+  if (!auth) return { ok: false, statusCode: 401, msg: '未登录' };
+  const all = await listAllDocs(COL_UPGRADE_ORDERS);
+  const targetTid = auth.role === 'platform'
+    ? String((payload && payload.tenantId) || '').trim()
+    : String(auth.tenantId || '').trim();
+  const filtered = targetTid ? all.filter(o => o.tenantId === targetTid) : all;
+  filtered.sort((a, b) => (Number(b.createdTs) || 0) - (Number(a.createdTs) || 0));
+  return { ok: true, orders: filtered.slice(0, 100) };
+}
+
+async function handlePcReviewUpgradeOrder(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可审核订购单' };
+  }
+  const orderId = String(payload.orderId || '').trim();
+  const decision = String(payload.decision || 'approve').trim();
+  const reviewRemark = String(payload.remark || '').trim().slice(0, 200);
+  const order = await getDoc(COL_UPGRADE_ORDERS, orderId);
+  if (!order) return { ok: false, statusCode: 404, msg: '订购单不存在' };
+  if (order.status !== 'pending') {
+    return { ok: false, statusCode: 400, msg: '该订购单已处理，无需重复操作' };
+  }
+
+  const now = new Date();
+  const pad2 = n => String(n).padStart(2, '0');
+  const stamp = `${formatDate(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+  if (decision === 'reject') {
+    order.status = 'rejected';
+    order.reviewedAt = stamp;
+    order.reviewedBy = auth.name || auth.phone || '平台超管';
+    order.reviewRemark = reviewRemark || '未核实到账';
+    await setDoc(COL_UPGRADE_ORDERS, orderId, order);
+    return { ok: true, order };
+  }
+
+  const renewRes = await handlePcRenewTenant({
+    tenantId: order.tenantId,
+    mode: 'extend',
+    days: Number(order.days) || 365,
+    plan: order.plan || '标准独立品牌版',
+    amount: order.amount,
+    payChannel: order.payChannel || '微信扫码',
+    remark: `订购单 ${order.orderNo} 核验到账转正${reviewRemark ? `（${reviewRemark}）` : ''}`,
+    convertFromTrial: true
+  }, auth);
+  if (!renewRes || !renewRes.ok) return renewRes || { ok: false, statusCode: 500, msg: '自动转正失败' };
+
+  order.status = 'approved';
+  order.reviewedAt = stamp;
+  order.reviewedBy = auth.name || auth.phone || '平台超管';
+  order.reviewRemark = reviewRemark;
+  order.newExpireTime = (renewRes.tenant && renewRes.tenant.expireTime) || '';
+  await setDoc(COL_UPGRADE_ORDERS, orderId, order);
+  return { ok: true, order, tenant: renewRes.tenant };
 }
 
 async function handlePcStudioDashboard(payload, auth) {
@@ -3221,6 +3535,11 @@ exports.main = async (event, context) => {
       else if (action === 'pcCreateTenant') res = await handlePcCreateTenant(payload, auth);
       else if (action === 'pcRenewTenant') res = await handlePcRenewTenant(payload, auth);
       else if (action === 'pcToggleFreezeTenant') res = await handlePcToggleFreezeTenant(payload, auth);
+      else if (action === 'pcGetBillingConfig') res = await handlePcGetBillingConfig(auth);
+      else if (action === 'pcSaveBillingConfig') res = await handlePcSaveBillingConfig(payload, auth);
+      else if (action === 'pcSubmitUpgradeOrder') res = await handlePcSubmitUpgradeOrder(payload, auth);
+      else if (action === 'pcListUpgradeOrders') res = await handlePcListUpgradeOrders(payload, auth);
+      else if (action === 'pcReviewUpgradeOrder') res = await handlePcReviewUpgradeOrder(payload, auth);
       else if (action === 'pcStudioDashboard') res = await handlePcStudioDashboard(payload, auth);
       else if (action === 'pcCreateProject') res = await handlePcCreateProject(payload, auth);
       else if (action === 'pcUpdateProject') res = await handlePcUpdateProject(payload, auth);

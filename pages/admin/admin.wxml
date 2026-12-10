@@ -43,6 +43,14 @@
       </view>
       <button class="share-portal-btn" open-type="share">📤 分享我的门户</button>
     </view>
+    <!-- 体验期 / 即将到期升级提醒条 -->
+    <view class="trial-upgrade-bar" wx:if="{{tenantStatus.isTrial || tenantStatus.warning}}">
+      <view class="tub-left">
+        <text class="tub-title">{{tenantStatus.isTrial ? '🎁 体验期剩余 ' + tenantStatus.daysLeft + ' 天' : '⏰ 服务剩余 ' + tenantStatus.daysLeft + ' 天'}}</text>
+        <text class="tub-sub">{{tenantStatus.isTrial ? '到期日 ' + tenant.expireTime + ' · 升级正式版永久保留数据' : '到期日 ' + tenant.expireTime + ' · 请及时续费保障服务'}}</text>
+      </view>
+      <view class="tub-btn" bindtap="openUpgradeModal">立即订购</view>
+    </view>
     <view class="portal-path-row">
       <text class="pp-label" bindtap="copyPortalPath">专属门户路径：</text>
       <text class="pp-val" bindtap="copyPortalPath">{{portalPath}}</text>

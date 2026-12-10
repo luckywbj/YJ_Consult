@@ -1422,17 +1422,19 @@ function clearCurrentTenant() {
 
 // 工作室服务状态（到期 / 冻结 / 试用剩余天数）
 function getTenantStatus(tenant) {
-  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0 };
-  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0 };
+  if (!tenant) return { ok: false, label: '工作室不存在', daysLeft: 0, isTrial: false };
+  const isTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
+  if (tenant.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0, isTrial };
   const today = new Date(formatDate(new Date()).replace(/-/g, '/'));
   const expire = new Date(String(tenant.expireTime).replace(/-/g, '/'));
   const daysLeft = Math.ceil((expire - today) / 86400000);
-  if (daysLeft < 0) return { ok: false, label: '已到期', daysLeft: 0 };
+  if (daysLeft < 0) return { ok: false, label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial, warning: true };
   return {
     ok: true,
-    label: `${tenant.plan} · 剩余 ${daysLeft} 天`,
+    label: isTrial ? `体验期 · 剩余 ${daysLeft} 天` : `${tenant.plan} · 剩余 ${daysLeft} 天`,
     daysLeft,
-    warning: daysLeft <= 7
+    isTrial,
+    warning: isTrial || daysLeft <= 7
   };
 }
 

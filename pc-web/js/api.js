@@ -59,13 +59,17 @@
   }
 
   function calcStatusInfo(t) {
-    if (!t) return { ok: false, label: '不存在', daysLeft: 0 };
-    if (t.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0 };
+    if (!t) return { ok: false, label: '不存在', daysLeft: 0, isTrial: false };
+    const isTrial = t.isTrial === true || /体验|试用/.test(String(t.plan || ''));
+    if (t.status === 'frozen') return { ok: false, label: '已冻结', daysLeft: 0, isTrial };
     const today = new Date(todayStr(0).replace(/-/g, '/'));
     const exp = new Date(String(t.expireTime || '2027-01-01').replace(/-/g, '/'));
     const daysLeft = Math.ceil((exp - today) / 86400000);
-    if (daysLeft < 0) return { ok: false, label: '已到期', daysLeft: 0 };
-    return { ok: true, label: `${t.plan} · 剩余 ${daysLeft} 天`, daysLeft };
+    if (daysLeft < 0) return { ok: false, label: isTrial ? '体验已到期' : '已到期', daysLeft: 0, isTrial };
+    const label = isTrial
+      ? `体验期 · 剩余 ${daysLeft} 天`
+      : `${t.plan || '标准版'} · 剩余 ${daysLeft} 天`;
+    return { ok: true, label, daysLeft, isTrial };
   }
 
   function buildSeedDemoDb() {
@@ -1145,7 +1149,9 @@
       user: sess.user,
       tenants: enriched,
       totalProjects: db.projects.length,
-      totalPaid: db.projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0)
+      totalPaid: db.projects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
+      billingConfig: { ...DEFAULT_DEMO_BILLING, ...(db.billingConfig || {}) },
+      upgradeOrders: Array.isArray(db.upgradeOrders) ? db.upgradeOrders : []
     };
   }
 
@@ -1162,6 +1168,8 @@
       throw new Error('请填写工作室名、导师名、11位手机号及至少4位密码');
     }
     if (db.tenants.some(t => t.ownerPhone === ownerPhone)) throw new Error('该手机号已开通工作室');
+    const isTrial = payload.isTrial === true || (payload.isTrial !== false && /体验|试用/.test(String(payload.plan || '')));
+    const days = Math.max(1, Math.min(3650, Math.round(Number(payload.days) || (isTrial ? 14 : 365))));
     const newT = {
       tenantId: 't_' + Date.now().toString(36),
       studioName,
@@ -1169,10 +1177,12 @@
       ownerPhone,
       password,
       presetKey: payload.presetKey || 'yanjie',
-      plan: payload.plan || '标准独立品牌版',
+      plan: payload.plan || (isTrial ? '体验试用版' : '标准独立品牌版'),
+      isTrial,
+      trialDays: isTrial ? days : 0,
       status: 'active',
       createTime: todayStr(0),
-      expireTime: todayStr(Number(payload.days) || 365),
+      expireTime: todayStr(days),
       brandConfig: {
         navTitle: studioName,
         brandName: studioName.split('').join(' '),
@@ -1196,16 +1206,61 @@
     return { ok: true, tenant: newT };
   }
 
-  async function renewTenant(tenantId, days = 365, plan = '标准独立品牌版') {
-    if (getMode() === 'cloud') return await callCloudHttp('pcRenewTenant', { tenantId, days, plan });
+  async function renewTenant(tenantId, optsOrDays = 365, planArg = '标准独立品牌版') {
+    const opts = (optsOrDays && typeof optsOrDays === 'object')
+      ? optsOrDays
+      : { mode: 'extend', days: Number(optsOrDays) || 365, plan: planArg };
+    const payload = {
+      tenantId,
+      mode: opts.mode || (opts.expireDate ? 'exact' : 'extend'),
+      days: opts.days,
+      expireDate: opts.expireDate || '',
+      plan: opts.plan || '标准独立品牌版',
+      amount: opts.amount,
+      payChannel: opts.payChannel || '',
+      remark: opts.remark || ''
+    };
+    if (getMode() === 'cloud') return await callCloudHttp('pcRenewTenant', payload);
     const db = getDemoDb();
     const t = db.tenants.find(x => x.tenantId === tenantId);
     if (!t) throw new Error('工作室不存在');
-    t.expireTime = todayStr(days);
-    t.plan = plan;
+    const oldExpireTime = t.expireTime || todayStr(0);
+    let newExpireTime = oldExpireTime;
+    if (payload.mode === 'exact' && payload.expireDate) {
+      newExpireTime = payload.expireDate;
+    } else {
+      const days = Math.max(1, Number(payload.days) || 365);
+      const now = new Date();
+      const cur = new Date(String(oldExpireTime).replace(/-/g, '/'));
+      const base = (!Number.isNaN(cur.getTime()) && cur > now) ? cur : now;
+      const target = new Date(base.getTime() + days * 86400000);
+      const pad = n => String(n).padStart(2, '0');
+      newExpireTime = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
+    }
+    t.expireTime = newExpireTime;
+    if (payload.plan) t.plan = payload.plan;
+    if (!/体验|试用/.test(String(t.plan || '')) && payload.mode === 'extend') {
+      t.isTrial = false;
+    }
     t.status = 'active';
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const logEntry = {
+      id: `ren_${Date.now()}`,
+      createdAt: `${todayStr(0)} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      operator: '平台超管',
+      mode: payload.mode,
+      days: payload.mode === 'exact' ? null : (Number(payload.days) || 365),
+      oldExpireTime,
+      newExpireTime,
+      plan: t.plan || '',
+      amount: (payload.amount === '' || payload.amount == null) ? null : Number(payload.amount),
+      payChannel: payload.payChannel,
+      remark: payload.remark
+    };
+    t.renewLogs = [logEntry, ...(Array.isArray(t.renewLogs) ? t.renewLogs : [])].slice(0, 50);
     saveDemoDb(db);
-    return { ok: true, tenant: t };
+    return { ok: true, tenant: t, renewLog: logEntry };
   }
 
   async function toggleFreezeTenant(tenantId) {
@@ -2216,6 +2271,132 @@
     return { ok: true, fileId: '', url: String(base64 || ''), demoMode: true };
   }
 
+  const DEFAULT_DEMO_BILLING = {
+    wechatQrUrl: '',
+    alipayQrUrl: '',
+    bankInfo: '',
+    advisorWechat: 'zhenyan_advisory',
+    advisorPhone: '',
+    standardPrice: 2980,
+    flagshipPrice: 5980,
+    plans: [
+      {
+        id: 'plan_std_year',
+        name: '标准独立品牌版',
+        price: 2980,
+        days: 365,
+        unitLabel: '年',
+        badge: '推荐',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 10+42 交付驾驶舱'
+      },
+      {
+        id: 'plan_flg_year',
+        name: '旗舰私董交付版',
+        price: 5980,
+        days: 365,
+        unitLabel: '年',
+        badge: '',
+        desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与高级获客雷达 · 1V1 上线陪跑'
+      }
+    ],
+    notice: '扫码付款时请务必在转账备注中填写上方订单编号，付款后点击「我已付款，提交核验」，平台核实到账后 5 分钟内为您一键转正。'
+  };
+
+  async function getBillingConfig() {
+    if (getMode() === 'cloud') return await callCloudHttp('pcGetBillingConfig', {});
+    const db = getDemoDb();
+    const merged = { ...DEFAULT_DEMO_BILLING, ...(db.billingConfig || {}) };
+    if (!Array.isArray(merged.plans) || !merged.plans.length) {
+      merged.plans = DEFAULT_DEMO_BILLING.plans.map(p => ({ ...p }));
+    }
+    return { ok: true, config: merged };
+  }
+
+  async function saveBillingConfig(cfg) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcSaveBillingConfig', cfg || {});
+    const db = getDemoDb();
+    db.billingConfig = { ...DEFAULT_DEMO_BILLING, ...(db.billingConfig || {}), ...(cfg || {}) };
+    saveDemoDb(db);
+    return { ok: true, config: db.billingConfig };
+  }
+
+  async function submitUpgradeOrder(payload) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcSubmitUpgradeOrder', payload || {});
+    const db = getDemoDb();
+    const t = db.tenants.find(x => x.tenantId === payload.tenantId);
+    if (!t) throw new Error('工作室不存在');
+    const now = new Date();
+    const pad2 = n => String(n).padStart(2, '0');
+    const days = Math.max(1, Math.round(Number(payload.days) || (Number(payload.years) || 1) * 365));
+    const order = {
+      id: `uo_${Date.now()}`,
+      orderNo: payload.orderNo || `ORD${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${String(Date.now()).slice(-5)}`,
+      tenantId: t.tenantId,
+      studioName: t.studioName,
+      mentorName: t.mentorName,
+      ownerPhone: t.ownerPhone,
+      planId: payload.planId || '',
+      plan: payload.plan || '标准独立品牌版',
+      unitLabel: payload.unitLabel || `${days}天`,
+      years: Math.max(1, Math.round((days / 365) * 10) / 10),
+      days,
+      amount: Number(payload.amount) || 2980,
+      payChannel: payload.payChannel || '微信扫码',
+      payerNote: payload.payerNote || '',
+      status: 'pending',
+      createdAt: `${todayStr(0)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
+      createdTs: Date.now()
+    };
+    if (!Array.isArray(db.upgradeOrders)) db.upgradeOrders = [];
+    db.upgradeOrders.unshift(order);
+    saveDemoDb(db);
+    return { ok: true, order };
+  }
+
+  async function listUpgradeOrders(tenantId = '') {
+    if (getMode() === 'cloud') return await callCloudHttp('pcListUpgradeOrders', { tenantId });
+    const db = getDemoDb();
+    const list = Array.isArray(db.upgradeOrders) ? db.upgradeOrders : [];
+    const filtered = tenantId ? list.filter(o => o.tenantId === tenantId) : list;
+    return { ok: true, orders: filtered };
+  }
+
+  async function reviewUpgradeOrder(orderId, decision = 'approve', remark = '') {
+    if (getMode() === 'cloud') return await callCloudHttp('pcReviewUpgradeOrder', { orderId, decision, remark });
+    const db = getDemoDb();
+    const list = Array.isArray(db.upgradeOrders) ? db.upgradeOrders : [];
+    const order = list.find(o => o.id === orderId);
+    if (!order) throw new Error('订购单不存在');
+    const now = new Date();
+    const pad2 = n => String(n).padStart(2, '0');
+    const stamp = `${todayStr(0)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    if (decision === 'reject') {
+      order.status = 'rejected';
+      order.reviewedAt = stamp;
+      order.reviewRemark = remark || '未核实到账';
+      saveDemoDb(db);
+      return { ok: true, order };
+    }
+    const r = await renewTenant(order.tenantId, {
+      mode: 'extend',
+      days: order.days || 365,
+      plan: order.plan,
+      amount: order.amount,
+      payChannel: order.payChannel,
+      remark: `订购单 ${order.orderNo} 核验到账转正${remark ? `（${remark}）` : ''}`
+    });
+    const db2 = getDemoDb();
+    const o2 = (db2.upgradeOrders || []).find(o => o.id === orderId);
+    if (o2) {
+      o2.status = 'approved';
+      o2.reviewedAt = stamp;
+      o2.reviewRemark = remark;
+      o2.newExpireTime = (r.tenant && r.tenant.expireTime) || '';
+      saveDemoDb(db2);
+    }
+    return { ok: true, order: o2 || order, tenant: r.tenant };
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -2227,6 +2408,7 @@
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
     getMode, getSession, setSession, logout, testCloudHealth, login,
     loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant,
+    getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
     uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetDemoDb,

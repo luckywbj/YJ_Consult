@@ -536,6 +536,7 @@
     });
 
     const container = document.getElementById('mainAppContent');
+    renderStudioTrialBanner(container);
     if (state.view === 'platform_overview') renderPlatformOverview(container);
     else if (state.view === 'platform_invites') renderPlatformInvites(container);
     else if (state.view === 'platform_templates') renderPlatformTemplates(container);
@@ -607,13 +608,80 @@
         </div>
       </div>
 
+      ${(() => {
+        const orders = Array.isArray(state.platformData.upgradeOrders) ? state.platformData.upgradeOrders : [];
+        const pendingOrders = orders.filter(o => o.status === 'pending');
+        const recentOrders = orders.slice(0, 6);
+        if (!recentOrders.length) return '';
+        return `
+          <div class="card" style="margin-bottom:16px;border:${pendingOrders.length ? '1.5px solid #E2B678' : '1px solid #EFE7DB'};">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div>
+                <h3 style="font-size:15px;display:flex;align-items:center;gap:8px;">
+                  <span>💳 工作室订购 / 转正核验单</span>
+                  ${pendingOrders.length
+                    ? `<span class="badge badge-red">${pendingOrders.length} 笔待核验到账</span>`
+                    : '<span class="badge badge-done">已全部处理</span>'}
+                </h3>
+                <div style="font-size:12px;color:#7a6f64;margin-top:2px;">导师扫码付款并提交核验后，请核实收款账单，点击「确认到账并转正」即可自动延期并写入续费流水。</div>
+              </div>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>订单编号 / 提交时间</th>
+                  <th>工作室 / 导师</th>
+                  <th>订购套餐与周期</th>
+                  <th>应付金额 / 方式</th>
+                  <th>付款备注</th>
+                  <th>状态 / 操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${recentOrders.map(o => `
+                  <tr>
+                    <td>
+                      <div style="font-weight:700;color:#221D19;">${escapeHtml(o.orderNo || o.id)}</div>
+                      <div style="font-size:11px;color:#8c8176;">${escapeHtml(o.createdAt || '')}</div>
+                    </td>
+                    <td>
+                      <div style="font-weight:600;">${escapeHtml(o.studioName || o.tenantId)}</div>
+                      <div style="font-size:11px;color:#7a6f64;">${escapeHtml(o.mentorName || '')} ${escapeHtml(o.ownerPhone || '')}</div>
+                    </td>
+                    <td>${escapeHtml(o.plan || '标准独立品牌版')} · ${o.days || (o.years || 1) * 365}天${o.unitLabel ? `（${escapeHtml(o.unitLabel)}）` : ''}</td>
+                    <td>
+                      <strong style="color:#B83227;">¥${Number(o.amount || 0).toLocaleString()}</strong>
+                      <div style="font-size:11px;color:#7a6f64;">${escapeHtml(o.payChannel || '')}</div>
+                    </td>
+                    <td style="max-width:180px;font-size:12px;color:#5c5249;">${escapeHtml(o.payerNote || '—')}</td>
+                    <td style="vertical-align:middle;">
+                      ${o.status === 'pending'
+                        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                            <button class="btn btn-primary btn-sm js-approve-order" data-id="${escapeHtml(o.id)}" data-no="${escapeHtml(o.orderNo || '')}" data-studio="${escapeHtml(o.studioName || '')}" data-amount="${escapeHtml(String(o.amount || 0))}">✅ 确认到账并转正</button>
+                            <button class="btn btn-outline btn-sm js-reject-order" data-id="${escapeHtml(o.id)}" data-no="${escapeHtml(o.orderNo || '')}">驳回</button>
+                          </div>`
+                        : (o.status === 'approved'
+                          ? `<span class="badge badge-done">已转正</span><div style="font-size:11px;color:#7a6f64;margin-top:2px;">至 ${escapeHtml(o.newExpireTime || '-')}</div>`
+                          : `<span class="badge badge-red">已驳回</span><div style="font-size:11px;color:#7a6f64;margin-top:2px;">${escapeHtml(o.reviewRemark || '')}</div>`)}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      })()}
+
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
           <div>
             <h3 style="font-size:16px;">入驻导师工作室列表与 SaaS 治理</h3>
-            <div style="font-size:12px;color:#7a6f64;">支持开通新工作室、一键续费、冻结/解冻，或点击「巡检进入」协助导师配置交付流程。</div>
+            <div style="font-size:12px;color:#7a6f64;">支持开通新工作室、续费/调整有效期（自动留痕）、冻结/解冻，或点击「巡检进入」协助导师配置交付流程。</div>
           </div>
-          <button class="btn btn-primary btn-sm" id="btnOverviewNewTenant">+ 代开新工作室</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-outline btn-sm" id="btnOverviewBillingCfg">💳 收款码与套餐配置</button>
+            <button class="btn btn-primary btn-sm" id="btnOverviewNewTenant">+ 代开新工作室</button>
+          </div>
         </div>
         <table class="data-table">
           <thead>
@@ -636,8 +704,8 @@
                 </td>
                 <td>${escapeHtml(t.ownerPhone)}</td>
                 <td>
-                  <span class="badge ${t.statusInfo && t.statusInfo.ok ? 'badge-done' : 'badge-red'}">${escapeHtml((t.statusInfo && t.statusInfo.label) || t.status)}</span>
-                  <div style="font-size:11px;color:#7a6f64;margin-top:3px;">到期：${escapeHtml(t.expireTime)}</div>
+                  <span class="badge ${t.statusInfo && t.statusInfo.ok ? (t.statusInfo.isTrial ? 'badge-gold' : 'badge-done') : 'badge-red'}">${escapeHtml((t.statusInfo && t.statusInfo.label) || t.status)}</span>
+                  <div style="font-size:11px;color:#7a6f64;margin-top:3px;">${t.statusInfo && t.statusInfo.isTrial ? '体验到期' : '到期'}：${escapeHtml(t.expireTime)}</div>
                 </td>
                 <td>
                   <strong>${t.projectCount || 0}</strong> 位学员 ｜ ¥${Number(t.paidTotal || 0).toLocaleString()}
@@ -647,12 +715,14 @@
         ? `<span class="badge badge-red">${t.pendingReplies} 条待回</span>`
         : '<span class="badge badge-done">已全部响应</span>'}
                 </td>
-                <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button class="btn btn-primary btn-sm js-inspect-tenant" data-id="${escapeHtml(t.tenantId)}">巡检进入 ›</button>
-                  <button class="btn btn-outline btn-sm js-tenant-qr" data-id="${escapeHtml(t.tenantId)}" data-name="${escapeHtml(t.studioName)}">📱 太阳码</button>
-                  <button class="btn btn-outline btn-sm js-renew-tenant" data-id="${escapeHtml(t.tenantId)}">续费+1年</button>
-                  <button class="btn btn-outline btn-sm js-freeze-tenant" data-id="${escapeHtml(t.tenantId)}">${t.status === 'frozen' ? '解冻' : '冻结'}</button>
-                  <button class="btn btn-outline btn-sm js-copy-tenant-path" data-id="${escapeHtml(t.tenantId)}" data-name="${escapeHtml(t.studioName)}">复制路径</button>
+                <td style="vertical-align:middle;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <button class="btn btn-primary btn-sm js-inspect-tenant" data-id="${escapeHtml(t.tenantId)}">巡检进入 ›</button>
+                    <button class="btn btn-outline btn-sm js-tenant-qr" data-id="${escapeHtml(t.tenantId)}" data-name="${escapeHtml(t.studioName)}">📱 太阳码</button>
+                    <button class="btn btn-outline btn-sm js-renew-tenant" data-id="${escapeHtml(t.tenantId)}">${t.statusInfo && t.statusInfo.isTrial ? '转正 / 续费' : '续费 / 调期'}</button>
+                    <button class="btn btn-outline btn-sm js-freeze-tenant" data-id="${escapeHtml(t.tenantId)}">${t.status === 'frozen' ? '解冻' : '冻结'}</button>
+                    <button class="btn btn-outline btn-sm js-copy-tenant-path" data-id="${escapeHtml(t.tenantId)}" data-name="${escapeHtml(t.studioName)}">复制路径</button>
+                  </div>
                 </td>
               </tr>
             `).join('')}
@@ -662,6 +732,36 @@
     `;
 
     document.getElementById('btnOverviewNewTenant').addEventListener('click', openCreateTenantModal);
+    const billingCfgBtn = document.getElementById('btnOverviewBillingCfg');
+    if (billingCfgBtn) billingCfgBtn.addEventListener('click', openBillingConfigModal);
+    container.querySelectorAll('.js-approve-order').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!window.confirm(`确认已收到「${btn.dataset.studio}」订单 ${btn.dataset.no} 的款项 ¥${btn.dataset.amount}，并立即为其转正延期？`)) return;
+        btn.disabled = true;
+        btn.textContent = '处理中...';
+        try {
+          const res = await API.reviewUpgradeOrder(btn.dataset.id, 'approve', '');
+          await refreshCurrentPortal(true);
+          const exp = (res && res.tenant && res.tenant.expireTime) || '';
+          showToast(`已核验到账并自动转正${exp ? `，到期日更新至 ${exp}` : ''}`);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = '✅ 确认到账并转正';
+          showToast(err.message || '核验失败');
+        }
+      });
+    });
+    container.querySelectorAll('.js-reject-order').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const reason = window.prompt(`驳回订单 ${btn.dataset.no}，请输入原因（如：暂未查到入账）：`, '暂未查到入账');
+        if (reason === null) return;
+        try {
+          await API.reviewUpgradeOrder(btn.dataset.id, 'reject', reason);
+          await refreshCurrentPortal(true);
+          showToast('已驳回该订购单');
+        } catch (err) { showToast(err.message || '操作失败'); }
+      });
+    });
     container.querySelectorAll('.js-inspect-tenant').forEach(btn => {
       btn.addEventListener('click', async () => {
         state.inspectTenantId = btn.dataset.id;
@@ -672,12 +772,9 @@
       });
     });
     container.querySelectorAll('.js-renew-tenant').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        try {
-          await API.renewTenant(btn.dataset.id, 365, '标准独立品牌版');
-          await refreshCurrentPortal(true);
-          showToast('已续费 +365 天');
-        } catch (err) { showToast(err.message); }
+      btn.addEventListener('click', () => {
+        const tenant = tenants.find(x => x.tenantId === btn.dataset.id);
+        if (tenant) openRenewTenantModal(tenant);
       });
     });
     container.querySelectorAll('.js-freeze-tenant').forEach(btn => {
@@ -1943,36 +2040,1039 @@
   function closeModal() { document.getElementById('modalContainer').classList.add('hidden'); }
 
   function openCreateTenantModal() {
+    const pad2 = n => String(n).padStart(2, '0');
+    const calcExpireStr = days => {
+      const n = Math.max(1, Math.min(3650, Math.round(Number(days) || 14)));
+      const d = new Date(Date.now() + n * 86400000);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+    const trialPresets = [
+      { days: 7, label: '7天体验' },
+      { days: 14, label: '14天体验（推荐）' },
+      { days: 30, label: '30天深度体验' }
+    ];
+
     openModal(
       '平台总控台 · 代开新导师工作室',
       `
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <button type="button" class="btn btn-primary btn-sm js-ct-mode" data-mode="trial" style="flex:1;">🎁 体验期开通（默认）</button>
+          <button type="button" class="btn btn-outline btn-sm js-ct-mode" data-mode="paid" style="flex:1;">💎 正式版开通</button>
+        </div>
+
+        <div id="ctTrialBar" style="padding:10px 12px;background:#FAF7F2;border:1px solid #EDE3D5;border-radius:10px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:12px;font-weight:700;color:#8D6238;">体验期时长快捷选择</span>
+            <span id="ctExpirePreview" style="font-size:12px;color:#5c5249;">体验到期日：<strong style="color:#8D6238;">${calcExpireStr(14)}</strong></span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${trialPresets.map(p => `<button type="button" class="btn ${p.days === 14 ? 'btn-primary' : 'btn-outline'} btn-sm js-ct-trial-preset" data-days="${p.days}">${p.label}</button>`).join('')}
+          </div>
+          <div style="font-size:11px;color:#8c8176;margin-top:6px;">体验期内拥有完整工作室能力，到期后自动暂停登录，可在总控台随时点击「转正 / 续费」升级。</div>
+        </div>
+
         <div class="two-col-grid">
           <div class="form-group"><label class="form-label">工作室名称 *</label><input id="ctStudio" class="form-control" placeholder="如：睿智商业增长社" /></div>
           <div class="form-group"><label class="form-label">首席导师姓名 *</label><input id="ctMentor" class="form-control" placeholder="如：张老师" /></div>
           <div class="form-group"><label class="form-label">主账号手机号（11位）*</label><input id="ctPhone" class="form-control" placeholder="用于导师登录" /></div>
           <div class="form-group"><label class="form-label">初始登录密码 *</label><input id="ctPass" class="form-control" value="8888" /></div>
-          <div class="form-group"><label class="form-label">开通套餐</label><input id="ctPlan" class="form-control" value="标准独立品牌版" /></div>
-          <div class="form-group"><label class="form-label">有效天数</label><input id="ctDays" class="form-control" type="number" value="365" /></div>
+          <div class="form-group"><label class="form-label">开通套餐</label><input id="ctPlan" class="form-control" value="体验试用版" /></div>
+          <div class="form-group"><label class="form-label" id="ctDaysLabel">体验天数</label><input id="ctDays" class="form-control" type="number" min="1" max="3650" value="14" /></div>
         </div>
       `,
-      '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mCreateTenant">确认开通</button>'
+      '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mCreateTenant">确认开通体验期（14天）</button>'
     );
+
+    let isTrial = true;
+    const planInput = document.getElementById('ctPlan');
+    const daysInput = document.getElementById('ctDays');
+    const daysLabel = document.getElementById('ctDaysLabel');
+    const trialBar = document.getElementById('ctTrialBar');
+    const previewEl = document.getElementById('ctExpirePreview');
+    const createBtn = document.getElementById('mCreateTenant');
+
+    const syncCreateUi = () => {
+      const d = Math.max(1, Math.min(3650, Math.round(Number(daysInput.value) || (isTrial ? 14 : 365))));
+      previewEl.innerHTML = `体验到期日：<strong style="color:#8D6238;">${calcExpireStr(d)}</strong>`;
+      createBtn.textContent = isTrial ? `确认开通体验期（${d}天）` : `确认开通正式版（${d}天）`;
+      document.querySelectorAll('.js-ct-trial-preset').forEach(b => {
+        const active = Number(b.dataset.days) === d;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-outline', !active);
+      });
+    };
+
+    document.querySelectorAll('.js-ct-mode').forEach(btn => {
+      btn.addEventListener('click', () => {
+        isTrial = btn.dataset.mode === 'trial';
+        document.querySelectorAll('.js-ct-mode').forEach(b => {
+          b.classList.toggle('btn-primary', b.dataset.mode === (isTrial ? 'trial' : 'paid'));
+          b.classList.toggle('btn-outline', b.dataset.mode !== (isTrial ? 'trial' : 'paid'));
+        });
+        trialBar.classList.toggle('hidden', !isTrial);
+        daysLabel.textContent = isTrial ? '体验天数' : '正式有效天数';
+        planInput.value = isTrial ? '体验试用版' : '标准独立品牌版';
+        daysInput.value = isTrial ? '14' : '365';
+        syncCreateUi();
+      });
+    });
+
+    document.querySelectorAll('.js-ct-trial-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        daysInput.value = String(Number(btn.dataset.days) || 14);
+        syncCreateUi();
+      });
+    });
+
+    daysInput.addEventListener('input', syncCreateUi);
     document.getElementById('mCancel').addEventListener('click', closeModal);
-    document.getElementById('mCreateTenant').addEventListener('click', async () => {
+    createBtn.addEventListener('click', async () => {
       try {
+        const days = Math.max(1, Math.min(3650, Math.round(Number(daysInput.value) || (isTrial ? 14 : 365))));
         await API.createTenant({
           studioName: document.getElementById('ctStudio').value,
           mentorName: document.getElementById('ctMentor').value,
           ownerPhone: document.getElementById('ctPhone').value,
           password: document.getElementById('ctPass').value,
-          plan: document.getElementById('ctPlan').value,
-          days: Number(document.getElementById('ctDays').value) || 365
+          plan: planInput.value.trim() || (isTrial ? '体验试用版' : '标准独立品牌版'),
+          isTrial,
+          days
         });
         closeModal();
         await refreshCurrentPortal(true);
-        showToast('新工作室已开通');
+        showToast(isTrial ? `新工作室已开通（${days}天体验期）` : '新工作室已开通');
       } catch (err) { showToast(err.message); }
     });
+  }
+
+  function openRenewTenantModal(tenant) {
+    const pad2 = n => String(n).padStart(2, '0');
+    const formatYmd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const today = new Date();
+    const todayYmd = formatYmd(today);
+    const curExpire = String(tenant.expireTime || todayYmd);
+    const calcExtendedYmd = days => {
+      const n = Math.max(1, Math.min(3650, Math.round(Number(days) || 0)));
+      const cur = new Date(curExpire.replace(/-/g, '/'));
+      const base = (!Number.isNaN(cur.getTime()) && cur > today) ? cur : today;
+      return formatYmd(new Date(base.getTime() + n * 86400000));
+    };
+    const logs = Array.isArray(tenant.renewLogs) ? tenant.renewLogs.slice(0, 8) : [];
+    const presets = [
+      { days: 30, label: '+30天 (1个月)' },
+      { days: 90, label: '+90天 (1季度)' },
+      { days: 180, label: '+180天 (半年)' },
+      { days: 365, label: '+365天 (1年)' },
+      { days: 730, label: '+730天 (2年)' }
+    ];
+
+    openModal(
+      `续费 / 调整有效期 · ${tenant.studioName || tenant.tenantId}`,
+      `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:#FAF7F2;border:1px solid #EDE3D5;border-radius:10px;margin-bottom:14px;">
+          <div>
+            <div style="font-size:13.5px;font-weight:700;color:#221D19;">${escapeHtml(tenant.studioName || '')} <span style="font-size:12px;font-weight:400;color:#7a6f64;">（${escapeHtml(tenant.mentorName || '')}）</span></div>
+            <div style="font-size:12px;color:#7a6f64;margin-top:3px;">当前到期日：<strong style="color:#221D19;">${escapeHtml(curExpire)}</strong></div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11px;color:#8D6238;">调整后新到期日</div>
+            <div id="rnPreviewDate" style="font-size:16px;font-weight:700;color:#8D6238;margin-top:2px;">${escapeHtml(calcExtendedYmd(365))}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <button type="button" class="btn btn-primary btn-sm js-rn-mode" data-mode="extend" style="flex:1;">按时长续费</button>
+          <button type="button" class="btn btn-outline btn-sm js-rn-mode" data-mode="exact" style="flex:1;">直接指定到期日（纠错 / 改期）</button>
+        </div>
+
+        <div id="rnExtendPane" style="margin-bottom:12px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            ${presets.map(p => `<button type="button" class="btn ${p.days === 365 ? 'btn-primary' : 'btn-outline'} btn-sm js-rn-preset" data-days="${p.days}">${p.label}</button>`).join('')}
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">自定义续费天数（1 - 3650 天）</label>
+            <input id="rnDays" class="form-control" type="number" min="1" max="3650" value="365" />
+          </div>
+        </div>
+
+        <div id="rnExactPane" class="hidden" style="margin-bottom:12px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">指定新的到期日期（可往前调回以纠正误操作）</label>
+            <input id="rnExactDate" class="form-control" type="date" value="${escapeHtml(curExpire)}" />
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="form-group"><label class="form-label">套餐版本</label><input id="rnPlan" class="form-control" value="${escapeHtml((tenant.isTrial || /体验|试用/.test(String(tenant.plan || ''))) ? '标准独立品牌版' : (tenant.plan || '标准独立品牌版'))}" /></div>
+          <div class="form-group"><label class="form-label">实收金额（元，选填）</label><input id="rnAmount" class="form-control" type="number" min="0" step="0.01" placeholder="如：2980，调期纠错可留空" /></div>
+          <div class="form-group">
+            <label class="form-label">收款方式</label>
+            <select id="rnPayChannel" class="form-control">
+              <option value="微信转账">微信转账</option>
+              <option value="支付宝">支付宝</option>
+              <option value="对公转账">对公转账</option>
+              <option value="线下/其他">线下 / 其他</option>
+              <option value="赠送/调期纠错">赠送 / 调期纠错</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">备注 / 转账单号</label><input id="rnRemark" class="form-control" placeholder="如：微信尾号8821 / 误点回调" /></div>
+        </div>
+
+        <div style="margin-top:8px;padding-top:10px;border-top:1px solid #EFE7DB;">
+          <div style="font-size:12px;font-weight:700;color:#5c5249;margin-bottom:6px;">历史续费 / 调期记录（最近 ${logs.length} 条）</div>
+          ${logs.length ? `
+            <div style="max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+              ${logs.map(l => `
+                <div style="font-size:11.5px;padding:7px 9px;background:#FBF9F5;border:1px solid #EFE7DB;border-radius:7px;line-height:1.5;">
+                  <div style="display:flex;justify-content:space-between;gap:8px;color:#221D19;font-weight:600;">
+                    <span>${escapeHtml(l.oldExpireTime || '-')} → ${escapeHtml(l.newExpireTime || '-')}${l.mode === 'extend' && l.days ? `（+${l.days}天）` : '（指定日期）'}</span>
+                    <span style="color:#8D6238;">${l.amount !== null && l.amount !== undefined && l.amount !== '' ? `¥${escapeHtml(String(l.amount))}` : '未填金额'}${l.payChannel ? ` · ${escapeHtml(l.payChannel)}` : ''}</span>
+                  </div>
+                  <div style="color:#8c8176;font-size:11px;margin-top:2px;">
+                    ${escapeHtml(l.createdAt || '')} · ${escapeHtml(l.operator || '平台超管')}${l.remark ? ` · 备注：${escapeHtml(l.remark)}` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<div style="font-size:11.5px;color:#9A8F84;padding:6px 0;">暂无历史记录（本次提交后将自动留档）</div>'}
+        </div>
+      `,
+      '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mConfirmRenew">确认续费至 ' + escapeHtml(calcExtendedYmd(365)) + '</button>'
+    );
+
+    let mode = 'extend';
+    const previewEl = document.getElementById('rnPreviewDate');
+    const confirmBtn = document.getElementById('mConfirmRenew');
+    const daysInput = document.getElementById('rnDays');
+    const exactInput = document.getElementById('rnExactDate');
+    const extendPane = document.getElementById('rnExtendPane');
+    const exactPane = document.getElementById('rnExactPane');
+
+    const syncPreview = () => {
+      let target = '';
+      if (mode === 'exact') {
+        target = exactInput.value || curExpire;
+        confirmBtn.textContent = `确认调期至 ${target}`;
+      } else {
+        target = calcExtendedYmd(daysInput.value);
+        confirmBtn.textContent = `确认续费至 ${target}`;
+      }
+      previewEl.textContent = target;
+    };
+
+    document.querySelectorAll('.js-rn-mode').forEach(btn => {
+      btn.addEventListener('click', () => {
+        mode = btn.dataset.mode;
+        document.querySelectorAll('.js-rn-mode').forEach(b => {
+          b.classList.toggle('btn-primary', b.dataset.mode === mode);
+          b.classList.toggle('btn-outline', b.dataset.mode !== mode);
+        });
+        extendPane.classList.toggle('hidden', mode !== 'extend');
+        exactPane.classList.toggle('hidden', mode !== 'exact');
+        syncPreview();
+      });
+    });
+
+    document.querySelectorAll('.js-rn-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = Number(btn.dataset.days) || 365;
+        daysInput.value = String(d);
+        document.querySelectorAll('.js-rn-preset').forEach(b => {
+          const active = Number(b.dataset.days) === d;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-outline', !active);
+        });
+        syncPreview();
+      });
+    });
+
+    daysInput.addEventListener('input', () => {
+      const cur = Number(daysInput.value);
+      document.querySelectorAll('.js-rn-preset').forEach(b => {
+        const active = Number(b.dataset.days) === cur;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-outline', !active);
+      });
+      syncPreview();
+    });
+    exactInput.addEventListener('change', syncPreview);
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+
+    confirmBtn.addEventListener('click', async () => {
+      if (mode === 'extend') {
+        const d = Math.round(Number(daysInput.value) || 0);
+        if (d < 1 || d > 3650) { showToast('请输入 1 至 3650 之间的续费天数'); return; }
+      } else if (!exactInput.value) {
+        showToast('请选择新的到期日期');
+        return;
+      }
+      confirmBtn.disabled = true;
+      const oldText = confirmBtn.textContent;
+      confirmBtn.textContent = '提交中...';
+      try {
+        const payload = {
+          mode,
+          days: mode === 'extend' ? Math.round(Number(daysInput.value) || 365) : undefined,
+          expireDate: mode === 'exact' ? exactInput.value : '',
+          plan: document.getElementById('rnPlan').value.trim() || '标准独立品牌版',
+          amount: document.getElementById('rnAmount').value.trim(),
+          payChannel: document.getElementById('rnPayChannel').value,
+          remark: document.getElementById('rnRemark').value.trim()
+        };
+        const res = await API.renewTenant(tenant.tenantId, payload);
+        closeModal();
+        await refreshCurrentPortal(true);
+        const newExp = (res && res.tenant && res.tenant.expireTime) || previewEl.textContent;
+        showToast(mode === 'exact' ? `已调整到期日至 ${newExp}` : `续费成功，到期日已更新至 ${newExp}`);
+      } catch (err) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = oldText;
+        showToast(err.message || '操作失败');
+      }
+    });
+  }
+
+  function renderStudioTrialBanner(container) {
+    const existing = document.getElementById('studioTrialBanner');
+    const existingChip = document.getElementById('topbarStudioExpire');
+    const isPlatformOnlyView = ['platform_overview', 'platform_invites', 'platform_templates'].includes(state.view);
+    const tenant = state.studioData && state.studioData.tenant;
+    if (isPlatformOnlyView || !tenant) {
+      if (existing) existing.remove();
+      if (existingChip) existingChip.remove();
+      return;
+    }
+    const isTrial = tenant.isTrial === true || /体验|试用/.test(String(tenant.plan || ''));
+    const pad2 = n => String(n).padStart(2, '0');
+    const now = new Date();
+    const today = new Date(`${now.getFullYear()}/${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}`);
+    const expDate = new Date(String(tenant.expireTime || '').replace(/-/g, '/'));
+    const daysLeft = Number.isNaN(expDate.getTime()) ? 0 : Math.ceil((expDate - today) / 86400000);
+
+    // 始终在导师工作台顶部状态栏同步展示当前套餐与到期日（正式版/体验版均可见）
+    const userChip = document.getElementById('topbarUserChip');
+    if (userChip && userChip.parentNode) {
+      const chip = existingChip || document.createElement('button');
+      chip.id = 'topbarStudioExpire';
+      chip.type = 'button';
+      chip.title = '点击查看套餐或立即订购 / 续费';
+      chip.style.cssText = [
+        'border-radius:999px',
+        'padding:4px 10px',
+        'font-size:11.5px',
+        'font-weight:600',
+        'cursor:pointer',
+        'white-space:nowrap',
+        isTrial
+          ? 'background:#FFF5E2;border:1px solid #E5C185;color:#8D5817;'
+          : (daysLeft <= 7
+            ? 'background:#FFF0ED;border:1px solid #F0B4A8;color:#B83227;'
+            : 'background:#F4F8F2;border:1px solid #C9DEC2;color:#2E6B29;')
+      ].join(';');
+      chip.textContent = isTrial
+        ? `🎁 体验期 · 到期 ${tenant.expireTime || '-'}`
+        : `💎 ${tenant.plan || '正式版'} · 到期 ${tenant.expireTime || '-'}`;
+      chip.onclick = () => openUpgradeOfficialModal(tenant);
+      if (!existingChip) userChip.parentNode.insertBefore(chip, userChip);
+    }
+
+    const isExpiringSoon = !isTrial && daysLeft <= 7;
+    if (!isTrial && !isExpiringSoon) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const urgent = daysLeft <= 3;
+    const banner = existing || document.createElement('div');
+    banner.id = 'studioTrialBanner';
+    banner.style.cssText = [
+      'display:flex',
+      'align-items:center',
+      'justify-content:space-between',
+      'gap:14px',
+      'flex-wrap:wrap',
+      'padding:11px 16px',
+      'margin-bottom:14px',
+      'border-radius:10px',
+      urgent
+        ? 'background:linear-gradient(90deg,#FFF3F0 0%,#FFE6E0 100%);border:1px solid #F3B7AA;color:#8E261B;'
+        : 'background:linear-gradient(90deg,#FFF9EE 0%,#FAF0DC 100%);border:1px solid #E5CCA3;color:#5C3D18;'
+    ].join(';');
+
+    const titleText = isTrial
+      ? (daysLeft < 0
+        ? `体验期已到期（${escapeHtml(tenant.expireTime || '')}）`
+        : `当前为体验试用期 · 剩余 ${daysLeft} 天（到期日：${escapeHtml(tenant.expireTime || '')}）`)
+      : (daysLeft < 0
+        ? `正式版已到期（${escapeHtml(tenant.expireTime || '')}）`
+        : `正式版即将到期 · 剩余 ${daysLeft} 天（到期日：${escapeHtml(tenant.expireTime || '')}）`);
+
+    const subText = isTrial
+      ? '升级正式版后永久保留当前装修、宣传单、案例库与学员交付数据，不中断使用。'
+      : '请及时续费以保障导师门户与学员服务正常访问。';
+
+    banner.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+        <span style="font-size:18px;line-height:1;">${urgent ? '⚠️' : '🎁'}</span>
+        <div style="min-width:0;">
+          <div style="font-size:13.5px;font-weight:700;">${titleText}</div>
+          <div style="font-size:12px;opacity:0.86;margin-top:2px;">${subText}</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <button type="button" class="btn btn-primary btn-sm" id="btnStudioUpgradeNow" style="background:${urgent ? '#B83227' : '#8D6238'};border-color:${urgent ? '#B83227' : '#8D6238'};padding:6px 14px;font-weight:700;">${isTrial ? '立即订购 · 升级正式版' : '立即续费'}</button>
+      </div>
+    `;
+
+    if (!existing && container && container.parentNode) {
+      container.parentNode.insertBefore(banner, container);
+    }
+    const btn = document.getElementById('btnStudioUpgradeNow');
+    if (btn) btn.onclick = () => openUpgradeOfficialModal(tenant);
+  }
+
+  function pickAndUploadBillingQr(fileName, onDone) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      showToast('正在压缩并上传收款码…');
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const rawUrl = ev.target && ev.target.result;
+        if (!rawUrl) return;
+        const img = new Image();
+        img.onload = async () => {
+          const compress = maxChars => {
+            const srcW = img.naturalWidth || img.width || 720;
+            const srcH = img.naturalHeight || img.height || 720;
+            const steps = [
+              { maxSide: 720, qualities: [0.84, 0.72, 0.60, 0.48] },
+              { maxSide: 560, qualities: [0.75, 0.60, 0.45] },
+              { maxSide: 420, qualities: [0.60, 0.42] }
+            ];
+            const c = document.createElement('canvas');
+            const c2d = c.getContext('2d');
+            let out = '';
+            for (let i = 0; i < steps.length; i++) {
+              const { maxSide, qualities } = steps[i];
+              let w = srcW;
+              let h = srcH;
+              if (w > maxSide || h > maxSide) {
+                const r = Math.min(maxSide / w, maxSide / h);
+                w = Math.max(1, Math.round(w * r));
+                h = Math.max(1, Math.round(h * r));
+              }
+              c.width = w;
+              c.height = h;
+              c2d.fillStyle = '#ffffff';
+              c2d.fillRect(0, 0, w, h);
+              c2d.drawImage(img, 0, 0, w, h);
+              for (let j = 0; j < qualities.length; j++) {
+                out = c.toDataURL('image/jpeg', qualities[j]);
+                if (out.length <= maxChars) return out;
+              }
+            }
+            return out;
+          };
+          const doUp = async limit => {
+            const dataUrl = compress(limit);
+            const res = await API.uploadImage(getActiveTenantId() || 'platform', {
+              base64: dataUrl,
+              folder: 'platform_billing',
+              fileName: fileName || `qr_${Date.now()}.jpg`
+            });
+            return (res && (res.url || res.fileId)) || dataUrl;
+          };
+          try {
+            let url = '';
+            try { url = await doUp(85000); } catch (e1) {
+              if (e1 && /413/.test(String(e1.message || ''))) url = await doUp(52000);
+              else throw e1;
+            }
+            if (typeof onDone === 'function') onDone(url);
+            showToast('收款码上传成功');
+          } catch (err) {
+            showToast(`收款码上传失败：${(err && err.message) || '请重试'}`);
+          }
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+
+  async function openBillingConfigModal() {
+    let cfg = (state.platformData && state.platformData.billingConfig) || {};
+    try {
+      const res = await API.getBillingConfig();
+      if (res && res.config) cfg = res.config;
+    } catch (e) {}
+    const defaultPlans = [
+      {
+        id: 'plan_std_year',
+        name: '标准独立品牌版',
+        price: Number(cfg.standardPrice) || 2980,
+        days: 365,
+        unitLabel: '年',
+        badge: '推荐',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 10+42 交付驾驶舱'
+      },
+      {
+        id: 'plan_flg_year',
+        name: '旗舰私董交付版',
+        price: Number(cfg.flagshipPrice) || 5980,
+        days: 365,
+        unitLabel: '年',
+        badge: '',
+        desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与高级获客雷达 · 1V1 上线陪跑'
+      }
+    ];
+    const draft = {
+      wechatQrUrl: cfg.wechatQrUrl || '',
+      alipayQrUrl: cfg.alipayQrUrl || '',
+      bankInfo: cfg.bankInfo || '',
+      advisorWechat: cfg.advisorWechat || 'zhenyan_advisory',
+      advisorPhone: cfg.advisorPhone || '',
+      plans: (Array.isArray(cfg.plans) && cfg.plans.length)
+        ? cfg.plans.map(p => ({ ...p }))
+        : defaultPlans,
+      notice: cfg.notice || '扫码付款时请务必在转账备注中填写上方订单编号，付款后点击「我已付款，提交核验」，平台核实到账后 5 分钟内为您一键转正。'
+    };
+
+    const renderBillingModal = () => {
+      openModal(
+        '平台总控台 · 官方收款码与套餐档位配置',
+        `
+          <div style="max-height:70vh;overflow-y:auto;padding-right:4px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+              <div style="border:1px dashed #D8CBB8;border-radius:10px;padding:10px;background:#FBF9F5;text-align:center;">
+                <div style="font-size:12.5px;font-weight:700;color:#221D19;margin-bottom:8px;">官方微信收款码</div>
+                ${draft.wechatQrUrl
+                  ? `<img src="${escapeHtml(draft.wechatQrUrl)}" style="width:120px;height:120px;object-fit:contain;border-radius:8px;background:#FFF;border:1px solid #EFE7DB;display:block;margin:0 auto 8px;" />`
+                  : `<div style="width:120px;height:120px;border-radius:8px;background:#F3ECE2;display:flex;align-items:center;justify-content:center;font-size:11.5px;color:#9A8F84;margin:0 auto 8px;">暂未上传微信收款码</div>`}
+                <div style="display:flex;gap:6px;justify-content:center;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnUpWechatQr">${draft.wechatQrUrl ? '更换二维码' : '上传微信码'}</button>
+                  ${draft.wechatQrUrl ? '<button type="button" class="btn btn-outline btn-sm" id="btnClrWechatQr">清除</button>' : ''}
+                </div>
+              </div>
+              <div style="border:1px dashed #D8CBB8;border-radius:10px;padding:10px;background:#FBF9F5;text-align:center;">
+                <div style="font-size:12.5px;font-weight:700;color:#221D19;margin-bottom:8px;">官方支付宝收款码</div>
+                ${draft.alipayQrUrl
+                  ? `<img src="${escapeHtml(draft.alipayQrUrl)}" style="width:120px;height:120px;object-fit:contain;border-radius:8px;background:#FFF;border:1px solid #EFE7DB;display:block;margin:0 auto 8px;" />`
+                  : `<div style="width:120px;height:120px;border-radius:8px;background:#F3ECE2;display:flex;align-items:center;justify-content:center;font-size:11.5px;color:#9A8F84;margin:0 auto 8px;">暂未上传支付宝收款码</div>`}
+                <div style="display:flex;gap:6px;justify-content:center;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnUpAlipayQr">${draft.alipayQrUrl ? '更换二维码' : '上传支付宝码'}</button>
+                  ${draft.alipayQrUrl ? '<button type="button" class="btn btn-outline btn-sm" id="btnClrAlipayQr">清除</button>' : ''}
+                </div>
+              </div>
+            </div>
+
+            <div style="border:1px solid #EDE3D5;border-radius:10px;padding:12px;background:#FAF7F2;margin-bottom:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <div>
+                  <div style="font-size:13px;font-weight:700;color:#221D19;">订购套餐档位配置（共 ${draft.plans.length} 档）</div>
+                  <div style="font-size:11px;color:#7a6f64;">可自由修改名称、定价、天数（支持季度/半年/1年/2年/3年/5年）、角标与权益文案。</div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlanQuarter">+ 季度(90天)</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlanHalf">+ 半年(180天)</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan2Y">+ 2年(730天)</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan3Y">+ 3年(1095天)</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan5Y">+ 5年(1825天)</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAddPlanCustom">+ 自定义档位</button>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${draft.plans.map((p, idx) => `
+                  <div style="background:#FFFFFF;border:1px solid #E8DDD0;border-radius:8px;padding:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <span style="font-size:12px;font-weight:700;color:#8D6238;">档位 ${idx + 1}</span>
+                      <div style="display:flex;gap:4px;">
+                        ${idx > 0 ? `<button type="button" class="mini-icon-btn js-plan-up" data-idx="${idx}" style="font-size:11px;">上移</button>` : ''}
+                        ${idx < draft.plans.length - 1 ? `<button type="button" class="mini-icon-btn js-plan-down" data-idx="${idx}" style="font-size:11px;">下移</button>` : ''}
+                        ${draft.plans.length > 1 ? `<button type="button" class="mini-icon-btn js-plan-del" data-idx="${idx}" style="font-size:11px;color:#B83227;">删除</button>` : ''}
+                      </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:6px;">
+                      <input class="form-control js-plan-name" data-idx="${idx}" value="${escapeHtml(p.name || '')}" placeholder="套餐名称，如：标准2年版" style="padding:5px 8px;font-size:12.5px;font-weight:600;" />
+                      <input class="form-control js-plan-badge" data-idx="${idx}" value="${escapeHtml(p.badge || '')}" placeholder="角标(可选) 如:主推" style="padding:5px 8px;font-size:12px;" />
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:6px;">
+                      <div>
+                        <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">售价（元）</div>
+                        <input class="form-control js-plan-price" data-idx="${idx}" type="number" min="1" step="0.01" value="${escapeHtml(String(p.price || ''))}" placeholder="如：4980" style="padding:5px 8px;font-size:12px;" />
+                      </div>
+                      <div>
+                        <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">有效天数</div>
+                        <input class="form-control js-plan-days" data-idx="${idx}" type="number" min="1" max="3650" value="${escapeHtml(String(p.days || 365))}" placeholder="如：730" style="padding:5px 8px;font-size:12px;" />
+                      </div>
+                      <div>
+                        <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">周期标签</div>
+                        <input class="form-control js-plan-unit" data-idx="${idx}" value="${escapeHtml(p.unitLabel || '')}" placeholder="季 / 半年 / 年 / 2年 / 3年 / 5年" style="padding:5px 8px;font-size:12px;" />
+                      </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+                      <span style="font-size:10.5px;color:#8c8176;">快捷时长：</span>
+                      ${[
+                        { d: 90, u: '季', t: '季度(90天)' },
+                        { d: 180, u: '半年', t: '半年(180天)' },
+                        { d: 365, u: '年', t: '1年(365天)' },
+                        { d: 730, u: '2年', t: '2年(730天)' },
+                        { d: 1095, u: '3年', t: '3年(1095天)' },
+                        { d: 1825, u: '5年', t: '5年(1825天)' }
+                      ].map(q => `<button type="button" class="mini-icon-btn js-plan-qdur" data-idx="${idx}" data-days="${q.d}" data-unit="${q.u}" style="font-size:10.5px;padding:1px 6px;${Number(p.days) === q.d ? 'background:#8D6238;color:#FFF;border-color:#8D6238;' : ''}">${q.t}</button>`).join('')}
+                    </div>
+                    <textarea class="form-control js-plan-desc" data-idx="${idx}" placeholder="权益文案，如：独立品牌小程序门户 · 电子宣传单 · 专属太阳码" style="min-height:48px;padding:5px 8px;font-size:11.5px;line-height:1.5;">${escapeHtml(p.desc || '')}</textarea>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="two-col-grid">
+              <div class="form-group"><label class="form-label">平台顾问微信号</label><input id="bcAdvWechat" class="form-control" value="${escapeHtml(draft.advisorWechat)}" /></div>
+              <div class="form-group"><label class="form-label">平台咨询电话（选填）</label><input id="bcAdvPhone" class="form-control" value="${escapeHtml(draft.advisorPhone)}" placeholder="如：13800138000" /></div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">对公转账账户信息（选填，支持多行）</label>
+              <textarea id="bcBankInfo" class="form-control" style="min-height:60px;" placeholder="户名：XX科技有限公司&#10;开户行：招商银行XX支行&#10;账号：6225 xxxx xxxx">${escapeHtml(draft.bankInfo)}</textarea>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">付款说明提示语</label>
+              <input id="bcNotice" class="form-control" value="${escapeHtml(draft.notice)}" />
+            </div>
+          </div>
+        `,
+        '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mSaveBillingCfg">保存收款与套餐配置</button>'
+      );
+
+      const syncInputs = () => {
+        draft.advisorWechat = document.getElementById('bcAdvWechat').value.trim() || 'zhenyan_advisory';
+        draft.advisorPhone = document.getElementById('bcAdvPhone').value.trim();
+        draft.bankInfo = document.getElementById('bcBankInfo').value.trim();
+        draft.notice = document.getElementById('bcNotice').value.trim();
+        document.querySelectorAll('.js-plan-name').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].name = el.value.trim();
+        });
+        document.querySelectorAll('.js-plan-badge').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].badge = el.value.trim();
+        });
+        document.querySelectorAll('.js-plan-price').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].price = Number(el.value) || 0;
+        });
+        document.querySelectorAll('.js-plan-days').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].days = Math.max(1, Math.min(3650, Math.round(Number(el.value) || 365)));
+        });
+        document.querySelectorAll('.js-plan-unit').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].unitLabel = el.value.trim();
+        });
+        document.querySelectorAll('.js-plan-desc').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].desc = el.value.trim();
+        });
+      };
+
+      const addTier = item => {
+        syncInputs();
+        if (draft.plans.length >= 12) { showToast('最多配置 12 个套餐档位'); return; }
+        draft.plans.push({ id: `plan_${Date.now()}_${draft.plans.length}`, ...item });
+        renderBillingModal();
+      };
+      document.getElementById('btnAddPlanQuarter').addEventListener('click', () => addTier({
+        name: '标准季度版',
+        price: 980,
+        days: 90,
+        unitLabel: '季',
+        badge: '轻享',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 90天完整服务'
+      }));
+      document.getElementById('btnAddPlanHalf').addEventListener('click', () => addTier({
+        name: '标准半年版',
+        price: 1680,
+        days: 180,
+        unitLabel: '半年',
+        badge: '热门',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 180天完整服务'
+      }));
+      document.getElementById('btnAddPlan2Y').addEventListener('click', () => addTier({
+        name: '标准 2 年版',
+        price: 4980,
+        days: 730,
+        unitLabel: '2年',
+        badge: '省千元',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 2年(730天)稳定护航'
+      }));
+      document.getElementById('btnAddPlan3Y').addEventListener('click', () => addTier({
+        name: '标准 3 年版',
+        price: 6980,
+        days: 1095,
+        unitLabel: '3年',
+        badge: '超值',
+        desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 3年(1095天)长期合作'
+      }));
+      document.getElementById('btnAddPlan5Y').addEventListener('click', () => addTier({
+        name: '旗舰 5 年战略版',
+        price: 9980,
+        days: 1825,
+        unitLabel: '5年',
+        badge: '战略特惠',
+        desc: '全功能独立品牌门户 · 多助教协同 · 交付驾驶舱 · 5年(1825天)长效锁价'
+      }));
+      document.getElementById('btnAddPlanCustom').addEventListener('click', () => addTier({
+        name: `新套餐档位 ${draft.plans.length + 1}`,
+        price: 1980,
+        days: 365,
+        unitLabel: '年',
+        badge: '',
+        desc: '在此填写该套餐的核心权益说明'
+      }));
+
+      document.querySelectorAll('.js-plan-qdur').forEach(b => b.addEventListener('click', () => {
+        syncInputs();
+        const i = Number(b.dataset.idx);
+        if (draft.plans[i]) {
+          draft.plans[i].days = Number(b.dataset.days) || 365;
+          draft.plans[i].unitLabel = b.dataset.unit || '';
+          renderBillingModal();
+        }
+      }));
+
+      document.querySelectorAll('.js-plan-up').forEach(b => b.addEventListener('click', () => {
+        syncInputs();
+        const i = Number(b.dataset.idx);
+        if (i > 0) {
+          const tmp = draft.plans[i - 1];
+          draft.plans[i - 1] = draft.plans[i];
+          draft.plans[i] = tmp;
+          renderBillingModal();
+        }
+      }));
+      document.querySelectorAll('.js-plan-down').forEach(b => b.addEventListener('click', () => {
+        syncInputs();
+        const i = Number(b.dataset.idx);
+        if (i < draft.plans.length - 1) {
+          const tmp = draft.plans[i + 1];
+          draft.plans[i + 1] = draft.plans[i];
+          draft.plans[i] = tmp;
+          renderBillingModal();
+        }
+      }));
+      document.querySelectorAll('.js-plan-del').forEach(b => b.addEventListener('click', () => {
+        syncInputs();
+        if (draft.plans.length <= 1) { showToast('至少保留 1 个套餐档位'); return; }
+        draft.plans.splice(Number(b.dataset.idx), 1);
+        renderBillingModal();
+      }));
+
+      document.getElementById('btnUpWechatQr').addEventListener('click', () => {
+        syncInputs();
+        pickAndUploadBillingQr(`wechat_pay_qr_${Date.now()}.jpg`, url => {
+          draft.wechatQrUrl = url;
+          renderBillingModal();
+        });
+      });
+      const clrW = document.getElementById('btnClrWechatQr');
+      if (clrW) clrW.addEventListener('click', () => { syncInputs(); draft.wechatQrUrl = ''; renderBillingModal(); });
+
+      document.getElementById('btnUpAlipayQr').addEventListener('click', () => {
+        syncInputs();
+        pickAndUploadBillingQr(`alipay_pay_qr_${Date.now()}.jpg`, url => {
+          draft.alipayQrUrl = url;
+          renderBillingModal();
+        });
+      });
+      const clrA = document.getElementById('btnClrAlipayQr');
+      if (clrA) clrA.addEventListener('click', () => { syncInputs(); draft.alipayQrUrl = ''; renderBillingModal(); });
+
+      document.getElementById('mCancel').addEventListener('click', closeModal);
+      document.getElementById('mSaveBillingCfg').addEventListener('click', async () => {
+        syncInputs();
+        const validPlans = draft.plans.filter(p => p.name && Number(p.price) > 0);
+        if (!validPlans.length) {
+          showToast('请至少填写 1 个有效的套餐名称和大于 0 的售价');
+          return;
+        }
+        const btn = document.getElementById('mSaveBillingCfg');
+        btn.disabled = true;
+        btn.textContent = '保存中...';
+        try {
+          await API.saveBillingConfig({
+            ...draft,
+            plans: validPlans,
+            standardPrice: validPlans[0].price,
+            flagshipPrice: (validPlans[1] && validPlans[1].price) || validPlans[0].price
+          });
+          closeModal();
+          await refreshCurrentPortal(true);
+          showToast('官方收款码与套餐档位已保存');
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = '保存收款与套餐配置';
+          showToast(err.message || '保存失败');
+        }
+      });
+    };
+
+    renderBillingModal();
+  }
+
+  async function openUpgradeOfficialModal(tenant) {
+    const isPlatformAdmin = state.user && state.user.role === 'platform';
+    let billing = {
+      wechatQrUrl: '',
+      alipayQrUrl: '',
+      bankInfo: '',
+      advisorWechat: 'zhenyan_advisory',
+      advisorPhone: '',
+      standardPrice: 2980,
+      flagshipPrice: 5980,
+      plans: [],
+      notice: '扫码付款时请务必在转账备注中填写上方订单编号，付款后点击「我已付款，提交核验」，平台核实到账后 5 分钟内为您一键转正。'
+    };
+    let myOrders = [];
+    try {
+      const [bRes, oRes] = await Promise.all([
+        API.getBillingConfig().catch(() => null),
+        API.listUpgradeOrders(tenant.tenantId).catch(() => null)
+      ]);
+      if (bRes && bRes.config) billing = { ...billing, ...bRes.config };
+      if (oRes && Array.isArray(oRes.orders)) myOrders = oRes.orders.slice(0, 5);
+    } catch (e) {}
+
+    const inferUnit = d => {
+      const n = Number(d) || 365;
+      if (n === 30) return '月';
+      if (n === 90) return '季';
+      if (n === 180) return '半年';
+      if (n === 365) return '年';
+      if (n > 365 && n % 365 === 0) return `${n / 365}年`;
+      return `${n}天`;
+    };
+    const plans = (Array.isArray(billing.plans) && billing.plans.length)
+      ? billing.plans.map((p, idx) => ({
+        id: p.id || `plan_${idx}`,
+        name: p.name || `套餐 ${idx + 1}`,
+        price: Number(p.price) || 2980,
+        days: Math.max(1, Math.round(Number(p.days) || 365)),
+        unitLabel: p.unitLabel || inferUnit(p.days),
+        badge: p.badge || '',
+        desc: p.desc || ''
+      }))
+      : [
+        {
+          id: 'plan_std_year',
+          name: '标准独立品牌版',
+          price: Number(billing.standardPrice) || 2980,
+          days: 365,
+          unitLabel: '年',
+          badge: '推荐',
+          desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 10+42 交付驾驶舱'
+        },
+        {
+          id: 'plan_flg_year',
+          name: '旗舰私董交付版',
+          price: Number(billing.flagshipPrice) || 5980,
+          days: 365,
+          unitLabel: '年',
+          badge: '',
+          desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与高级获客雷达 · 1V1 上线陪跑'
+        }
+      ];
+    let selectedPlan = plans[0];
+    let payChannel = billing.wechatQrUrl ? '微信扫码' : (billing.alipayQrUrl ? '支付宝扫码' : (billing.bankInfo ? '对公转账' : '微信扫码'));
+    const now = new Date();
+    const pad2 = n => String(n).padStart(2, '0');
+    const orderNo = `ORD${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${String(Date.now()).slice(-5)}`;
+    const calcNextExpire = addDaysCount => {
+      const cur = new Date(String(tenant.expireTime || '').replace(/-/g, '/'));
+      const base = (!Number.isNaN(cur.getTime()) && cur > now) ? cur : now;
+      const target = new Date(base.getTime() + (Number(addDaysCount) || 365) * 86400000);
+      return `${target.getFullYear()}-${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}`;
+    };
+
+    const renderPayBox = () => {
+      const total = Math.round(selectedPlan.price * 100) / 100;
+      const nextExp = calcNextExpire(selectedPlan.days);
+      const qrArea = document.getElementById('upgPayContent');
+      const totalEl = document.getElementById('upgTotalAmount');
+      const daysEl = document.getElementById('upgSelectedDays');
+      if (totalEl) totalEl.textContent = `¥${total.toLocaleString()}`;
+      if (daysEl) daysEl.textContent = `转正后到期：${nextExp}（+${selectedPlan.days}天）`;
+      if (!qrArea) return;
+
+      if (payChannel === '微信扫码') {
+        qrArea.innerHTML = billing.wechatQrUrl
+          ? `<div style="text-align:center;">
+              <img src="${escapeHtml(billing.wechatQrUrl)}" style="width:176px;height:176px;object-fit:contain;border-radius:10px;background:#FFF;border:1px solid #E5D7C4;padding:6px;display:block;margin:0 auto 6px;" />
+              <div style="font-size:12px;color:#2e7d32;font-weight:700;">请使用微信扫码支付 ¥${total.toLocaleString()}</div>
+            </div>`
+          : `<div style="text-align:center;padding:22px 12px;color:#8c8176;font-size:12px;">平台暂未上传微信收款码，请联系顾问微信 <strong>${escapeHtml(billing.advisorWechat)}</strong> 获取收款码${isPlatformAdmin ? '（或去总控台「收款码配置」上传）' : ''}</div>`;
+      } else if (payChannel === '支付宝扫码') {
+        qrArea.innerHTML = billing.alipayQrUrl
+          ? `<div style="text-align:center;">
+              <img src="${escapeHtml(billing.alipayQrUrl)}" style="width:176px;height:176px;object-fit:contain;border-radius:10px;background:#FFF;border:1px solid #E5D7C4;padding:6px;display:block;margin:0 auto 6px;" />
+              <div style="font-size:12px;color:#1677ff;font-weight:700;">请使用支付宝扫码支付 ¥${total.toLocaleString()}</div>
+            </div>`
+          : `<div style="text-align:center;padding:22px 12px;color:#8c8176;font-size:12px;">平台暂未上传支付宝收款码，请切换微信扫码或联系顾问微信 <strong>${escapeHtml(billing.advisorWechat)}</strong></div>`;
+      } else {
+        qrArea.innerHTML = billing.bankInfo
+          ? `<div style="font-size:12.5px;color:#221D19;line-height:1.7;white-space:pre-line;background:#FFF;border:1px solid #E5D7C4;border-radius:8px;padding:10px 12px;">${escapeHtml(billing.bankInfo)}</div>
+             <div style="margin-top:8px;text-align:right;"><button type="button" class="btn btn-outline btn-sm" id="btnCopyBankInfo">复制对公账户</button></div>`
+          : `<div style="text-align:center;padding:22px 12px;color:#8c8176;font-size:12px;">暂未配置对公账户信息，请联系平台顾问微信 <strong>${escapeHtml(billing.advisorWechat)}</strong> 获取对公账号与开票资料。</div>`;
+        const cBtn = document.getElementById('btnCopyBankInfo');
+        if (cBtn) cBtn.onclick = () => copyText(billing.bankInfo, '已复制对公转账账户');
+      }
+    };
+
+    const statusBadge = st => {
+      if (st === 'approved') return '<span class="badge badge-done">已到账转正</span>';
+      if (st === 'rejected') return '<span class="badge badge-red">已驳回</span>';
+      return '<span class="badge badge-gold">待平台核验</span>';
+    };
+
+    openModal(
+      `立即订购 · 升级正式版（${tenant.studioName || tenant.tenantId}）`,
+      `
+        <div style="max-height:70vh;overflow-y:auto;padding-right:4px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:#FAF7F2;border:1px solid #EDE3D5;border-radius:10px;margin-bottom:12px;font-size:12px;color:#5c5249;">
+            <div>
+              <div>工作室：<strong>${escapeHtml(tenant.studioName || '')}</strong>（当前：${escapeHtml(tenant.plan || '体验试用版')} · 到期 ${escapeHtml(tenant.expireTime || '-')}）</div>
+              <div style="margin-top:3px;">本次订单编号：<strong style="color:#8D6238;">${escapeHtml(orderNo)}</strong> <button type="button" class="mini-icon-btn" id="btnCopyOrderNo" style="margin-left:4px;font-size:11px;">复制单号</button></div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div id="upgSelectedDays" style="font-size:11px;color:#8D6238;font-weight:600;">${escapeHtml(selectedPlan.name)} · 延长 ${selectedPlan.days} 天</div>
+              <div id="upgTotalAmount" style="font-size:20px;font-weight:800;color:#B83227;">¥${selectedPlan.price.toLocaleString()}</div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(${plans.length === 1 ? 1 : 2},1fr);gap:10px;margin-bottom:12px;">
+            ${plans.map((p, i) => `
+              <div class="js-upg-plan" data-id="${escapeHtml(p.id)}" style="cursor:pointer;padding:10px 12px;border-radius:10px;border:2px solid ${i === 0 ? '#8D6238' : '#E6DCCE'};background:${i === 0 ? '#FBF7F0' : '#FFFFFF'};position:relative;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <div style="font-size:13px;font-weight:700;color:#221D19;">${escapeHtml(p.name)}</div>
+                  ${p.badge ? `<span class="badge badge-gold" style="font-size:10px;padding:1px 6px;">${escapeHtml(p.badge)}</span>` : ''}
+                </div>
+                <div style="font-size:17px;font-weight:800;color:#8D6238;margin:4px 0 2px;">¥${p.price.toLocaleString()}<span style="font-size:11px;font-weight:400;color:#8c8176;"> / ${escapeHtml(p.unitLabel)}（${p.days}天）</span></div>
+                ${p.desc ? `<div style="font-size:11px;color:#7a6f64;line-height:1.45;margin-top:3px;">${escapeHtml(p.desc)}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+
+          <div style="border:1px solid #EDE3D5;border-radius:10px;padding:12px;background:#FBF9F5;margin-bottom:12px;">
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+              ${['微信扫码', '支付宝扫码', '对公转账'].map(ch => `
+                <button type="button" class="btn ${ch === payChannel ? 'btn-primary' : 'btn-outline'} btn-sm js-upg-ch" data-ch="${ch}" style="flex:1;">${ch}</button>
+              `).join('')}
+            </div>
+            <div id="upgPayContent"></div>
+            <div style="font-size:11.5px;color:#7a6f64;line-height:1.55;margin-top:8px;padding-top:8px;border-top:1px dashed #DFD3C2;">
+              ${escapeHtml(billing.notice || '')}
+              ${billing.advisorWechat ? `<div style="margin-top:3px;">平台顾问微信：<strong>${escapeHtml(billing.advisorWechat)}</strong>${billing.advisorPhone ? ` · 电话：<strong>${escapeHtml(billing.advisorPhone)}</strong>` : ''}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label class="form-label">付款备注 / 转账流水后四位（选填，便于平台秒核到账）</label>
+            <input id="upgPayerNote" class="form-control" placeholder="例如：已微信扫码付款，微信昵称张老师 / 转账单号尾号 8821" />
+          </div>
+
+          ${myOrders.length ? `
+            <div style="margin-top:8px;padding-top:8px;border-top:1px solid #EFE7DB;">
+              <div style="font-size:11.5px;font-weight:700;color:#5c5249;margin-bottom:5px;">本工作室订购记录（最近 ${myOrders.length} 条）</div>
+              <div style="max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;">
+                ${myOrders.map(o => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;padding:6px 8px;background:#FAF7F2;border-radius:6px;">
+                    <div>
+                      <strong>${escapeHtml(o.orderNo)}</strong> · ${escapeHtml(o.plan)}（${o.days || (o.years || 1) * 365}天 · ¥${Number(o.amount || 0).toLocaleString()}）
+                      <div style="font-size:10.5px;color:#8c8176;">${escapeHtml(o.createdAt || '')}${o.newExpireTime ? ` · 已延期至 ${escapeHtml(o.newExpireTime)}` : ''}${o.reviewRemark ? ` · ${escapeHtml(o.reviewRemark)}` : ''}</div>
+                    </div>
+                    ${statusBadge(o.status)}
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `,
+      (isPlatformAdmin
+        ? '<button class="btn btn-outline" id="mCancel">关闭</button><button class="btn btn-outline" id="mPlatformDirectUpgrade">平台代办：直接转正</button><button class="btn btn-primary" id="mSubmitUpgradeOrder">✅ 我已付款，提交核验</button>'
+        : '<button class="btn btn-outline" id="mCancel">稍后再说</button><button class="btn btn-primary" id="mSubmitUpgradeOrder">✅ 我已付款，提交核验</button>')
+    );
+
+    renderPayBox();
+
+    document.getElementById('btnCopyOrderNo').addEventListener('click', () => {
+      copyText(orderNo, `已复制订单号 ${orderNo}`);
+    });
+
+    document.querySelectorAll('.js-upg-plan').forEach(card => {
+      card.addEventListener('click', () => {
+        selectedPlan = plans.find(p => p.id === card.dataset.id) || plans[0];
+        document.querySelectorAll('.js-upg-plan').forEach(c => {
+          const active = c.dataset.id === selectedPlan.id;
+          c.style.borderColor = active ? '#8D6238' : '#E6DCCE';
+          c.style.background = active ? '#FBF7F0' : '#FFFFFF';
+        });
+        renderPayBox();
+      });
+    });
+
+    document.querySelectorAll('.js-upg-ch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        payChannel = btn.dataset.ch;
+        document.querySelectorAll('.js-upg-ch').forEach(b => {
+          const active = b.dataset.ch === payChannel;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-outline', !active);
+        });
+        renderPayBox();
+      });
+    });
+
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    document.getElementById('mSubmitUpgradeOrder').addEventListener('click', async () => {
+      const btn = document.getElementById('mSubmitUpgradeOrder');
+      btn.disabled = true;
+      btn.textContent = '提交中...';
+      try {
+        const res = await API.submitUpgradeOrder({
+          tenantId: tenant.tenantId,
+          orderNo,
+          planId: selectedPlan.id,
+          plan: selectedPlan.name,
+          days: selectedPlan.days,
+          unitLabel: selectedPlan.unitLabel,
+          amount: selectedPlan.price,
+          payChannel,
+          payerNote: (document.getElementById('upgPayerNote').value || '').trim()
+        });
+        closeModal();
+        showToast(`已提交付款核验（单号 ${(res && res.order && res.order.orderNo) || orderNo}），平台核实到账后将为您一键转正`);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '✅ 我已付款，提交核验';
+        showToast(err.message || '提交失败');
+      }
+    });
+
+    const directBtn = document.getElementById('mPlatformDirectUpgrade');
+    if (directBtn) {
+      directBtn.addEventListener('click', () => {
+        openRenewTenantModal({
+          ...tenant,
+          plan: selectedPlan.name
+        });
+      });
+    }
   }
 
   function openPromoPosterModal(opts = {}) {
