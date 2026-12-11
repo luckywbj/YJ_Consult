@@ -32,7 +32,7 @@
   <!-- 2. 嵌入式获客名片条 -->
   <view class="biz-card">
     <view class="bc-left">
-      <image class="bc-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
+      <image class="bc-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
       <view class="bc-info">
         <text class="bc-name">{{brochure.brandName}}</text>
         <text class="bc-tag">{{brochure.tagline}}</text>
@@ -52,7 +52,7 @@
 
   <!-- 4. 黑金品牌主视觉背书卡 -->
   <view class="brand-poster-card">
-    <image class="bp-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
+    <image class="bp-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
     <text class="bp-title">{{brochure.brandName}}</text>
     <text class="bp-sub">{{brochure.mentorTitle}}</text>
     <view class="bp-kpi-row">
@@ -85,7 +85,7 @@
 
   <!-- 6. 承接转化直达区 -->
   <view class="convert-card">
-    <text class="cc-title">{{brochure.isPlatform ? '想入驻臻言咨询或对接商业导师？' : '想进一步了解合作与实战案例？'}}</text>
+    <text class="cc-title">{{brochure.isPlatform ? '想入驻果石空间或对接商业导师？' : '想进一步了解合作与实战案例？'}}</text>
     <text class="cc-sub" wx:if="{{isPreview && !brochure.isPlatform}}">了解详情后可联系顾问，或点击进入该导师专属工作室查看完整方案与案例</text>
     <text class="cc-sub" wx:else>{{brochure.isPlatform ? '支持资深商业顾问 10 秒开通独立工作室，或浏览严选服务案例' : '点击下方按钮可直接浏览标杆客户转型战果，或预约 1V1 深度问诊'}}</text>
     <view class="cc-btns" wx:if="{{isPreview && !brochure.isPlatform}}">
@@ -109,7 +109,7 @@
   <view class="modal-mask" wx:if="{{wechatModalVisible}}" bindtap="closeWechatModal">
     <view class="modal-box" catchtap="preventBubble">
       <view class="wm-top">
-        <image class="wm-avatar" src="{{brochure.avatar || '/images/logo-zhenyan.png'}}" mode="aspectFill"></image>
+        <image class="wm-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
         <view class="wm-info">
           <text class="wm-name">{{brochure.mentorName}} · {{brochure.brandName}}</text>
           <text class="wm-title">{{brochure.mentorTitle}}</text>

@@ -78,8 +78,8 @@ App({
   },
 
   globalData: {
-    platformName: '臻言咨询',
-    platformSubtitle: 'ZHENYAN ADVISORY PLATFORM',
+    platformName: '果石空间',
+    platformSubtitle: 'GUOSHI SPACE PLATFORM',
     pendingTenantId: '',
     lastSyncAt: 0
   }

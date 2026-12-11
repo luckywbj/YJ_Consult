@@ -8,9 +8,9 @@
     <text class="scs-name">📍 {{siteConfig.navTitle || brand.navTitle}}</text>
   </view>
 
-  <!-- 品牌主标题（平台态展示臻言咨询 Logo，工作室态展示该导师白牌） -->
+  <!-- 品牌主标题（平台态展示果石空间 Logo，工作室态展示该导师白牌） -->
   <view class="brand-section">
-    <image class="brand-logo" wx:if="{{brand.isPlatformDefault}}" src="/images/logo-zhenyan.png" mode="aspectFill"></image>
+    <image class="brand-logo" wx:if="{{brand.isPlatformDefault}}" src="/images/guoshi-space-144x144.png" mode="aspectFill"></image>
     <text class="brand-title">{{brand.brandName}}</text>
     <text class="brand-subtitle">{{brand.brandSubtitle}}</text>
   </view>
@@ -47,20 +47,20 @@
   <!-- 电子宣传单与获客名片入口 -->
   <view class="brochure-entry-card" bindtap="goToBrochure" wx:if="{{(brand.isPlatformDefault || siteConfig.enabled !== false) && (brand.isPlatformDefault || siteConfig.homeModules.brochureBanner)}}">
     <view class="be-left">
-      <text class="be-badge">{{brand.isPlatformDefault ? '臻言咨询官方名片' : '工作室电子名片'}}</text>
-      <text class="be-title">📖 {{brand.isPlatformDefault ? '臻言咨询 · 平台电子宣传单' : ((siteConfig.navTitle || brand.navTitle) + ' · 简介宣传单')}}</text>
+      <text class="be-badge">{{brand.isPlatformDefault ? '果石空间官方名片' : '工作室电子名片'}}</text>
+      <text class="be-title">📖 {{brand.isPlatformDefault ? '果石空间 · 平台电子宣传单' : ((siteConfig.navTitle || brand.navTitle) + ' · 简介宣传单')}}</text>
       <text class="be-sub">含顾问联系名片与一键转发好友卡片</text>
     </view>
     <view class="be-btn">查看/转发 ›</view>
   </view>
 
   <!-- 实时进行中的咨询交付空间快捷入口（严格按登录身份 & 工作室隔离） -->
-  <!-- 情况1：当前处于臻言咨询平台广场（未进入具体工作室，仅浏览严选导师简介卡片） -->
+  <!-- 情况1：当前处于果石空间平台广场（未进入具体工作室，仅浏览严选导师简介卡片） -->
   <view class="active-portal-card" wx:if="{{brand.isPlatformDefault}}">
     <view class="portal-top">
       <view class="portal-badge-group">
         <text class="portal-live-dot">✦</text>
-        <text class="portal-badge-txt">臻言严选顾问团 · 资深商业导师名录</text>
+        <text class="portal-badge-txt">果石严选顾问团 · 资深商业导师名录</text>
       </view>
       <text class="portal-enter" bindtap="goToRegister">申请入驻 ›</text>
     </view>
@@ -209,7 +209,7 @@
         <view class="modal-close" bindtap="closeConsultModal">×</view>
       </view>
       <view class="modal-body">
-        <text class="modal-tip">请留下您的联系方式与企业现状，{{brand.isPlatformDefault ? '臻言咨询严选导师团队' : brand.mentorName + '团队'}}将在 24 小时内与您初步沟通并安排深度问诊。</text>
+        <text class="modal-tip">请留下您的联系方式与企业现状，{{brand.isPlatformDefault ? '果石空间严选导师团队' : brand.mentorName + '团队'}}将在 24 小时内与您初步沟通并安排深度问诊。</text>
         <picker
           wx:if="{{brand.isPlatformDefault && mentorPickerOptions.length > 0}}"
           range="{{mentorPickerOptions}}"

@@ -74,7 +74,7 @@ Page({
     const auth = consultStore.getAuthSession();
     const visibleProjects = consultStore.getVisibleProjects();
     const mentorsList = consultStore.getPublicMentors();
-    const mentorPickerOptions = ['由臻言平台顾问智能匹配'].concat(
+    const mentorPickerOptions = ['由果石空间顾问智能匹配'].concat(
       mentorsList.map(m => `${m.mentorName} · ${m.studioName}`)
     );
     const navTitle = (!brand.isPlatformDefault && siteConfig && siteConfig.navTitle)

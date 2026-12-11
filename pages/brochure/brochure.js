@@ -408,7 +408,7 @@ Page({
     return {
       title: updated.title,
       path,
-      imageUrl: updated.coverImage || updated.avatar || '/images/logo-zhenyan.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-144x144.png'
     };
   },
 
@@ -419,7 +419,7 @@ Page({
     return {
       title: updated.title,
       query: tid ? `tenantId=${encodeURIComponent(tid)}&share=1` : 'share=1',
-      imageUrl: updated.coverImage || updated.avatar || '/images/logo-zhenyan.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-144x144.png'
     };
   }
 });

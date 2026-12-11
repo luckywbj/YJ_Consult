@@ -67,7 +67,7 @@
 
   function renderForm(invite) {
     document.title = '注册 ' + invite.productTitle;
-    var crest = esc(String(invite.brandTitle || '臻').charAt(0));
+    var crest = esc(String(invite.brandTitle || '果').charAt(0));
     app.innerHTML =
       '<div class="brand-head">' +
       '<div class="brand-crest">' + crest + '</div>' +

@@ -1,7 +1,7 @@
 {
   "name": "consultApi",
   "version": "1.0.0",
-  "description": "臻言咨询多导师SaaS平台云开发核心接口",
+  "description": "果石空间多导师SaaS平台云开发核心接口",
   "main": "index.js",
   "dependencies": {
     "wx-server-sdk": "~2.6.3"

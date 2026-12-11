@@ -478,7 +478,7 @@ Page({
       const taskDone = taskKeys.filter(k => cockpitProg[k] && cockpitProg[k].status === 'done').length;
       const taskPct = taskKeys.length ? Math.round((taskDone / taskTotal) * 100) : Math.min(100, (Number(proj.currentStep) || 1) * 20);
       const displayName = maskName ? (String(proj.name || '学').slice(0, 1) + '总') : (proj.name || '学员');
-      const studioName = brand.brandName || brand.navTitle || '臻言咨询工作室';
+      const studioName = brand.brandName || brand.navTitle || '果石空间工作室';
       const summary = m.highlightSummary || `${displayName}（${proj.industry || '商业增长'}）已完成 ${sessions.length} 次 1 对 1 深度辅导，核心定位与成交闭环持续升级。`;
       const milestones = sessions.slice(-3).reverse().map(s => ({ title: `第 ${s.sessionNo || 1} 次：${s.title || '1V1 辅导'}`, date: String(s.date || '').slice(0, 10) }));
 

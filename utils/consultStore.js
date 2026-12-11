@@ -676,21 +676,21 @@ const INDUSTRY_PRESETS = {
 
 // ==================== 白牌化品牌配置读写接口 ====================
 
-// 臻言咨询平台通用中性门户配置（未进入具体工作室 / 导师退出登录后展示，不含任何特定导师个人品牌）
+// 果石空间平台通用中性门户配置（未进入具体工作室 / 导师退出登录后展示，不含任何特定导师个人品牌）
 const PLATFORM_DEFAULT_BRAND = {
   isPlatformDefault: true,
   presetKey: 'platform',
-  logo: '/images/logo-zhenyan.png',
-  navTitle: '臻言咨询',
-  brandName: '臻 言 咨 询',
-  brandSubtitle: 'ZHENYAN BUSINESS ADVISORY PLATFORM',
+  logo: '/images/guoshi-space-144x144.png',
+  navTitle: '果石空间',
+  brandName: '果 石 空 间',
+  brandSubtitle: 'GUOSHI SPACE ADVISORY PLATFORM',
   mission: '汇聚严选商业导师，为企业提供专业、可落地的数字化咨询交付系统',
   vision: '一个账号拥有独立工作室 · 咨询过程留档 · 交付成果可追踪',
   philosophy: '每位导师都是独立咨询空间 · 客户商业机密严格一对一隔离',
-  mentorName: '臻言严选导师团',
-  mentorBadge: '臻言咨询官方平台',
+  mentorName: '果石严选导师团',
+  mentorBadge: '果石空间官方平台',
   mentorTitle: '支持商业策略 / 财税股权 / 美业连锁等专业咨询团队入驻',
-  mentorMotto: '“无需自建服务器与小程序，10秒开通属于你的臻言独立咨询工作室。”',
+  mentorMotto: '“无需自建服务器与小程序，10秒开通属于你的果石空间独立咨询工作室。”',
   stat1Num: '1个账号',
   stat1Tag: '拥有独立咨询系统',
   stat2Num: '100%',
@@ -2695,24 +2695,24 @@ function buildDefaultBrochure(tenantId) {
     return {
       isPlatform: true,
       tenantId: '',
-      title: '臻言咨询 · 商业顾问与企业交付协同平台',
-      author: '臻言咨询官方平台',
+      title: '果石空间 · 商业顾问与企业交付协同平台',
+      author: '果石空间官方平台',
       publishDate: '2026-11-27',
       views: 2486,
       shares: 427,
-      greeting: 'Hello，欢迎了解臻言咨询——汇聚严选实战商业导师，为成长型企业与创始人提供专业咨询与交付服务。',
-      brandName: '臻言咨询',
-      mentorName: '臻言严选导师团',
+      greeting: 'Hello，欢迎了解果石空间——汇聚严选实战商业导师，为成长型企业与创始人提供专业咨询与交付服务。',
+      brandName: '果石空间',
+      mentorName: '果石严选导师团',
       mentorTitle: '严选商业策略 / 财税股权 / 美业连锁多领域顾问',
       tagline: '严选实战导师入驻 · 一客一档全闭环咨询交付',
-      avatar: '/images/logo-zhenyan.png',
+      avatar: '/images/guoshi-space-144x144.png',
       phone: '400-880-6699',
       wechat: 'zhenyan_advisory',
       wechatNote: '添加平台客服微信，为您匹配对应赛道实战导师或办理导师入驻',
       sections: [
         {
-          heading: '一、关于臻言咨询',
-          content: '臻言咨询是面向企业主、实体连锁及知识商业创始人的商业顾问服务平台，汇聚商业模式操盘、财税股权、高端美业等多赛道严选导师，帮助企业打造高价值产品体系与可复制成交模型。'
+          heading: '一、关于果石空间',
+          content: '果石空间是面向企业主、实体连锁及知识商业创始人的商业顾问服务平台，汇聚商业模式操盘、财税股权、高端美业等多赛道严选导师，帮助企业打造高价值产品体系与可复制成交模型。'
         },
         {
           heading: '二、五大闭环交付标准',
@@ -2724,7 +2724,7 @@ function buildDefaultBrochure(tenantId) {
         },
         {
           heading: '四、欢迎咨询导师入驻',
-          content: '在细分赛道具备成熟方法论与交付能力的资深顾问、私董导师，无需自建服务器或开发小程序，10 秒即可在臻言平台开通独立工作室门户与客户交付工作台。'
+          content: '在细分赛道具备成熟方法论与交付能力的资深顾问、私董导师，无需自建服务器或开发小程序，10 秒即可在果石空间开通独立工作室门户与客户交付工作台。'
         }
       ]
     };
@@ -2759,7 +2759,7 @@ function buildDefaultBrochure(tenantId) {
       },
       {
         heading: '三、标准五步交付闭环',
-        content: '依托臻言咨询平台标准化交付底座，全流程留档每次 1V1 深度问诊诊断、落地方案与课后执行打卡，客户可对每次咨询进行评分与反馈，确保交付效果持续可见。'
+        content: '依托果石空间平台标准化交付底座，全流程留档每次 1V1 深度问诊诊断、落地方案与课后执行打卡，客户可对每次咨询进行评分与反馈，确保交付效果持续可见。'
       },
       {
         heading: '四、合作与预约方式',

@@ -55,14 +55,14 @@
 
   <!-- 当前访问的工作室 -->
   <view class="studio-strip" wx:if="{{brand.isPlatformDefault || mineConfig.showStudioStrip !== false}}">
-    <text class="ss-txt">{{brand.isPlatformDefault ? '当前位置：臻言咨询平台广场' : ('当前门户：' + (siteConfig.navTitle || brand.navTitle))}}</text>
-    <text class="ss-open" bindtap="goToRegister" wx:if="{{brand.isPlatformDefault}}">入驻臻言 ›</text>
+    <text class="ss-txt">{{brand.isPlatformDefault ? '当前位置：果石空间平台广场' : ('当前门户：' + (siteConfig.navTitle || brand.navTitle))}}</text>
+    <text class="ss-open" bindtap="goToRegister" wx:if="{{brand.isPlatformDefault}}">入驻果石空间 ›</text>
   </view>
 
   <!-- 我的咨询项目与交付空间（平台态展示双端快捷指引；导师端移除客户项目档案列表，仅保留签约客户专属交付空间） -->
   <view class="section-block luxury-card" wx:if="{{brand.isPlatformDefault || auth.role === 'client'}}">
     <view class="block-header">
-      <text class="block-title">{{brand.isPlatformDefault ? '臻言咨询 · 双端快捷指引' : '我的专属咨询交付空间'}}</text>
+      <text class="block-title">{{brand.isPlatformDefault ? '果石空间 · 双端快捷指引' : '我的专属咨询交付空间'}}</text>
       <text class="record-count" wx:if="{{auth.role === 'client'}}">共 {{appointments.length}} 个项目</text>
     </view>
 
@@ -167,7 +167,7 @@
     <view class="menu-row" bindtap="goToRegister" wx:if="{{brand.isPlatformDefault}}">
       <view class="menu-left">
         <text class="menu-icon">✨</text>
-        <text class="menu-label">入驻臻言咨询（开通工作室）</text>
+        <text class="menu-label">入驻果石空间（开通工作室）</text>
       </view>
       <view class="menu-right">
         <text class="menu-val">{{trialDays}}天免费试用</text>
@@ -180,7 +180,7 @@
     <view class="menu-row" bindtap="goToPlatform" wx:if="{{brand.isPlatformDefault}}">
       <view class="menu-left">
         <text class="menu-icon">🏛️</text>
-        <text class="menu-label">臻言平台总控台（平台方专用）</text>
+        <text class="menu-label">果石空间总控台（平台方专用）</text>
       </view>
       <view class="menu-right">
         <text class="menu-val">开号 / 续费</text>
@@ -244,7 +244,7 @@
 
   <!-- 版权信息 -->
   <view class="copyright-bar">
-    <text>{{brand.isPlatformDefault ? '臻言咨询 · 商业顾问服务平台' : ((siteConfig.navTitle || brand.navTitle) + ' · 专属顾问服务门户')}}</text>
+    <text>{{brand.isPlatformDefault ? '果石空间 · 商业顾问服务平台' : ((siteConfig.navTitle || brand.navTitle) + ' · 专属顾问服务门户')}}</text>
     <text class="copyright-en">{{brand.brandSubtitle}} © 2026</text>
   </view>
 

@@ -1,5 +1,5 @@
 // cloudfunctions/consultApi/index.js
-// 臻言咨询 · 多导师 SaaS 平台云开发核心接口
+// 果石空间 · 多导师 SaaS 平台云开发核心接口
 // 支持：小程序 wx.cloud.callFunction 内调 / CloudBase HTTP 触发器 / 微信官方 API 代理
 const crypto = require('crypto');
 const cloud = require('wx-server-sdk');
@@ -291,7 +291,7 @@ function spacedTitle(name) {
 }
 
 function buildDefaultBrandForTenant(tenant) {
-  const name = (tenant && tenant.studioName) || '臻言咨询入驻工作室';
+  const name = (tenant && tenant.studioName) || '果石空间入驻工作室';
   const mentor = (tenant && tenant.mentorName) || '首席导师';
   return {
     presetKey: (tenant && tenant.presetKey) || 'yanjie',
@@ -1675,7 +1675,7 @@ async function handlePcLogin(payload) {
     const user = {
       userId: 'PLATFORM-ROOT',
       username: 'platform',
-      name: '臻言平台总控官',
+      name: '果石空间总控官',
       title: 'SaaS 平台超级管理员',
       role: 'platform',
       tenantId: ''
@@ -3776,7 +3776,7 @@ async function handlePcCreateInvite(payload, auth) {
     code,
     salesName,
     salesPhone: String(payload.salesPhone || '').trim(),
-    brandTitle: String(payload.brandTitle || '臻言咨询').trim() || '臻言咨询',
+    brandTitle: String(payload.brandTitle || '果石空间').trim() || '果石空间',
     productTitle: String(payload.productTitle || 'CEO驾驶舱').trim() || 'CEO驾驶舱',
     plan: String(payload.plan || '标准独立品牌版').trim() || '标准独立品牌版',
     days,

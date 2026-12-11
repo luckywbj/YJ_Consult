@@ -1,5 +1,5 @@
 // pc-web/js/workflowTemplate.js
-// 臻言咨询 SaaS 平台标准交付母版：《IP实战陪跑营运营与驾驶舱交付流程》（10步运营线 + 12大板块42节点）
+// 果石空间 SaaS 平台标准交付母版：《IP实战陪跑营运营与驾驶舱交付流程》（10步运营线 + 12大板块42节点）
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory();
@@ -738,7 +738,7 @@
     const st = studio || {};
     const today = new Date();
     const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const studioName = st.studioName || '臻言咨询';
+    const studioName = st.studioName || '果石空间';
     const mentorName = st.mentorName || (p.consultant ? String(p.consultant).split('·')[0].trim() : '首席导师');
     return String(template || '')
       .replace(/\{\{studio\}\}/g, studioName)

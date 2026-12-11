@@ -445,7 +445,7 @@
     var H = 480;
     var FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
     var BLUE = '#7b97dc';
-    var brandTitle = opts.brandTitle || '臻言咨询';
+    var brandTitle = opts.brandTitle || '果石空间';
     var productTitle = opts.productTitle || 'CEO驾驶舱';
     var inviteUrl = opts.inviteUrl || '';
 

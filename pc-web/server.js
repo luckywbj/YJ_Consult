@@ -1,5 +1,5 @@
 // pc-web/server.js
-// 臻言咨询多导师 SaaS 平台：零依赖静态服务 + 微信官方云函数代理（tcb/invokecloudfunction）
+// 果石空间多导师 SaaS 平台：零依赖静态服务 + 微信官方云函数代理（tcb/invokecloudfunction）
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
@@ -525,7 +525,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`臻言咨询 SaaS 平台 PC 端已启动: http://127.0.0.1:${PORT}`);
+  console.log(`果石空间 SaaS 平台 PC 端已启动: http://127.0.0.1:${PORT}`);
   if (isProxyConfigured()) {
     console.log(`☁️ 微信云开发官方 API 代理已就绪 (/api/cloud -> AppID ${WX_APP_ID} / Env ${WX_CLOUD_ENV})`);
   } else {

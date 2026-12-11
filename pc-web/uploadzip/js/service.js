@@ -1440,7 +1440,7 @@
       openModal(
         '导入平台标准服务流程',
         `
-          <div style="font-size:13px;color:#5c5249;margin-bottom:14px;">选择一套臻言标准交付母版追加到当前产品结构中：</div>
+          <div style="font-size:13px;color:#5c5249;margin-bottom:14px;">选择一套果石标准交付母版追加到当前产品结构中：</div>
           <div style="display:flex;flex-direction:column;gap:10px;">
             <button type="button" class="btn btn-outline" id="imp5Step" style="justify-content:space-between;"><span>1. 5步商业顾问全案交付线（资质初筛 → 复盘迭代）</span><span class="badge badge-gold">5 阶段</span></button>
             <button type="button" class="btn btn-outline" id="imp12Mod" style="justify-content:space-between;"><span>2. 12大驾驶舱板块陪跑母版 (${WF.getAllCockpitTasks().length} 个节点)</span><span class="badge badge-gold">12 阶段</span></button>
@@ -2656,7 +2656,7 @@
 
     c.fillStyle = theme.accent;
     c.font = `600 22px ${fontSans}`;
-    c.fillText(`✦ ${cfg.studioName || '臻言咨询工作室'}`, PAD + 32, y + 48);
+    c.fillText(`✦ ${cfg.studioName || '果石空间工作室'}`, PAD + 32, y + 48);
 
     c.textAlign = 'right';
     c.fillStyle = theme.muted;
@@ -2831,7 +2831,7 @@
 
       c.fillStyle = '#FFF7EC';
       c.font = `700 28px ${fontSans}`;
-      c.fillText(cfg.studioName || '臻言咨询工作室', PAD, y + 66);
+      c.fillText(cfg.studioName || '果石空间工作室', PAD, y + 66);
 
       c.fillStyle = '#E2B678';
       c.font = `500 21px ${fontSans}`;
@@ -2845,7 +2845,7 @@
       c.textAlign = 'center';
       c.fillStyle = theme.muted;
       c.font = `400 18px ${fontSans}`;
-      c.fillText(`${cfg.studioName || '臻言咨询'} · 阶段复盘战报`, W / 2, y + 36);
+      c.fillText(`${cfg.studioName || '果石空间'} · 阶段复盘战报`, W / 2, y + 36);
       c.textAlign = 'left';
     }
   }
@@ -2856,7 +2856,7 @@
     const stats = WF.calcProjectStats(proj);
     const tenant = state.studioData.tenant || {};
     const brand = state.studioData.brandConfig || tenant.brandConfig || {};
-    const studioName = brand.brandName || tenant.studioName || '臻言咨询工作室';
+    const studioName = brand.brandName || tenant.studioName || '果石空间工作室';
     const mentorName = brand.mentorName || tenant.mentorName || proj.ownerName || '首席导师';
     const contactText = brand.wechat ? `微信：${brand.wechat}` : (brand.phone ? `电话：${brand.phone}` : '');
     const m = proj.metrics || {};

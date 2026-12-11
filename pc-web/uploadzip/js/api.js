@@ -1,5 +1,5 @@
 // pc-web/js/api.js
-// 臻言咨询 SaaS 平台双模适配器（CloudBase HTTP / 官方 API 代理 + 本地多租户演示模式）
+// 果石空间 SaaS 平台双模适配器（CloudBase HTTP / 官方 API 代理 + 本地多租户演示模式）
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./workflowTemplate'));
@@ -886,7 +886,7 @@
         code: 'INV2026DEMO',
         salesName: '林销售',
         salesPhone: '',
-        brandTitle: '臻言咨询',
+        brandTitle: '果石空间',
         productTitle: 'CEO驾驶舱',
         plan: '标准独立品牌版',
         days: 365,
@@ -1148,7 +1148,7 @@
     if (cleanType === 'platform') {
       if (cleanUser && cleanUser.toLowerCase() !== 'platform') return { ok: false, msg: '平台超管账号应为 platform' };
       if (cleanPass !== '9999') return { ok: false, msg: '平台口令错误' };
-      const user = { userId: 'PLATFORM-ROOT', username: 'platform', name: '臻言平台总控官', title: 'SaaS 平台超级管理员', role: 'platform', tenantId: '' };
+      const user = { userId: 'PLATFORM-ROOT', username: 'platform', name: '果石空间总控官', title: 'SaaS 平台超级管理员', role: 'platform', tenantId: '' };
       const sess = { mode: 'demo', token: 'demo_platform', user, tenant: null };
       setSession(sess);
       return { ok: true, session: sess };
@@ -2468,7 +2468,7 @@
       code,
       salesName,
       salesPhone: String(payload.salesPhone || '').trim(),
-      brandTitle: String(payload.brandTitle || '臻言咨询').trim() || '臻言咨询',
+      brandTitle: String(payload.brandTitle || '果石空间').trim() || '果石空间',
       productTitle: String(payload.productTitle || 'CEO驾驶舱').trim() || 'CEO驾驶舱',
       plan: String(payload.plan || '标准独立品牌版').trim() || '标准独立品牌版',
       days: Math.max(1, Math.floor(Number(payload.days) || 365)),

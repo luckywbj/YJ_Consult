@@ -1,5 +1,5 @@
 // pc-web/js/app.js
-// 臻言咨询多导师 SaaS 平台 PC 端主控制器
+// 果石空间多导师 SaaS 平台 PC 端主控制器
 (function () {
   const WF = window.YZWorkflow;
   const API = window.YZApi;
@@ -321,7 +321,7 @@
     const tenant = state.studioData.tenant || {};
 
     document.getElementById('topbarUserChip').textContent = user.name ? `${user.name} · ${user.title || ''}` : '未登录';
-    document.getElementById('sbBrandTitle').textContent = platformMode ? '臻 言 平 台' : (tenant.studioName || '导师工作室');
+    document.getElementById('sbBrandTitle').textContent = platformMode ? '果 石 空 间' : (tenant.studioName || '导师工作室');
     document.getElementById('sbBrandSub').textContent = platformMode ? 'SaaS 平台总控中心' : '一导师一独立交付后台';
 
     const inspectBanner = document.getElementById('inspectBanner');
@@ -359,7 +359,7 @@
       primaryBtn.textContent = '+ 开通新工作室';
       primaryBtn.onclick = openCreateTenantModal;
       const titleMap = {
-        platform_overview: '臻言咨询 · 平台总控台大盘',
+        platform_overview: '果石空间 · 平台总控台大盘',
         platform_invites: '销售邀请码与导师扫码入驻海报',
         platform_templates: '平台标准交付流程母版（10步运营 + 12大板块）',
         settings: '微信云开发连接与部署设置'
@@ -379,7 +379,7 @@
         };
         primaryRail.classList.remove('hidden');
         primaryRail.innerHTML = `
-          <div class="pr-logo" title="${escapeHtml(tenant.studioName || '臻言咨询')}">臻</div>
+          <div class="pr-logo" title="${escapeHtml(tenant.studioName || '果石空间')}">果</div>
           <div class="pr-list">
             <button type="button" class="pr-btn ${state.studioModule === 'acquisition' ? 'active' : ''}" data-module="acquisition">
               ${railSvg.acq}<span>获客</span>
@@ -1229,7 +1229,7 @@
         <div class="two-col-grid">
           <div class="form-group"><label class="form-label">销售姓名 *</label><input id="ciSales" class="form-control" placeholder="如：林销售" /></div>
           <div class="form-group"><label class="form-label">销售手机（选填）</label><input id="ciSalesPhone" class="form-control" placeholder="便于导师联系" /></div>
-          <div class="form-group"><label class="form-label">海报品牌名</label><input id="ciBrand" class="form-control" value="臻言咨询" /></div>
+          <div class="form-group"><label class="form-label">海报品牌名</label><input id="ciBrand" class="form-control" value="果石空间" /></div>
           <div class="form-group"><label class="form-label">邀请加入的产品名</label><input id="ciProduct" class="form-control" value="CEO驾驶舱" /></div>
           <div class="form-group"><label class="form-label">开通套餐</label><select id="ciPlan" class="form-control">${INVITE_PLAN_OPTIONS.map(p => `<option value="${p}">${p}</option>`).join('')}</select></div>
           <div class="form-group"><label class="form-label">工作室有效天数</label><input id="ciDays" class="form-control" type="number" value="365" /></div>
@@ -1319,7 +1319,7 @@
     container.innerHTML = `
       <div class="card" style="margin-bottom:18px;">
         <h3 style="font-size:16px;margin-bottom:8px;">平台标准交付流程母版 · 线一：10 步运营录取与把关线</h3>
-        <p style="font-size:12px;color:#7a6f64;margin-bottom:12px;">新导师入驻「臻言咨询」后即刻继承这套经过验证的陪跑营运营 SOP，系统自动将其中的 <code>{{studio}}</code> 和 <code>{{mentor}}</code> 替换为该工作室信息。</p>
+        <p style="font-size:12px;color:#7a6f64;margin-bottom:12px;">新导师入驻「果石空间」后即刻继承这套经过验证的陪跑营运营 SOP，系统自动将其中的 <code>{{studio}}</code> 和 <code>{{mentor}}</code> 替换为该工作室信息。</p>
         <div class="two-col-grid">
           ${WF.PIPELINE_STAGES.map(s => `
             <div class="pipe-box">
@@ -1545,7 +1545,7 @@
     document.getElementById('btnCopyClientPass').addEventListener('click', () => {
       const studio = state.studioData.tenant || {};
       const pass = (state.studioData.clientPasswords || {})[proj.phone] || proj.phone.slice(-6);
-      copyText(`【${studio.studioName || '臻言咨询'}】专属交付空间账号\n登录手机号：${proj.phone}\n登录密码：${pass}\n专属小程序入口：/pages/index/index?tenantId=${studio.tenantId || ''}`, '账号密码与专属入口已复制');
+      copyText(`【${studio.studioName || '果石空间'}】专属交付空间账号\n登录手机号：${proj.phone}\n登录密码：${pass}\n专属小程序入口：/pages/index/index?tenantId=${studio.tenantId || ''}`, '账号密码与专属入口已复制');
     });
     document.getElementById('btnStageReport').addEventListener('click', () => {
       if (window.YZService && window.YZService.openStageReportModal) window.YZService.openStageReportModal(proj, moduleCtx());
@@ -3765,7 +3765,7 @@
 
   function openPromoPosterModal(opts = {}) {
     const tenant = state.studioData.tenant || {};
-    const brandTitle = opts.brandTitle || tenant.studioName || '臻言咨询';
+    const brandTitle = opts.brandTitle || tenant.studioName || '果石空间';
     const subtitleText = opts.subtitleText || `邀请您体验【${opts.productTitle || '精选内容'}】`;
     const url = opts.url || '';
     const footerText = opts.footerText || '';
@@ -4140,7 +4140,7 @@
     const m = proj.metrics || {};
     document.getElementById('printReportArea').innerHTML = `
       <div style="border-bottom:2px solid #8d6238;padding-bottom:12px;margin-bottom:16px;">
-        <h1 style="font-size:22px;">${escapeHtml(studio.studioName || '臻言咨询')} · 学员阶段交付汇报</h1>
+        <h1 style="font-size:22px;">${escapeHtml(studio.studioName || '果石空间')} · 学员阶段交付汇报</h1>
         <p style="font-size:13px;color:#666;">学员：${escapeHtml(proj.name)} ｜ 行业：${escapeHtml(proj.industry)} ｜ 日期：${new Date().toISOString().slice(0, 10)}</p>
       </div>
       <p style="font-size:13px;margin-bottom:12px;">当前闭环阶段：<strong>${escapeHtml(proj.stepName)}</strong> ｜ 运营线：${stats.pipeDone}/${stats.pipeTotal} ｜ 12板块驾驶舱：${stats.taskDone}/${stats.taskTotal} (${stats.taskPercent}%)</p>

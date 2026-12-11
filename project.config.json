@@ -1,5 +1,5 @@
 {
-  "description": "臻言咨询 · 商业咨询与导师交付平台",
+  "description": "果石空间 · 商业咨询与导师交付平台",
   "setting": {
     "urlCheck": false,
     "es6": true,
@@ -27,7 +27,7 @@
   "cloudfunctionRoot": "cloudfunctions/",
   "libVersion": "3.3.4",
   "appid": "wx3aa3136395317b1f",
-  "projectname": "zhenyan-consulting",
+  "projectname": "guoshi-space",
   "simulatorPluginLibVersion": {},
   "packOptions": {
     "ignore": [

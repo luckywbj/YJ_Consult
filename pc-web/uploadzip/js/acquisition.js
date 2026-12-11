@@ -688,7 +688,7 @@
               </div>
             `).join('') : '<div class="mp-empty-hint" style="padding:26px 0;">没有更多数据了</div>'}
 
-            <div class="mp-tech-footer">臻言咨询提供技术支持</div>
+            <div class="mp-tech-footer">果石空间提供技术支持</div>
             <button type="button" class="mp-case-fab js-pv-case-fab" title="客户提交案例入口">+</button>
           </div>
         `;
@@ -896,7 +896,7 @@
               <button type="button" class="mp-learn-tab ${learnTab === 'circle' ? 'active' : ''} js-pv-learn-tab" data-ltab="circle">${escapeHtml(ciCfg.moduleTitle || '我的圈子')}</button>
             </div>
             ${learnInner}
-            <div class="mp-tech-footer">臻言咨询提供技术支持</div>
+            <div class="mp-tech-footer">果石空间提供技术支持</div>
           </div>
         `;
       }
@@ -922,7 +922,7 @@
           ${mc.showStudioStrip !== false ? `
             <div class="mp-mine-strip">
               <span style="font-weight:600;">当前门户：${escapeHtml(draft.navTitle || '岩姐咨询')}</span>
-              <span style="color:var(--pv-accent);font-weight:600;">返回臻言广场 ›</span>
+              <span style="color:var(--pv-accent);font-weight:600;">返回果石广场 ›</span>
             </div>
           ` : ''}
         </div>
@@ -971,11 +971,11 @@
           </div>
           ${mc.showPlatformEntries !== false ? `
             <div class="mp-menu-row">
-              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">✨ 入驻臻言咨询（开通工作室）</span>
+              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">✨ 入驻果石空间（开通工作室）</span>
               <span style="font-size:12px;color:var(--pv-accent);">14天免费试用 <span style="color:#C0B7AC;">›</span></span>
             </div>
             <div class="mp-menu-row">
-              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">🏛️ 臻言平台总控台（平台方专用）</span>
+              <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">🏛️ 果石空间总控台（平台方专用）</span>
               <span style="font-size:12px;color:var(--pv-accent);">开号 / 续费 <span style="color:#C0B7AC;">›</span></span>
             </div>
           ` : ''}
@@ -1001,7 +1001,7 @@
             </div>
           ` : ''}
           <div class="mp-copyright">
-            <div>${escapeHtml(draft.navTitle || '岩姐咨询')} · 臻言咨询入驻工作室</div>
+            <div>${escapeHtml(draft.navTitle || '岩姐咨询')} · 果石空间入驻工作室</div>
             <div style="letter-spacing:1px;margin-top:2px;">${escapeHtml(bp.brandSubtitle || 'PRIVATE CONSULTING STUDIO')} © 2026</div>
           </div>
         </div>
@@ -1612,7 +1612,7 @@
           <div class="form-group"><label class="form-label">官方微信咨询微信号</label><input id="siteWechat" class="form-control" value="${escapeHtml(draft.brandPatch.wechat)}" /></div>
           <div class="form-group"><label class="form-label">VIP 咨询专线号码</label><input id="sitePhone" class="form-control" value="${escapeHtml(draft.brandPatch.phone)}" /></div>
           <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#faf7f1;border-radius:8px;margin-bottom:14px;">
-            <span style="font-size:12.5px;font-weight:600;">显示臻言入驻与总控台入口</span>
+            <span style="font-size:12.5px;font-weight:600;">显示果石空间入驻与总控台入口</span>
             <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showPlatformEntries" ${mc.showPlatformEntries !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
