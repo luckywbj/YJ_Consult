@@ -4061,9 +4061,9 @@
       `
         <div class="form-group"><label class="form-label">文档标题 *</label><input id="dlT" class="form-control" placeholder="例如：《高客单销售话术与黑卡产品全案》" /></div>
         <div class="form-group" style="background:#faf7f1;border:1px dashed #c69c63;padding:12px;border-radius:8px;">
-          <label class="form-label">上传本地附件（PDF / Word / PPT / Excel / 图片，15MB内）</label>
+          <label class="form-label">上传本地附件（文档/图片 ≤50MB，音视频 MP4/MP3/M4A ≤200MB，云存储直传）</label>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="file" id="dlFileInput" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg" style="font-size:12px;flex:1;" />
+            <input type="file" id="dlFileInput" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp,.mp4,.mov,.mp3,.m4a,.wav" style="font-size:12px;flex:1;" />
             <span id="dlUploadStatus" style="font-size:12px;color:#8d6238;font-weight:600;"></span>
           </div>
         </div>
@@ -4084,12 +4084,19 @@
     fileInput.addEventListener('change', async () => {
       const f = fileInput.files && fileInput.files[0];
       if (!f) return;
+      const maxBytes = typeof API.getMaxUploadBytes === 'function' ? API.getMaxUploadBytes(f.name) : (50 * 1024 * 1024);
+      if (f.size > maxBytes) {
+        const mb = Math.round(maxBytes / (1024 * 1024));
+        showToast(`单文件不能超过 ${mb}MB`);
+        fileInput.value = '';
+        return;
+      }
       saveBtn.disabled = true;
-      statusEl.textContent = '上传中...';
+      statusEl.textContent = '申请直传中...';
       try {
         const upRes = await API.uploadDeliverableFile(getActiveTenantId(), proj.id, f, (p) => {
           const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
-          statusEl.textContent = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+          statusEl.textContent = pct >= 100 ? '保存链接中...' : `直传中 ${pct}%`;
         });
         uploadedMeta = {
           fileName: upRes.fileName || f.name,

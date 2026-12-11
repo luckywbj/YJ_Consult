@@ -48,7 +48,8 @@
     if (b <= 0) return '-';
     if (b < 1024) return `${b} B`;
     if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }
 
   function fileExtBadge(fileName) {
@@ -60,7 +61,19 @@
     if (ext === 'ppt' || ext === 'pptx') return 'PPT';
     if (ext === 'xls' || ext === 'xlsx') return 'EXCEL';
     if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'IMG';
+    if (['mp4', 'mov', 'm4v', 'webm'].includes(ext)) return 'VIDEO';
+    if (['mp3', 'm4a', 'wav', 'aac'].includes(ext)) return 'AUDIO';
     return ext ? ext.toUpperCase() : 'FILE';
+  }
+
+  function validateUploadFileClient(f) {
+    if (!f) return { ok: false, msg: '请选择文件' };
+    const isMedia = /\.(mp4|mov|m4v|webm|mp3|m4a|wav|aac)(\?|#|$)/i.test(String(f.name || ''));
+    const maxBytes = isMedia ? 200 * 1024 * 1024 : 50 * 1024 * 1024;
+    if (f.size > maxBytes) {
+      return { ok: false, msg: isMedia ? '音视频单文件不能超过 200MB' : '文档与图片单文件不能超过 50MB', isMedia };
+    }
+    return { ok: true, isMedia, maxBytes };
   }
 
   async function openPcAttachmentFile(att, ctx) {
@@ -1517,12 +1530,12 @@
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                 <div>
                   <strong style="font-size:13px;color:#241e1a;">📎 本节课件 / 模板文档附件 (${(curPair.node.attachments || []).length})</strong>
-                  <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">支持 PDF / Word / PPT / Excel / TXT / 图片（≤15MB，自动分片上传），学员可在小程序学习页在线打开</div>
+                  <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">支持 PDF / Word / PPT / Excel / TXT / 图片（≤50MB）及 MP4 / MP3 / M4A 音视频（≤200MB），云存储直传，学员可在小程序直接打开或播放</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-outline btn-sm" id="btnNdPickLibrary">📂 从资料库挑选</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="btnNdUploadAtt">📤 上传文档</button>
-                  <input type="file" id="ndAttFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg" style="display:none;" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btnNdUploadAtt">📤 上传课件/音视频</button>
+                  <input type="file" id="ndAttFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp,.mp4,.mov,.mp3,.m4a,.wav" style="display:none;" />
                 </div>
               </div>
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#5c5249;margin-bottom:8px;cursor:pointer;">
@@ -1637,18 +1650,20 @@
         attFileInp.addEventListener('change', async () => {
           const f = attFileInp.files && attFileInp.files[0];
           if (!f) return;
-          if (f.size > 15 * 1024 * 1024) {
-            showToast('单文件不能超过 15MB');
+          const chk = validateUploadFileClient(f);
+          if (!chk.ok) {
+            showToast(chk.msg);
             return;
           }
           uploadAttBtn.disabled = true;
-          uploadAttBtn.textContent = '上传中...';
+          uploadAttBtn.textContent = '申请直传中...';
           try {
             const tid = ctx.getActiveTenantId();
             const up = await API.uploadDeliverableFile(tid, 'course_' + draft.id, f, (p) => {
               const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
-              uploadAttBtn.textContent = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+              uploadAttBtn.textContent = pct >= 100 ? '保存链接中...' : `直传中 ${pct}%`;
             });
+            if (up && up.storageUsage) state.studioData.storageUsage = up.storageUsage;
             if (!up || !up.ok) throw new Error((up && up.msg) || '上传失败');
             if (!Array.isArray(nd.attachments)) nd.attachments = [];
             const attItem = {
@@ -3364,7 +3379,55 @@
   }
 
   // ==================== 5. 服务内容：工作室公共资料库 ====================
-  const LIBRARY_CATEGORIES = ['全案模板', '成交话术', '运营SOP', '表格工具', '案例PPT', '课件资料'];
+  const LIBRARY_CATEGORIES = ['全案模板', '成交话术', '运营SOP', '表格工具', '案例PPT', '课件资料', '音视频课'];
+
+  function resolveStudioStorageUsage(state) {
+    if (state && state.studioData && state.studioData.storageUsage) {
+      return state.studioData.storageUsage;
+    }
+    const docs = (state && state.studioData && state.studioData.libraryDocs) || [];
+    const seen = new Set();
+    let usedBytes = 0;
+    let fileCount = 0;
+    let libraryCount = 0;
+    let courseAttachmentCount = 0;
+    let deliverableCount = 0;
+    const track = (fileId, fileSize, key, kind) => {
+      const sz = Math.max(0, Number(fileSize) || 0);
+      const fid = String(fileId || '').trim();
+      if (!fid && sz <= 0) return;
+      const dedup = fid ? `fid:${fid}` : `raw:${key}`;
+      if (seen.has(dedup)) return;
+      seen.add(dedup);
+      usedBytes += sz;
+      fileCount += 1;
+      if (kind === 'library') libraryCount += 1;
+      else if (kind === 'course') courseAttachmentCount += 1;
+      else if (kind === 'deliverable') deliverableCount += 1;
+    };
+    docs.forEach((d, idx) => d && track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library'));
+    ((state && state.studioData && state.studioData.products) || []).forEach((p, pidx) => {
+      ((p && p.stages) || []).forEach((st, sidx) => {
+        ((st && st.nodes) || []).forEach((nd, nidx) => {
+          ((nd && nd.attachments) || []).forEach((att, aidx) => att && track(att.fileId, att.fileSize, `att_${p.id || pidx}_${sidx}_${nidx}_${aidx}`, 'course'));
+        });
+      });
+    });
+    ((state && state.studioData && state.studioData.projects) || []).forEach((proj, jidx) => {
+      ((proj && proj.deliverables) || []).forEach((dl, didx) => dl && track(dl.fileId, dl.fileSize, `dl_${proj.id || jidx}_${didx}`, 'deliverable'));
+    });
+    const quotaBytes = 2 * 1024 * 1024 * 1024;
+    return {
+      usedBytes,
+      quotaBytes,
+      remainingBytes: Math.max(0, quotaBytes - usedBytes),
+      usagePercent: quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0,
+      fileCount,
+      libraryCount,
+      courseAttachmentCount,
+      deliverableCount
+    };
+  }
 
   function renderLibraryView(container, ctx) {
     const { state, API, escapeHtml, showToast } = ctx;
@@ -3372,6 +3435,8 @@
     const tid = ctx.getActiveTenantId();
     const catFilter = state.svcLibraryCategory || '';
     const kw = (state.svcLibrarySearch || '').trim().toLowerCase();
+    const usage = resolveStudioStorageUsage(state);
+    const usageBarColor = usage.usagePercent >= 95 ? '#dc2626' : (usage.usagePercent >= 80 ? '#d97706' : '#8d6238');
 
     const filtered = docs.filter(d => {
       if (catFilter && d.category !== catFilter) return false;
@@ -3384,9 +3449,18 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="font-size:16px;">工作室公共资料库</h3>
-            <div style="font-size:12px;color:#7a6f64;">支持上传 PDF / Word / PPT / Excel / TXT / 图片（≤15MB，自动分片上传），可用于课程节点一键引用，或设为「小程序公开」让访客在线打开查阅。</div>
+            <div style="font-size:12px;color:#7a6f64;">支持文档与图片（≤50MB）及 MP4 / MP3 / M4A 音视频（≤200MB）云存储直传，可用于课程节点引用或设为「小程序公开」让访客在线打开/播放。</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnLibUploadNew">+ 上传文档到资料库</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnLibUploadNew">+ 上传课件/音视频</button>
+        </div>
+        <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;padding:10px 14px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#4a3f35;margin-bottom:6px;">
+            <span><strong>工作室云存储空间：</strong>已用 ${formatFileSize(usage.usedBytes)} / ${formatFileSize(usage.quotaBytes)}（${usage.usagePercent}%）</span>
+            <span style="color:#7a6f64;">资料库 ${usage.libraryCount} · 课程附件 ${usage.courseAttachmentCount} · 交付物 ${usage.deliverableCount}</span>
+          </div>
+          <div style="width:100%;height:7px;background:#eadfce;border-radius:999px;overflow:hidden;">
+            <div style="width:${Math.min(100, Math.max(0, usage.usagePercent))}%;height:100%;background:${usageBarColor};border-radius:999px;transition:width .25s;"></div>
+          </div>
         </div>
         <div class="filter-bar" style="margin-bottom:0;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3467,8 +3541,9 @@
       const hit = docs.find(x => x.id === b.dataset.id);
       if (!hit || !confirm(`确认删除资料「${hit.title}」吗？`)) return;
       try {
-        await API.manageLibrary(tid, 'delete', { id: hit.id });
+        const delRes = await API.manageLibrary(tid, 'delete', { id: hit.id });
         state.studioData.libraryDocs = (state.studioData.libraryDocs || []).filter(x => x.id !== hit.id);
+        if (delRes && delRes.storageUsage) state.studioData.storageUsage = delRes.storageUsage;
         ctx.renderShell();
         showToast('资料已删除');
       } catch (err) { showToast(err.message); }
@@ -3490,9 +3565,9 @@
       isEdit ? `编辑资料 · ${existing.title}` : '上传文档到公共资料库',
       `
         <div class="form-group" style="background:#faf7f1;border:1px dashed #d8cbb8;border-radius:10px;padding:12px;">
-          <label class="form-label">选择本地文档（PDF / Word / PPT / Excel / TXT / 图片，≤15MB，自动分片上传）*</label>
+          <label class="form-label">选择本地文件（文档/图片 ≤50MB，MP4/MP3/M4A 音视频 ≤200MB，云存储直传）*</label>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="file" id="libFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg" style="flex:1;font-size:12px;" />
+            <input type="file" id="libFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp,.mp4,.mov,.mp3,.m4a,.wav" style="flex:1;font-size:12px;" />
             <span id="libFileStatus" style="font-size:12px;color:#8d6238;font-weight:600;">${uploadedFile && uploadedFile.fileName ? `当前：${escapeHtml(uploadedFile.fileName)}` : '尚未选择文件'}</span>
           </div>
         </div>
@@ -3521,8 +3596,9 @@
     fileInp.addEventListener('change', () => {
       const f = fileInp.files && fileInp.files[0];
       if (!f) return;
-      if (f.size > 15 * 1024 * 1024) {
-        showToast('单文件不能超过 15MB');
+      const chk = validateUploadFileClient(f);
+      if (!chk.ok) {
+        showToast(chk.msg);
         fileInp.value = '';
         return;
       }
@@ -3538,10 +3614,10 @@
         const f = fileInp.files && fileInp.files[0];
         if (f) {
           saveBtn.disabled = true;
-          saveBtn.textContent = '上传文件中...';
+          saveBtn.textContent = '申请直传中...';
           const up = await API.uploadDeliverableFile(tid, 'library', f, (p) => {
             const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
-            const txt = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+            const txt = pct >= 100 ? '保存链接中...' : `直传中 ${pct}%`;
             saveBtn.textContent = txt;
             fileSt.textContent = txt;
           });
@@ -3568,6 +3644,7 @@
           fileUrl: (uploadedFile && uploadedFile.fileUrl) || ''
         });
         if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        if (res && res.storageUsage) state.studioData.storageUsage = res.storageUsage;
         closeModal();
         ctx.renderShell();
         showToast('资料已保存到工作室资料库');

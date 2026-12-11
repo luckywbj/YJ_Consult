@@ -1209,7 +1209,11 @@
       throw err;
     }
     if (!json || !json.ok) {
-      throw new Error((json && json.msg) || `请求失败 (${resp.status})`);
+      const err = new Error((json && json.msg) || `请求失败 (${resp.status})`);
+      if (json && json.code) err.code = json.code;
+      err.statusCode = resp.status;
+      err.data = json;
+      throw err;
     }
     return json;
   }
@@ -1595,7 +1599,8 @@
       leadSubmissions,
       libraryDocs,
       cases,
-      orders
+      orders,
+      storageUsage: computeDemoStorageUsage(db, tid)
     };
   }
 
@@ -2492,7 +2497,7 @@
       if (idx < 0) throw new Error('资料不存在');
       list.splice(idx, 1);
       saveDemoDb(db);
-      return { ok: true, deletedId: payload.id };
+      return { ok: true, deletedId: payload.id, storageUsage: computeDemoStorageUsage(db, tid) };
     }
     if (op === 'togglePublic') {
       const it = list.find(x => x.id === payload.id && x.tenantId === tid);
@@ -2530,7 +2535,7 @@
     if (idx >= 0) list[idx] = doc;
     else list.unshift(doc);
     saveDemoDb(db);
-    return { ok: true, doc };
+    return { ok: true, doc, storageUsage: computeDemoStorageUsage(db, tid) };
   }
 
   async function manageStudioStaff(targetTenantId, op, payload = {}) {
@@ -2592,6 +2597,135 @@
     });
   }
 
+  const DEFAULT_DEMO_STORAGE_QUOTA = 2 * 1024 * 1024 * 1024;
+  const MAX_DOC_UPLOAD_BYTES = 50 * 1024 * 1024;
+  const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
+  const MAX_FALLBACK_CHUNK_BYTES = 15 * 1024 * 1024;
+  const MEDIA_EXT_RE = /\.(mp4|mov|m4v|webm|mp3|m4a|wav|aac)(\?|#|$)/i;
+
+  function isMediaFileName(name) {
+    return MEDIA_EXT_RE.test(String(name || '').trim());
+  }
+
+  function getMaxUploadBytes(fileName) {
+    return isMediaFileName(fileName) ? MAX_MEDIA_UPLOAD_BYTES : MAX_DOC_UPLOAD_BYTES;
+  }
+
+  function computeDemoStorageUsage(db, tid) {
+    const seen = new Set();
+    let usedBytes = 0;
+    let fileCount = 0;
+    let libraryCount = 0;
+    let courseAttachmentCount = 0;
+    let deliverableCount = 0;
+    const track = (fileId, fileSize, key, kind) => {
+      const sz = Math.max(0, Number(fileSize) || 0);
+      const fid = String(fileId || '').trim();
+      if (!fid && sz <= 0) return;
+      const dedup = fid ? `fid:${fid}` : `raw:${key}`;
+      if (seen.has(dedup)) return;
+      seen.add(dedup);
+      usedBytes += sz;
+      fileCount += 1;
+      if (kind === 'library') libraryCount += 1;
+      else if (kind === 'course') courseAttachmentCount += 1;
+      else if (kind === 'deliverable') deliverableCount += 1;
+    };
+    (Array.isArray(db && db.libraryDocs) ? db.libraryDocs : []).forEach((d, idx) => {
+      if (d && d.tenantId === tid) track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library');
+    });
+    (Array.isArray(db && db.products) ? db.products : []).forEach((p, pidx) => {
+      if (!p || p.tenantId !== tid || !Array.isArray(p.stages)) return;
+      p.stages.forEach((st, sidx) => {
+        ((st && st.nodes) || []).forEach((nd, nidx) => {
+          ((nd && nd.attachments) || []).forEach((att, aidx) => {
+            if (att) track(att.fileId, att.fileSize, `att_${p.id || pidx}_${sidx}_${nidx}_${aidx}`, 'course');
+          });
+        });
+      });
+    });
+    (Array.isArray(db && db.projects) ? db.projects : []).forEach((proj, jidx) => {
+      if (!proj || proj.tenantId !== tid || !Array.isArray(proj.deliverables)) return;
+      proj.deliverables.forEach((dl, didx) => {
+        if (dl) track(dl.fileId, dl.fileSize, `dl_${proj.id || jidx}_${didx}`, 'deliverable');
+      });
+    });
+    const tenant = (Array.isArray(db && db.tenants) ? db.tenants : []).find(t => t && t.tenantId === tid);
+    const quotaBytes = Number(tenant && tenant.storageQuotaBytes) > 0 ? Number(tenant.storageQuotaBytes) : DEFAULT_DEMO_STORAGE_QUOTA;
+    return {
+      usedBytes,
+      quotaBytes,
+      remainingBytes: Math.max(0, quotaBytes - usedBytes),
+      usagePercent: quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0,
+      fileCount,
+      libraryCount,
+      courseAttachmentCount,
+      deliverableCount
+    };
+  }
+
+  function uploadFileToCosDirect(sign, fileObj, onProgress) {
+    const FormDataCtor = root.FormData;
+    if (typeof FormDataCtor !== 'function') {
+      const err = new Error('当前环境不支持 FormData 直传');
+      err.isNetworkOrCorsError = true;
+      return Promise.reject(err);
+    }
+    const formData = new FormDataCtor();
+    formData.append('key', sign.cloudPath);
+    if (sign.authorization) formData.append('Signature', sign.authorization);
+    if (sign.token) formData.append('x-cos-security-token', sign.token);
+    if (sign.cosFileId) formData.append('x-cos-meta-fileid', sign.cosFileId);
+    // COS 表单 POST 规定 file 必须是最后一个字段
+    formData.append('file', fileObj);
+
+    if (typeof root.XMLHttpRequest === 'function') {
+      return new Promise((resolve, reject) => {
+        const xhr = new root.XMLHttpRequest();
+        xhr.open('POST', sign.url, true);
+        if (xhr.upload && typeof onProgress === 'function') {
+          xhr.upload.onprogress = evt => {
+            if (evt && evt.lengthComputable && evt.total > 0) {
+              const pct = Math.min(95, Math.max(1, Math.round((evt.loaded / evt.total) * 95)));
+              onProgress(pct);
+            }
+          };
+        }
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve({ ok: true, status: xhr.status });
+            return;
+          }
+          const err = new Error(`云存储 COS 直传返回异常 (${xhr.status})`);
+          err.status = xhr.status;
+          err.isCosError = true;
+          reject(err);
+        };
+        xhr.onerror = () => {
+          const err = new Error('直传云存储网络或跨域(CORS)被拦截');
+          err.isNetworkOrCorsError = true;
+          reject(err);
+        };
+        xhr.ontimeout = () => {
+          const err = new Error('直传云存储超时，请检查网络后重试');
+          err.isNetworkOrCorsError = true;
+          reject(err);
+        };
+        xhr.send(formData);
+      });
+    }
+
+    return root.fetch(sign.url, { method: 'POST', body: formData }).then(resp => {
+      if (!resp.ok) {
+        const err = new Error(`云存储 COS 直传返回异常 (${resp.status})`);
+        err.status = resp.status;
+        err.isCosError = true;
+        throw err;
+      }
+      return { ok: true, status: resp.status };
+    });
+  }
+
   async function uploadDeliverableFile(targetTenantId, projectId, fileObj, onProgress) {
     if (!fileObj) throw new Error('请选择要上传的文件');
     const sess = getSession();
@@ -2600,8 +2734,59 @@
 
     const isCloud = getMode() === 'cloud';
     const isDirectCloudHttp = isCloud && !isUsingLocalProxy();
-    if (fileObj.size > 15 * 1024 * 1024) {
-      throw new Error('单文件不能超过 15MB，请压缩后重新上传');
+    const isMedia = isMediaFileName(fileObj.name);
+    const maxBytes = getMaxUploadBytes(fileObj.name);
+    if (fileObj.size > maxBytes) {
+      throw new Error(isMedia ? '音视频单文件不能超过 200MB' : '文档与图片单文件不能超过 50MB');
+    }
+
+    if (isCloud) {
+      let signRes = null;
+      let directErr = null;
+      try {
+        signRes = await callCloudHttp('pcGetUploadSign', {
+          targetTenantId: tid,
+          projectId,
+          fileName: fileObj.name || 'deliverable.pdf',
+          fileSize: Number(fileObj.size) || 0,
+          contentType: fileObj.type || 'application/octet-stream'
+        });
+      } catch (err) {
+        if (err && (err.code === 'STORAGE_QUOTA_EXCEEDED' || err.code === 'FILE_TOO_LARGE' || /存储空间不足|不能超过/.test(err.message || ''))) {
+          throw err;
+        }
+        directErr = err;
+      }
+
+      if (signRes && signRes.ok && signRes.url && signRes.fileId) {
+        try {
+          if (typeof onProgress === 'function') onProgress(2);
+          await uploadFileToCosDirect(signRes, fileObj, onProgress);
+          const tmpRes = await callCloudHttp('pcGetFileTempUrl', { fileId: signRes.fileId }).catch(() => null);
+          if (typeof onProgress === 'function') onProgress(100);
+          return {
+            ok: true,
+            mode: 'cloud',
+            direct: true,
+            fileId: signRes.fileId,
+            fileName: signRes.fileName || fileObj.name || 'deliverable.pdf',
+            fileSize: Number(fileObj.size) || 0,
+            fileUrl: (tmpRes && tmpRes.url) || '',
+            storageUsage: signRes.storageUsage || null
+          };
+        } catch (err) {
+          directErr = err;
+        }
+      }
+
+      // 超过 15MB 无法走网关分片降级，明确给出云存储 CORS / 配置指引
+      if (fileObj.size > MAX_FALLBACK_CHUNK_BYTES) {
+        if (directErr && (directErr.isNetworkOrCorsError || directErr.isCosError)) {
+          const origin = (root.location && root.location.origin && root.location.origin !== 'null') ? root.location.origin : '当前域名';
+          throw new Error(`大文件直传被云存储拦截：请在微信云开发控制台「云存储 → 安全配置 → 跨域访问(CORS)」中将 ${origin} 加入白名单（允许 POST/PUT/GET）后重试`);
+        }
+        throw directErr || new Error('大文件直传失败，请检查云函数 WX_APPID/WX_APPSECRET 与云存储 CORS 配置');
+      }
     }
 
     if (isDirectCloudHttp) {
@@ -3075,7 +3260,7 @@
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
-    uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
+    uploadDeliverableFile, getFileTempUrl, isMediaFileName, getMaxUploadBytes, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     buildMiniProgramDispatchPath, buildLeadMagnetMpPath,
     reviewHomework, listLeadSubmissions, manageLibrary,

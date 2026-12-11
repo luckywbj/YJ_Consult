@@ -15,17 +15,49 @@ function formatBytesLabel(bytes) {
   if (b <= 0) return '';
   if (b < 1024) return `${b}B`;
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)}KB`;
-  return `${(b / (1024 * 1024)).toFixed(2)}MB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)}MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)}GB`;
+}
+
+function formatMediaSeconds(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
 }
 
 function normalizeAttachmentItem(att) {
   const rawName = String((att && (att.fileName || att.title)) || '课件文档').trim();
   const m = (rawName + ' ' + String((att && att.fileUrl) || '')).toLowerCase().match(/\.([a-z0-9]+)(?:\?|#|$|\s)/);
   const ext = (att && att.fileExt ? String(att.fileExt) : (m ? m[1] : '')).toUpperCase() || 'FILE';
+  const isVideo = ['MP4', 'MOV', 'M4V', 'WEBM', 'VIDEO'].includes(ext);
+  const isAudio = ['MP3', 'M4A', 'WAV', 'AAC', 'AUDIO'].includes(ext);
+  const isImage = ['PNG', 'JPG', 'JPEG', 'WEBP', 'GIF', 'IMG'].includes(ext);
+  let extLabel = ext;
+  let mediaType = 'doc';
+  let actionLabel = '在线打开 ›';
+  if (ext === 'XLSX' || ext === 'XLS') extLabel = 'EXCEL';
+  else if (ext === 'DOCX' || ext === 'DOC') extLabel = 'WORD';
+  else if (ext === 'PPTX' || ext === 'PPT') extLabel = 'PPT';
+  else if (isVideo) {
+    extLabel = '视频';
+    mediaType = 'video';
+    actionLabel = '播放视频 ›';
+  } else if (isAudio) {
+    extLabel = '音频';
+    mediaType = 'audio';
+    actionLabel = '收听音频 ›';
+  } else if (isImage) {
+    extLabel = '图片';
+    mediaType = 'image';
+    actionLabel = '查看图片 ›';
+  }
   return {
     id: (att && att.id) || ('ATT-' + rawName),
     fileName: rawName,
-    extLabel: ext === 'XLSX' || ext === 'XLS' ? 'EXCEL' : (ext === 'DOCX' || ext === 'DOC' ? 'WORD' : (ext === 'PPTX' || ext === 'PPT' ? 'PPT' : ext)),
+    extLabel,
+    mediaType,
+    actionLabel,
     sizeLabel: formatBytesLabel(att && att.fileSize),
     fileId: String((att && att.fileId) || '').trim(),
     fileUrl: String((att && att.fileUrl) || '').trim(),
@@ -133,6 +165,7 @@ Page({
     activeProduct: null,
     activeProductCircle: null,
     activeNode: null,
+    activeMedia: null,
     nodeHomeworks: [],
     homeworkInput: '',
     homeworkSubmitting: false,
@@ -179,6 +212,10 @@ Page({
     if (app && typeof app.syncCloudAndRefreshTopPage === 'function') {
       app.syncCloudAndRefreshTopPage(false);
     }
+  },
+
+  onUnload() {
+    this.destroyAudioPlayer();
   },
 
   refreshFromCloud() {
@@ -401,8 +438,50 @@ Page({
     const rawName = String(item.fileName || item.fileUrl || '').toLowerCase();
     const extMatch = rawName.match(/\.([a-z0-9]+)(?:\?|#|$)/);
     const ext = extMatch ? extMatch[1] : String(item.fileExt || '').toLowerCase();
-    const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+    const isVideo = ['mp4', 'mov', 'm4v', 'webm'].includes(ext) || item.mediaType === 'video';
+    const isAudio = ['mp3', 'm4a', 'wav', 'aac'].includes(ext) || item.mediaType === 'audio';
+    const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) || item.mediaType === 'image';
     const supportedDocTypes = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf'];
+
+    if (isVideo || isAudio) {
+      const mediaType = isVideo ? 'video' : 'audio';
+      const title = item.title || item.fileName || (isVideo ? '视频课程' : '音频课程');
+      const launch = streamUrl => {
+        if (!streamUrl) {
+          wx.showToast({ title: '音视频地址不可用，请联系导师重新上传', icon: 'none' });
+          return;
+        }
+        this.openMediaPlayer({
+          type: mediaType,
+          title,
+          fileName: item.fileName || title,
+          src: streamUrl,
+          summary: item.summary || ''
+        });
+      };
+      if (item.fileUrl && /^https?:\/\//i.test(item.fileUrl)) {
+        launch(item.fileUrl);
+        return;
+      }
+      if (item.fileId && item.fileId.startsWith('cloud://') && wx.cloud && typeof wx.cloud.getTempFileURL === 'function') {
+        wx.showLoading({ title: '加载音视频流...' });
+        wx.cloud.getTempFileURL({
+          fileList: [item.fileId],
+          success: res => {
+            wx.hideLoading();
+            const first = res && Array.isArray(res.fileList) ? res.fileList[0] : null;
+            launch(first && first.tempFileURL);
+          },
+          fail: () => {
+            wx.hideLoading();
+            wx.showToast({ title: '获取音视频播放地址失败', icon: 'none' });
+          }
+        });
+        return;
+      }
+      launch('');
+      return;
+    }
 
     const openLocalFile = localPath => {
       if (isImage) {
@@ -481,6 +560,94 @@ Page({
     const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
     const hit = (this.data.studioLibraryDocs || []).find(d => d.id === id);
     if (hit) this.openDocumentAttachment(hit);
+  },
+
+  destroyAudioPlayer() {
+    if (this._audioCtx) {
+      try { this._audioCtx.stop(); } catch (e) {}
+      try { this._audioCtx.destroy(); } catch (e) {}
+      this._audioCtx = null;
+    }
+  },
+
+  openMediaPlayer(media) {
+    if (!media || !media.src) return;
+    this.destroyAudioPlayer();
+    const nextMedia = {
+      type: media.type === 'video' ? 'video' : 'audio',
+      title: media.title || '音视频播放',
+      fileName: media.fileName || '',
+      src: media.src,
+      summary: media.summary || '',
+      playing: true,
+      currentTimeLabel: '00:00',
+      durationLabel: '00:00',
+      progressPct: 0
+    };
+    this.setData({ activeMedia: nextMedia });
+
+    if (nextMedia.type === 'audio' && typeof wx.createInnerAudioContext === 'function') {
+      const audio = wx.createInnerAudioContext();
+      this._audioCtx = audio;
+      audio.src = nextMedia.src;
+      if (typeof audio.onPlay === 'function') {
+        audio.onPlay(() => {
+          if (this.data.activeMedia) this.setData({ 'activeMedia.playing': true });
+        });
+      }
+      if (typeof audio.onPause === 'function') {
+        audio.onPause(() => {
+          if (this.data.activeMedia) this.setData({ 'activeMedia.playing': false });
+        });
+      }
+      if (typeof audio.onEnded === 'function') {
+        audio.onEnded(() => {
+          if (this.data.activeMedia) {
+            this.setData({
+              'activeMedia.playing': false,
+              'activeMedia.progressPct': 100
+            });
+          }
+        });
+      }
+      if (typeof audio.onTimeUpdate === 'function') {
+        audio.onTimeUpdate(() => {
+          if (!this.data.activeMedia) return;
+          const dur = Number(audio.duration) || 0;
+          const cur = Number(audio.currentTime) || 0;
+          const pct = dur > 0 ? Math.min(100, Math.round((cur / dur) * 100)) : 0;
+          this.setData({
+            'activeMedia.currentTimeLabel': formatMediaSeconds(cur),
+            'activeMedia.durationLabel': formatMediaSeconds(dur),
+            'activeMedia.progressPct': pct
+          });
+        });
+      }
+      if (typeof audio.onError === 'function') {
+        audio.onError(() => {
+          wx.showToast({ title: '音频加载失败，请检查文件格式或网络', icon: 'none' });
+          if (this.data.activeMedia) this.setData({ 'activeMedia.playing': false });
+        });
+      }
+      if (typeof audio.play === 'function') audio.play();
+    }
+  },
+
+  toggleAudioPlay() {
+    const m = this.data.activeMedia;
+    if (!m || m.type !== 'audio' || !this._audioCtx) return;
+    if (m.playing) {
+      if (typeof this._audioCtx.pause === 'function') this._audioCtx.pause();
+      this.setData({ 'activeMedia.playing': false });
+    } else {
+      if (typeof this._audioCtx.play === 'function') this._audioCtx.play();
+      this.setData({ 'activeMedia.playing': true });
+    }
+  },
+
+  closeMediaPlayer() {
+    this.destroyAudioPlayer();
+    this.setData({ activeMedia: null });
   },
 
   onHomeworkInput(e) {

@@ -609,10 +609,139 @@ function sanitizePublicCircle(ci) {
   };
 }
 
+const DEFAULT_STORAGE_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_DOC_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
+const MEDIA_FILE_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'mp3', 'm4a', 'wav', 'aac']);
+
 function extractFileExt(fileName) {
   const s = String(fileName || '').trim().toLowerCase();
   const m = s.match(/\.([a-z0-9]+)(?:\?|#|$)/);
   return m ? m[1] : '';
+}
+
+function isMediaFileExt(extOrName) {
+  const clean = String(extOrName || '').trim().toLowerCase();
+  const ext = clean.includes('.') ? extractFileExt(clean) : clean;
+  return MEDIA_FILE_EXTS.has(ext);
+}
+
+function getMaxUploadBytesForFile(fileName) {
+  return isMediaFileExt(fileName) ? MAX_MEDIA_UPLOAD_BYTES : MAX_DOC_UPLOAD_BYTES;
+}
+
+function formatBytesReadable(bytes) {
+  const b = Math.max(0, Number(bytes) || 0);
+  if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${b} B`;
+}
+
+function getCloudEnvId() {
+  const wxContext = cloud.getWXContext ? cloud.getWXContext() : {};
+  const ctxEnv = wxContext && wxContext.ENV && wxContext.ENV !== 'local' ? String(wxContext.ENV).trim() : '';
+  return String(process.env.TCB_ENV || process.env.WX_ENV || ctxEnv || 'cloud1-d7gf2c2g59cc2a156').trim();
+}
+
+function summarizeTenantStorage(tenant, libraryDocs, products, projects) {
+  const seenKeys = new Set();
+  let usedBytes = 0;
+  let fileCount = 0;
+  let libraryCount = 0;
+  let courseAttachmentCount = 0;
+  let deliverableCount = 0;
+
+  const trackItem = (fileId, fileSize, fallbackKey, kind) => {
+    const size = Math.max(0, Number(fileSize) || 0);
+    const fid = String(fileId || '').trim();
+    if (!fid && size <= 0) return;
+    const dedupKey = fid ? `fid:${fid}` : `raw:${fallbackKey}`;
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+    usedBytes += size;
+    fileCount += 1;
+    if (kind === 'library') libraryCount += 1;
+    else if (kind === 'course') courseAttachmentCount += 1;
+    else if (kind === 'deliverable') deliverableCount += 1;
+  };
+
+  (Array.isArray(libraryDocs) ? libraryDocs : []).forEach((d, idx) => {
+    if (!d) return;
+    trackItem(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library');
+  });
+
+  (Array.isArray(products) ? products : []).forEach((p, pidx) => {
+    if (!p || !Array.isArray(p.stages)) return;
+    p.stages.forEach((st, sidx) => {
+      if (!st || !Array.isArray(st.nodes)) return;
+      st.nodes.forEach((nd, nidx) => {
+        if (!nd || !Array.isArray(nd.attachments)) return;
+        nd.attachments.forEach((att, aidx) => {
+          if (!att) return;
+          trackItem(att.fileId, att.fileSize, `att_${p.id || pidx}_${sidx}_${nidx}_${aidx}`, 'course');
+        });
+      });
+    });
+  });
+
+  (Array.isArray(projects) ? projects : []).forEach((proj, jidx) => {
+    if (!proj || !Array.isArray(proj.deliverables)) return;
+    proj.deliverables.forEach((dl, didx) => {
+      if (!dl) return;
+      trackItem(dl.fileId, dl.fileSize, `dl_${proj.id || jidx}_${didx}`, 'deliverable');
+    });
+  });
+
+  const quotaBytes = Number(tenant && tenant.storageQuotaBytes) > 0
+    ? Number(tenant.storageQuotaBytes)
+    : DEFAULT_STORAGE_QUOTA_BYTES;
+
+  return {
+    usedBytes,
+    quotaBytes,
+    remainingBytes: Math.max(0, quotaBytes - usedBytes),
+    usagePercent: quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10) : 0,
+    fileCount,
+    libraryCount,
+    courseAttachmentCount,
+    deliverableCount
+  };
+}
+
+async function computeTenantStorageUsage(tenantId, cachedTenant = null) {
+  const [tenant, libraryDocs, products, projects] = await Promise.all([
+    cachedTenant ? Promise.resolve(cachedTenant) : getDoc(COL_TENANTS, tenantId).catch(() => null),
+    listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []),
+    listWhereDocs(COL_PRODUCTS, { tenantId }).catch(() => []),
+    listWhereDocs(COL_PROJECTS, { tenantId }).catch(() => [])
+  ]);
+  return summarizeTenantStorage(tenant, libraryDocs, products, projects);
+}
+
+async function isFileIdReferencedByTenant(tenantId, fileId, excludeLibId = '') {
+  if (!fileId) return false;
+  const [libraryDocs, products, projects] = await Promise.all([
+    listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []),
+    listWhereDocs(COL_PRODUCTS, { tenantId }).catch(() => []),
+    listWhereDocs(COL_PROJECTS, { tenantId }).catch(() => [])
+  ]);
+  if (libraryDocs.some(d => d && d.id !== excludeLibId && d.fileId === fileId)) return true;
+  for (const p of products) {
+    for (const st of ((p && p.stages) || [])) {
+      for (const nd of ((st && st.nodes) || [])) {
+        for (const att of ((nd && nd.attachments) || [])) {
+          if (att && att.fileId === fileId) return true;
+        }
+      }
+    }
+  }
+  for (const proj of projects) {
+    for (const dl of ((proj && proj.deliverables) || [])) {
+      if (dl && dl.fileId === fileId) return true;
+    }
+  }
+  return false;
 }
 
 function sanitizePublicLibraryDoc(doc) {
@@ -2958,6 +3087,7 @@ async function handlePcStudioDashboard(payload, auth) {
 
   const hydratedProducts = await hydrateProductImageUrls(stripIdList(products));
   const hydratedLibraryDocs = await hydrateLibraryDocUrls(stripIdList(libraryDocs));
+  const storageUsage = summarizeTenantStorage(tenant, hydratedLibraryDocs, hydratedProducts, cleanProjects);
   return {
     ok: true,
     user: auth,
@@ -2965,6 +3095,7 @@ async function handlePcStudioDashboard(payload, auth) {
     brandConfig: tenant.brandConfig || buildDefaultBrandForTenant(tenant),
     brochureConfig: tenant.brochureConfig || null,
     siteConfig,
+    storageUsage,
     caseTags: Array.isArray(tenant.caseTags) && tenant.caseTags.length ? tenant.caseTags : DEFAULT_CASE_TAGS.slice(),
     projects: cleanProjects,
     staffUsers: staffList.map(sanitizeStaff),
@@ -4347,7 +4478,15 @@ async function handlePcManageLibrary(payload, auth) {
     if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室资料' };
     await ensureCollection(COL_LIBRARY);
     await db.collection(COL_LIBRARY).doc(id).remove();
-    return { ok: true, deletedId: id };
+    const fid = String(existing.fileId || '').trim();
+    if (fid && fid.startsWith('cloud://') && fid.includes(`/deliverables/${tenantId}/`) && typeof cloud.deleteFile === 'function') {
+      const stillUsed = await isFileIdReferencedByTenant(tenantId, fid, id).catch(() => true);
+      if (!stillUsed) {
+        await cloud.deleteFile({ fileList: [fid] }).catch(() => {});
+      }
+    }
+    const storageUsage = await computeTenantStorageUsage(tenantId).catch(() => null);
+    return { ok: true, deletedId: id, storageUsage };
   }
 
   if (op === 'togglePublic') {
@@ -4398,7 +4537,8 @@ async function handlePcManageLibrary(payload, auth) {
   delete doc._id;
   await setDoc(COL_LIBRARY, id, doc);
   const hydrated = await hydrateLibraryDocUrls([doc]);
-  return { ok: true, doc: hydrated[0] };
+  const storageUsage = await computeTenantStorageUsage(tenantId).catch(() => null);
+  return { ok: true, doc: hydrated[0], storageUsage };
 }
 
 async function handlePcManageStudioStaff(payload, auth) {
@@ -4886,6 +5026,109 @@ async function handlePcGetFileTempUrl(payload, auth) {
   return { ok: true, fileId, url: item.tempFileURL };
 }
 
+async function requestTcbUploadSign(cloudPath) {
+  const envId = getCloudEnvId();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const accessToken = await getWxStableAccessToken();
+    const res = await httpsPostBuffer(
+      'api.weixin.qq.com',
+      `/tcb/uploadfile?access_token=${encodeURIComponent(accessToken)}`,
+      { env: envId, path: cloudPath }
+    );
+    let data = {};
+    try {
+      data = JSON.parse(res.buffer.toString('utf8'));
+    } catch (e) {}
+    if ((data.errcode === 40001 || data.errcode === 42001) && attempt === 0) {
+      cachedWxToken = { token: '', expireAt: 0 };
+      continue;
+    }
+    if (Number(data.errcode) !== 0 || !data.url || !data.file_id) {
+      const err = new Error(data.errmsg || '获取微信云存储直传签名失败');
+      err.errCode = data.errcode || 'TCB_UPLOAD_SIGN_ERR';
+      throw err;
+    }
+    return {
+      url: data.url,
+      token: data.token || '',
+      authorization: data.authorization || '',
+      fileId: data.file_id,
+      cosFileId: data.cos_file_id || '',
+      cloudPath
+    };
+  }
+  const err = new Error('获取微信云存储直传签名失败');
+  err.errCode = 'TCB_UPLOAD_SIGN_ERR';
+  throw err;
+}
+
+async function handlePcGetUploadSign(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+
+  const rawName = String((payload && payload.fileName) || 'deliverable.pdf').trim();
+  const safeName = rawName.replace(/[\\/:*?"<>|\r\n\s]+/g, '_').replace(/^\.+/, '') || 'deliverable.pdf';
+  const fileSize = Math.max(0, Number(payload && payload.fileSize) || 0);
+  const maxBytes = getMaxUploadBytesForFile(safeName);
+  const isMedia = isMediaFileExt(safeName);
+
+  if (fileSize > maxBytes) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'FILE_TOO_LARGE',
+      maxBytes,
+      msg: isMedia
+        ? `音视频单文件不能超过 ${Math.round(maxBytes / (1024 * 1024))}MB`
+        : `文档与图片单文件不能超过 ${Math.round(maxBytes / (1024 * 1024))}MB`
+    };
+  }
+
+  const storageUsage = await computeTenantStorageUsage(tenantId);
+  if (fileSize > 0 && storageUsage.usedBytes + fileSize > storageUsage.quotaBytes) {
+    return {
+      ok: false,
+      statusCode: 413,
+      code: 'STORAGE_QUOTA_EXCEEDED',
+      storageUsage,
+      msg: `工作室存储空间不足（已用 ${formatBytesReadable(storageUsage.usedBytes)} / 配额 ${formatBytesReadable(storageUsage.quotaBytes)}），请清理旧文件或联系平台扩容`
+    };
+  }
+
+  const safeTid = String(tenantId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safePid = String((payload && payload.projectId) || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const randHex = crypto.randomBytes(3).toString('hex');
+  const cloudPath = `deliverables/${safeTid}/${safePid}/${Date.now()}_${randHex}_${safeName}`;
+
+  try {
+    const signData = await requestTcbUploadSign(cloudPath);
+    return {
+      ok: true,
+      ...signData,
+      fileName: safeName,
+      fileSize,
+      maxBytes,
+      storageUsage
+    };
+  } catch (err) {
+    if (err && err.errCode === 'MISSING_WX_SECRET') {
+      return {
+        ok: false,
+        statusCode: 503,
+        code: 'MISSING_WX_SECRET',
+        msg: '云函数尚未配置 WX_APPID / WX_APPSECRET 环境变量，暂无法签发 COS 直传凭证'
+      };
+    }
+    return {
+      ok: false,
+      statusCode: 502,
+      code: String((err && err.errCode) || 'SIGN_ERR'),
+      msg: (err && err.message) || '签发云存储直传凭证失败'
+    };
+  }
+}
+
 async function handlePcUploadDeliverable(payload, auth) {
   const gate = authorizeTenantAction(payload, auth);
   if (!gate.ok) return gate;
@@ -4903,6 +5146,17 @@ async function handlePcUploadDeliverable(payload, auth) {
   }
   if (fileBuffer.length > 4.5 * 1024 * 1024) {
     return { ok: false, statusCode: 400, msg: '单文件大小不能超过 4.5MB（云函数 HTTP 网关限制）' };
+  }
+
+  const storageUsage = await computeTenantStorageUsage(tenantId);
+  if (storageUsage.usedBytes + fileBuffer.length > storageUsage.quotaBytes) {
+    return {
+      ok: false,
+      statusCode: 413,
+      code: 'STORAGE_QUOTA_EXCEEDED',
+      storageUsage,
+      msg: `工作室存储空间不足（已用 ${formatBytesReadable(storageUsage.usedBytes)} / 配额 ${formatBytesReadable(storageUsage.quotaBytes)}），请清理旧文件或联系平台扩容`
+    };
   }
 
   const safeTid = String(tenantId).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -5021,6 +5275,17 @@ async function handlePcFinishDeliverableChunkUpload(payload, auth) {
   }
   if (finalBuffer.length > 15 * 1024 * 1024) {
     return { ok: false, statusCode: 400, msg: '单文件大小不能超过 15MB' };
+  }
+
+  const storageUsage = await computeTenantStorageUsage(tenantId);
+  if (storageUsage.usedBytes + finalBuffer.length > storageUsage.quotaBytes) {
+    return {
+      ok: false,
+      statusCode: 413,
+      code: 'STORAGE_QUOTA_EXCEEDED',
+      storageUsage,
+      msg: `工作室存储空间不足（已用 ${formatBytesReadable(storageUsage.usedBytes)} / 配额 ${formatBytesReadable(storageUsage.quotaBytes)}），请清理旧文件或联系平台扩容`
+    };
   }
 
   const safePid = String((payload && payload.projectId) || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -5179,6 +5444,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
+      else if (action === 'pcGetUploadSign') res = await handlePcGetUploadSign(payload, auth);
       else if (action === 'pcUploadDeliverable') res = await handlePcUploadDeliverable(payload, auth);
       else if (action === 'pcUploadDeliverableChunk') res = await handlePcUploadDeliverableChunk(payload, auth);
       else if (action === 'pcFinishDeliverableChunkUpload') res = await handlePcFinishDeliverableChunkUpload(payload, auth);

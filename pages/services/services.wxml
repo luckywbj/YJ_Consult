@@ -162,7 +162,7 @@
               <text class="lib-doc-title">{{item.title}}</text>
               <text class="lib-doc-sub">{{item.category}}{{item.sizeLabel ? (' · ' + item.sizeLabel) : ''}}</text>
             </view>
-            <view class="lib-doc-btn">打开 ›</view>
+            <view class="lib-doc-btn">{{item.actionLabel || '打开 ›'}}</view>
           </view>
         </view>
       </view>
@@ -537,7 +537,7 @@
               <text class="ld-attach-name">{{item.fileName}}</text>
               <text class="ld-attach-size" wx:if="{{item.sizeLabel}}">{{item.sizeLabel}}</text>
             </view>
-            <text class="ld-attach-open">在线打开 ›</text>
+            <text class="ld-attach-open">{{item.actionLabel || '在线打开 ›'}}</text>
           </view>
         </view>
         <view class="ld-homework-box">
@@ -583,6 +583,30 @@
         <view class="ld-kefu-btn" bindtap="copyPostPayCredentials">复制账密</view>
         <view class="ld-cta-btn" bindtap="enterProjectFromPostPay">进入交付空间</view>
       </view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗：音视频流式播放器 ==================== -->
+  <view class="media-modal-mask" wx:if="{{activeMedia}}" bindtap="closeMediaPlayer">
+    <view class="media-modal-box" catchtap="preventBubble">
+      <view class="media-modal-head">
+        <text class="media-modal-title">{{activeMedia.title}}</text>
+        <text class="ld-close" bindtap="closeMediaPlayer">×</text>
+      </view>
+      <video wx:if="{{activeMedia.type === 'video'}}" class="media-video-el" src="{{activeMedia.src}}" controls="true" autoplay="true" show-fullscreen-btn="true" enable-play-gesture="true" object-fit="contain"></video>
+      <view wx:elif="{{activeMedia.type === 'audio'}}" class="media-audio-card">
+        <text class="media-audio-icon">🎧</text>
+        <text class="media-audio-name">{{activeMedia.fileName}}</text>
+        <view class="media-audio-bar">
+          <view class="media-audio-fill" style="width: {{activeMedia.progressPct}}%;"></view>
+        </view>
+        <view class="media-audio-times">
+          <text>{{activeMedia.currentTimeLabel}}</text>
+          <text>{{activeMedia.durationLabel}}</text>
+        </view>
+        <view class="media-audio-btn" bindtap="toggleAudioPlay">{{activeMedia.playing ? '⏸ 暂停播放' : '▶ 继续收听'}}</view>
+      </view>
+      <text class="media-modal-summary" wx:if="{{activeMedia.summary}}">{{activeMedia.summary}}</text>
     </view>
   </view>
 </view>
