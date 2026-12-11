@@ -3,45 +3,40 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>果石空间 · 多导师 SaaS 平台 PC 管理与交付工作台</title>
+  <title>果石空间 · 导师工作室管理与交付平台</title>
   <link rel="stylesheet" href="./styles/main.css?v=20261211d" />
+  <script>window.__PORTAL_MODE__ = 'studio';</script>
 </head>
 <body>
-  <!-- 登录界面 -->
+  <!-- 导师 / 助教工作室登录界面 -->
   <section id="loginView" class="login-screen">
     <div class="login-card">
       <div class="login-brand">
         <div>
-          <h1>果石空间 · SaaS 平台</h1>
-          <p>多导师独立交付工作室 + 平台总控中心</p>
+          <h1>果石空间 · 导师工作台</h1>
+          <p>一导师一独立交付工作室</p>
         </div>
         <span id="loginModeBadge" class="mode-pill demo">本地演示模式</span>
       </div>
 
       <div id="loginCloudNotice" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #f0d49a;color:#7a4f01;font-size:12px;line-height:1.6;"></div>
 
-      <div class="login-role-tabs" id="loginRoleTabs">
-        <button type="button" class="lr-tab active" data-type="studio">🧭 导师 / 助教工作室登录</button>
-        <button type="button" class="lr-tab" data-type="platform">🏛️ 平台总控台登录</button>
-      </div>
-
       <div class="form-group">
         <label class="form-label" id="loginUserLabel">工作室手机号或助教账号</label>
-        <input id="loginUsername" class="form-control" type="text" placeholder="请输入导师手机号或助教账号" />
+        <input id="loginUsername" class="form-control" type="text" placeholder="请输入导师手机号或助教账号" autocomplete="username" />
       </div>
       <div class="form-group">
         <label class="form-label" id="loginPassLabel">登录密码</label>
-        <input id="loginPassword" class="form-control" type="password" placeholder="请输入密码" />
+        <input id="loginPassword" class="form-control" type="password" placeholder="请输入登录密码" autocomplete="current-password" />
       </div>
 
       <div class="demo-fill-row hidden" id="demoFillRow">
         <button type="button" class="btn btn-outline btn-sm" id="btnFillYanjie">岩姐咨询</button>
         <button type="button" class="btn btn-outline btn-sm" id="btnFillFinance">卓远财税</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btnFillPlatform">平台超管</button>
       </div>
 
       <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; padding: 11px;">
-        登录工作台
+        登录工作室
       </button>
 
       <div class="login-cloud-box">
@@ -168,9 +163,9 @@
 
   <script src="./js/workflowTemplate.js?v=20261211a"></script>
   <script src="./js/qrcode.js?v=20261211a"></script>
-  <script src="./js/api.js?v=20261211g"></script>
+  <script src="./js/api.js?v=20261211i"></script>
   <script src="./js/service.js?v=20261211g"></script>
   <script src="./js/acquisition.js?v=20261211d"></script>
-  <script src="./js/app.js?v=20261211h"></script>
+  <script src="./js/app.js?v=20261211i"></script>
 </body>
 </html>

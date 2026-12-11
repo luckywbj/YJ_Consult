@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>果石空间 · 平台总控中心</title>
+  <link rel="stylesheet" href="./styles/main.css?v=20261211d" />
+  <script>window.__PORTAL_MODE__ = 'platform';</script>
+</head>
+<body>
+  <!-- 平台总控台专属登录界面 -->
+  <section id="loginView" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div>
+          <h1>果石空间 · 平台总控中心</h1>
+          <p>SaaS 租户管理 · 全平台监控 · 资费审批</p>
+        </div>
+        <span id="loginModeBadge" class="mode-pill demo">本地演示模式</span>
+      </div>
+
+      <div id="loginCloudNotice" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #f0d49a;color:#7a4f01;font-size:12px;line-height:1.6;"></div>
+
+      <div class="form-group">
+        <label class="form-label" id="loginUserLabel">平台管理员账号</label>
+        <input id="loginUsername" class="form-control" type="text" value="platform" placeholder="请输入平台管理员账号" autocomplete="username" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" id="loginPassLabel">平台超级口令</label>
+        <input id="loginPassword" class="form-control" type="password" placeholder="请输入平台超级口令" autocomplete="current-password" />
+      </div>
+
+      <div class="demo-fill-row hidden" id="demoFillRow">
+        <button type="button" class="btn btn-outline btn-sm" id="btnFillPlatform">填充演示超管</button>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; padding: 11px;">
+        登录平台总控台
+      </button>
+
+      <div class="login-cloud-box">
+        <div style="font-weight: 600; color: #2e2722; margin-bottom: 6px;">连接微信云开发 HTTP 访问服务（可选）</div>
+        <div style="display:flex; gap:8px;">
+          <input id="loginCloudUrl" class="form-control" type="text" placeholder="留空自动使用官方代理或演示模式；填入 https://.../consultApi 可直连" />
+          <button type="button" class="btn btn-outline btn-sm" id="btnLoginSaveCloud">测试并保存</button>
+        </div>
+        <div style="margin-top:8px;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-outline btn-sm hidden" id="btnToggleDemoMode">切换到本地演示模式</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主后台工作台 -->
+  <section id="appShell" class="app-shell hidden">
+    <aside id="primaryRail" class="primary-rail hidden"></aside>
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="sb-title" id="sbBrandTitle">果 石 空 间</div>
+        <div class="sb-sub" id="sbBrandSub">SaaS 平台总控中心</div>
+      </div>
+
+      <nav class="sb-nav" id="sidebarNav"></nav>
+
+      <div class="sb-footer">
+        <div>果石空间标准陪跑交付底座</div>
+        <div style="margin-top:4px;">10步运营线 · 12板块42节点</div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <div id="inspectBanner" class="inspect-banner hidden">
+        <span id="inspectBannerText">当前正以【平台超管】视角巡检工作室</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btnExitInspect">← 返回平台总控台</button>
+      </div>
+
+      <header class="topbar">
+        <div class="tb-left">
+          <div class="tb-page-title" id="topbarTitle">平台总控台</div>
+          <span class="mode-pill demo" id="topbarModeBadge">本地演示模式</span>
+        </div>
+        <div class="tb-right">
+          <button type="button" class="btn btn-primary btn-sm hidden" id="btnTopbarPrimary">+ 新建</button>
+          <button type="button" class="tb-icon-btn" id="btnRefreshData" title="同步最新数据" aria-label="同步最新数据">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+          </button>
+          <div class="user-menu-wrap" id="topbarUserMenuWrap">
+            <button type="button" class="user-menu-trigger" id="topbarUserChip" aria-haspopup="true" aria-expanded="false">
+              <span class="user-avatar" id="topbarUserAvatar">管</span>
+              <span class="user-name" id="topbarUserName">未登录</span>
+              <svg class="user-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div class="user-dropdown hidden" id="topbarUserDropdown" role="menu">
+              <button type="button" class="ud-item" data-action="profile" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                  <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span>个人中心</span>
+              </button>
+              <button type="button" class="ud-item hidden" data-action="billing" id="udItemBilling" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                  <polyline points="21 3 21 9 15 9"/>
+                  <path d="M9.5 9.5 12 12.5 14.5 9.5"/>
+                  <path d="M9.5 13h5"/>
+                  <path d="M12 12.5v4"/>
+                </svg>
+                <span>服务续费</span>
+              </button>
+              <button type="button" class="ud-item" data-action="help" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+                  <line x1="12" y1="17" x2="12.01" y2="17"/>
+                </svg>
+                <span>帮助中心</span>
+              </button>
+              <button type="button" class="ud-item" data-action="speedtest" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M12 12l4-3"/>
+                  <path d="M7.5 16.5a6.5 6.5 0 1 1 9 0"/>
+                </svg>
+                <span>网络测速</span>
+              </button>
+              <button type="button" class="ud-item" data-action="clear_cache" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                  <line x1="10" y1="11" x2="10" y2="17"/>
+                  <line x1="14" y1="11" x2="14" y2="17"/>
+                </svg>
+                <span>清除缓存</span>
+              </button>
+              <div class="ud-divider"></div>
+              <button type="button" class="ud-item danger" data-action="logout" id="btnLogout" role="menuitem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                  <polyline points="16 17 21 12 16 7"/>
+                  <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+                <span>退出登录</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="mainAppContent" class="content-body"></main>
+    </div>
+  </section>
+
+  <div id="printReportArea"></div>
+  <div id="modalContainer" class="modal-mask hidden"></div>
+  <div id="toastBox" class="toast hidden"></div>
+
+  <script src="./js/workflowTemplate.js?v=20261211a"></script>
+  <script src="./js/qrcode.js?v=20261211a"></script>
+  <script src="./js/api.js?v=20261211i"></script>
+  <script src="./js/service.js?v=20261211g"></script>
+  <script src="./js/acquisition.js?v=20261211d"></script>
+  <script src="./js/app.js?v=20261211i"></script>
+</body>
+</html>

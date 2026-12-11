@@ -17,9 +17,21 @@
 
   const LS_CLOUD_URL = 'zy_saas_pc_cloud_url_v1';
   const LS_FORCE_DEMO = 'zy_saas_pc_force_demo_v1';
-  const LS_SESSION = 'zy_saas_pc_session_v1';
+  const LS_SESSION_LEGACY = 'zy_saas_pc_session_v1';
+  const LS_SESSION_STUDIO = 'zy_saas_pc_session_studio_v1';
+  const LS_SESSION_PLATFORM = 'zy_saas_pc_session_platform_v1';
   const LS_DEMO_DB = 'zy_saas_pc_demo_db_v1';
   const LS_PUBLIC_BASE_URL = 'zy_saas_pc_public_base_url_v1';
+
+  function getPortalScope() {
+    if (root && root.__PORTAL_MODE__ === 'platform') return 'platform';
+    if (root && root.location && /\/admin\.html(?:$|[?#])/i.test(String(root.location.pathname || ''))) return 'platform';
+    return 'studio';
+  }
+
+  function getSessionKey() {
+    return getPortalScope() === 'platform' ? LS_SESSION_PLATFORM : LS_SESSION_STUDIO;
+  }
 
   function nowStr() {
     const d = new Date();
@@ -1171,12 +1183,37 @@
   }
 
   function getSession() {
-    return storageGet(LS_SESSION, null);
+    const scope = getPortalScope();
+    const scoped = storageGet(getSessionKey(), null);
+    if (scoped && scoped.token && scoped.user) return scoped;
+    // 兼容平滑迁移：若旧单键存在且角色与当前入口一致，自动迁移到独立会话键
+    const legacy = storageGet(LS_SESSION_LEGACY, null);
+    if (legacy && legacy.token && legacy.user) {
+      const isPlatformSess = legacy.user.role === 'platform';
+      if ((scope === 'platform' && isPlatformSess) || (scope === 'studio' && !isPlatformSess)) {
+        storageSet(getSessionKey(), legacy);
+        return legacy;
+      }
+    }
+    return null;
   }
 
   function setSession(sess) {
-    if (sess) storageSet(LS_SESSION, sess);
-    else storageRemove(LS_SESSION);
+    const key = getSessionKey();
+    if (sess) {
+      storageSet(key, sess);
+    } else {
+      storageRemove(key);
+      // 退出登录时仅清理同角色的旧会话键，避免误清另一端登录态
+      const legacy = storageGet(LS_SESSION_LEGACY, null);
+      if (legacy && legacy.user) {
+        const scope = getPortalScope();
+        const isPlatformSess = legacy.user.role === 'platform';
+        if ((scope === 'platform' && isPlatformSess) || (scope === 'studio' && !isPlatformSess)) {
+          storageRemove(LS_SESSION_LEGACY);
+        }
+      }
+    }
   }
 
   function logout() {
@@ -3640,6 +3677,7 @@
 
   return {
     isProductionMode: () => PRODUCTION_MODE,
+    getPortalScope,
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
     getMode, getSession, setSession, logout, testCloudHealth, login,
     loadPlatformOverview, loadPlatformMonitor, updateTenantQuota, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,

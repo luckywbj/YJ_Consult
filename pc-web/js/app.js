@@ -4,12 +4,15 @@
   const WF = window.YZWorkflow;
   const API = window.YZApi;
   const PRODUCTION_MODE = !!(API && typeof API.isProductionMode === 'function' && API.isProductionMode()); // 正式公网发布时在 pc-web/js/api.js 顶部设为 true
+  const PORTAL_SCOPE = (API && typeof API.getPortalScope === 'function')
+    ? API.getPortalScope()
+    : (window.__PORTAL_MODE__ === 'platform' ? 'platform' : 'studio');
 
   const state = {
-    loginType: 'studio', // 'studio' | 'platform'
+    loginType: PORTAL_SCOPE, // 'studio' | 'platform'（由当前入口页锁定）
     inspectTenantId: '', // 平台超管巡检某工作室时非空
     studioModule: 'service', // 'acquisition' | 'service'
-    view: 'svc_management',
+    view: PORTAL_SCOPE === 'platform' ? 'platform_overview' : 'studio_dashboard',
     platformData: { user: null, tenants: [], archivedTenants: [], statusCounts: null, totalProjects: 0, totalPaid: 0 },
     platformStatusFilter: 'all', // 'all' | 'trial' | 'active' | 'expired' | 'frozen' | 'archived'
     studioData: {
@@ -295,11 +298,24 @@
   async function enterMainApp() {
     syncModeBadges();
     const sess = API.getSession();
-    if (sess && sess.user && sess.user.role === 'platform' && !state.inspectTenantId) {
-      state.view = 'platform_overview';
-    } else if (![...ACQ_VIEWS, ...SVC_VIEWS, ...SHARED_STUDIO_VIEWS].includes(state.view)) {
-      state.studioModule = 'service';
-      state.view = 'svc_management';
+    if (PORTAL_SCOPE === 'platform') {
+      if (!sess || !sess.user || sess.user.role !== 'platform') {
+        enterLoginScreen();
+        return;
+      }
+      if (!state.inspectTenantId) {
+        state.view = 'platform_overview';
+      }
+    } else {
+      state.inspectTenantId = '';
+      if (!sess || !sess.user || sess.user.role === 'platform') {
+        enterLoginScreen();
+        return;
+      }
+      if (![...ACQ_VIEWS, ...SVC_VIEWS, ...SHARED_STUDIO_VIEWS].includes(state.view)) {
+        state.studioModule = 'service';
+        state.view = 'studio_dashboard';
+      }
     }
     const ok = await refreshCurrentPortal(true);
     if (ok) {
@@ -5317,38 +5333,50 @@
       });
     });
 
-    document.getElementById('btnFillYanjie').addEventListener('click', () => {
-      document.querySelector('#loginRoleTabs .lr-tab[data-type="studio"]').click();
-      document.getElementById('loginUsername').value = '13800000001';
-      document.getElementById('loginPassword').value = '8888';
-    });
-    document.getElementById('btnFillFinance').addEventListener('click', () => {
-      document.querySelector('#loginRoleTabs .lr-tab[data-type="studio"]').click();
-      document.getElementById('loginUsername').value = '13800000002';
-      document.getElementById('loginPassword').value = '8888';
-    });
-    document.getElementById('btnFillPlatform').addEventListener('click', () => {
-      document.querySelector('#loginRoleTabs .lr-tab[data-type="platform"]').click();
-      document.getElementById('loginUsername').value = 'platform';
-      document.getElementById('loginPassword').value = '9999';
-    });
+    const btnFillYanjie = document.getElementById('btnFillYanjie');
+    if (btnFillYanjie) {
+      btnFillYanjie.addEventListener('click', () => {
+        document.getElementById('loginUsername').value = '13800000001';
+        document.getElementById('loginPassword').value = '8888';
+      });
+    }
+    const btnFillFinance = document.getElementById('btnFillFinance');
+    if (btnFillFinance) {
+      btnFillFinance.addEventListener('click', () => {
+        document.getElementById('loginUsername').value = '13800000002';
+        document.getElementById('loginPassword').value = '8888';
+      });
+    }
+    const btnFillPlatform = document.getElementById('btnFillPlatform');
+    if (btnFillPlatform) {
+      btnFillPlatform.addEventListener('click', () => {
+        document.getElementById('loginUsername').value = 'platform';
+        document.getElementById('loginPassword').value = '9999';
+      });
+    }
 
-    document.getElementById('btnLoginSaveCloud').addEventListener('click', async () => {
-      const url = document.getElementById('loginCloudUrl').value.trim();
-      if (!url) { API.setCloudUrl(''); syncModeBadges(); showToast('已清除自定义地址'); return; }
-      const check = await API.testCloudHealth(url);
-      if (check.ok) { API.setForceDemo(false); API.setCloudUrl(url); syncModeBadges(); showToast(check.msg); }
-      else showToast(check.msg);
-    });
+    const btnLoginSaveCloud = document.getElementById('btnLoginSaveCloud');
+    if (btnLoginSaveCloud) {
+      btnLoginSaveCloud.addEventListener('click', async () => {
+        const url = document.getElementById('loginCloudUrl').value.trim();
+        if (!url) { API.setCloudUrl(''); syncModeBadges(); showToast('已清除自定义地址'); return; }
+        const check = await API.testCloudHealth(url);
+        if (check.ok) { API.setForceDemo(false); API.setCloudUrl(url); syncModeBadges(); showToast(check.msg); }
+        else showToast(check.msg);
+      });
+    }
 
-    document.getElementById('btnToggleDemoMode').addEventListener('click', () => {
-      API.setForceDemo(!API.isForceDemo());
-      API.logout();
-      enterLoginScreen();
-      showToast(API.isForceDemo() ? '已切到本地多租户演示模式' : '已切回微信云开发实时互通');
-    });
+    const btnToggleDemoMode = document.getElementById('btnToggleDemoMode');
+    if (btnToggleDemoMode) {
+      btnToggleDemoMode.addEventListener('click', () => {
+        API.setForceDemo(!API.isForceDemo());
+        API.logout();
+        enterLoginScreen();
+        showToast(API.isForceDemo() ? '已切到本地多租户演示模式' : '已切回微信云开发实时互通');
+      });
+    }
 
-    document.getElementById('btnLoginSubmit').addEventListener('click', async () => {
+    const triggerLoginSubmit = async () => {
       const btn = document.getElementById('btnLoginSubmit');
       if (btn && btn.disabled) return;
       const origText = btn ? btn.textContent : '';
@@ -5359,15 +5387,26 @@
       try {
         const u = document.getElementById('loginUsername').value;
         const p = document.getElementById('loginPassword').value;
-        const res = await API.login(state.loginType, u, p);
+        // 严格锁定当前入口允许的角色类型（导师端仅 studio，总控端仅 platform）
+        const res = await API.login(PORTAL_SCOPE, u, p);
         if (!res.ok) { showToast(res.msg); return; }
         state.inspectTenantId = '';
         await enterMainApp();
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = origText || '进入工作台';
+          btn.textContent = origText || (PORTAL_SCOPE === 'platform' ? '登录平台总控台' : '登录工作室');
         }
+      }
+    };
+
+    document.getElementById('btnLoginSubmit').addEventListener('click', triggerLoginSubmit);
+    ['loginUsername', 'loginPassword'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') triggerLoginSubmit();
+        });
       }
     });
 
@@ -5697,7 +5736,14 @@
       softBtn.onclick = async () => {
         try {
           sessionStorage.clear();
-          const keepKeys = new Set(['yz_saas_session_v1', 'yz_saas_cloud_url_v1', 'yz_saas_force_demo_v1', 'yz_saas_public_base_v1']);
+          const keepKeys = new Set([
+            'zy_saas_pc_session_studio_v1',
+            'zy_saas_pc_session_platform_v1',
+            'zy_saas_pc_session_v1',
+            'zy_saas_pc_cloud_url_v1',
+            'zy_saas_pc_force_demo_v1',
+            'zy_saas_pc_public_base_url_v1'
+          ]);
           const toRemove = [];
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
@@ -5728,8 +5774,11 @@
     bindEvents();
     await API.detectLocalProxy();
     const sess = API.getSession();
-    if (sess && sess.token && sess.user && sess.mode === API.getMode()) {
-      enterMainApp();
+    const roleOk = sess && sess.user
+      ? (PORTAL_SCOPE === 'platform' ? sess.user.role === 'platform' : sess.user.role !== 'platform')
+      : false;
+    if (sess && sess.token && roleOk && sess.mode === API.getMode()) {
+      await enterMainApp();
     } else {
       enterLoginScreen();
     }
