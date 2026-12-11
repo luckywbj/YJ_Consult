@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>果石空间 · 导师工作室管理与交付平台</title>
-  <link rel="stylesheet" href="./styles/main.css?v=20261211d" />
+  <title>导师工作室管理与交付平台</title>
+  <link rel="icon" type="image/png" href="./assets/guoshi-logo.png" />
+  <link rel="stylesheet" href="./styles/main.css?v=20261211h" />
   <script>window.__PORTAL_MODE__ = 'studio';</script>
 </head>
 <body>
@@ -21,23 +22,53 @@
 
       <div id="loginCloudNotice" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #f0d49a;color:#7a4f01;font-size:12px;line-height:1.6;"></div>
 
-      <div class="form-group">
-        <label class="form-label" id="loginUserLabel">工作室手机号或助教账号</label>
-        <input id="loginUsername" class="form-control" type="text" placeholder="请输入导师手机号或助教账号" autocomplete="username" />
-      </div>
-      <div class="form-group">
-        <label class="form-label" id="loginPassLabel">登录密码</label>
-        <input id="loginPassword" class="form-control" type="password" placeholder="请输入登录密码" autocomplete="current-password" />
+      <div class="login-role-tabs" id="studioLoginMethodTabs">
+        <button type="button" class="lr-tab active" data-method="qr">微信扫码登录</button>
+        <button type="button" class="lr-tab" data-method="password">账号密码登录</button>
       </div>
 
-      <div class="demo-fill-row hidden" id="demoFillRow">
-        <button type="button" class="btn btn-outline btn-sm" id="btnFillYanjie">岩姐咨询</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btnFillFinance">卓远财税</button>
+      <div id="loginQrPanel" class="qr-login-panel">
+        <div class="qr-box" id="loginQrBox">
+          <img id="loginQrImg" class="qr-img hidden" alt="微信扫码登录" />
+          <div id="loginQrState" class="qr-state">正在生成微信登录码...</div>
+          <div id="loginQrOverlay" class="qr-overlay hidden">
+            <div id="loginQrOverlayText" class="qr-overlay-text">二维码已过期</div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnQrRefresh">刷新二维码</button>
+          </div>
+        </div>
+        <div class="qr-hint" id="loginQrHint">请使用开通工作室的微信「扫一扫」确认登录</div>
+        <div class="qr-sub-tip">首次扫码若未关联微信，可在手机端输入工作室手机号密码一键绑定</div>
+        <div class="qr-footer-bar">
+          <label class="qr-env-label">
+            小程序版本：
+            <select id="loginQrEnvSelect" class="qr-env-select">
+              <option value="trial">体验版</option>
+              <option value="release">正式版</option>
+            </select>
+          </label>
+          <button type="button" class="qr-refresh-link" id="btnQrManualRefresh">↻ 刷新登录码</button>
+        </div>
       </div>
 
-      <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; padding: 11px;">
-        登录工作室
-      </button>
+      <div id="loginPassPanel" class="hidden">
+        <div class="form-group">
+          <label class="form-label" id="loginUserLabel">工作室手机号或助教账号</label>
+          <input id="loginUsername" class="form-control" type="text" placeholder="请输入导师手机号或助教账号" autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" id="loginPassLabel">登录密码</label>
+          <input id="loginPassword" class="form-control" type="password" placeholder="请输入登录密码" autocomplete="current-password" />
+        </div>
+
+        <div class="demo-fill-row hidden" id="demoFillRow">
+          <button type="button" class="btn btn-outline btn-sm" id="btnFillYanjie">岩姐咨询</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnFillFinance">卓远财税</button>
+        </div>
+
+        <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; padding: 11px;">
+          登录工作室
+        </button>
+      </div>
 
       <div class="login-cloud-box">
         <div style="font-weight: 600; color: #2e2722; margin-bottom: 6px;">连接微信云开发 HTTP 访问服务（可选）</div>
@@ -60,11 +91,6 @@
       </div>
 
       <nav class="sb-nav" id="sidebarNav"></nav>
-
-      <div class="sb-footer">
-        <div>果石空间标准陪跑交付底座</div>
-        <div style="margin-top:4px;">10步运营线 · 12板块42节点</div>
-      </div>
     </aside>
 
     <div class="main-area">
@@ -163,9 +189,9 @@
 
   <script src="./js/workflowTemplate.js?v=20261211a"></script>
   <script src="./js/qrcode.js?v=20261211a"></script>
-  <script src="./js/api.js?v=20261211i"></script>
+  <script src="./js/api.js?v=20261211k"></script>
   <script src="./js/service.js?v=20261211g"></script>
-  <script src="./js/acquisition.js?v=20261211d"></script>
-  <script src="./js/app.js?v=20261211i"></script>
+  <script src="./js/acquisition.js?v=20261211e"></script>
+  <script src="./js/app.js?v=20261211n"></script>
 </body>
 </html>

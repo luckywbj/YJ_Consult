@@ -9,7 +9,8 @@
     "pages/register/register",
     "pages/platform/platform",
     "pages/brochure/brochure",
-    "pages/lead/lead"
+    "pages/lead/lead",
+    "pages/pclogin/pclogin"
   ],
   "window": {
     "navigationBarBackgroundColor": "#E7D5BF",

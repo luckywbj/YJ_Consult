@@ -2744,7 +2744,10 @@
             learnConfig: draft.learnConfig,
             skinConfig: draft.skinConfig
           },
-          brandPatch: draft.brandPatch,
+          brandPatch: {
+            ...draft.brandPatch,
+            navTitle: String(draft.navTitle || draft.brandPatch.navTitle || '').trim()
+          },
           brochurePatch: {
             ...draft.brochurePatch,
             coverImage: String(draft.brochurePatch.coverImage || '').trim(),

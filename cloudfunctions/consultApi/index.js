@@ -32,6 +32,7 @@ const COL_LEAD_SUBMISSIONS = 'zy_lead_submissions';
 const COL_LIBRARY = 'zy_studio_library';
 const COL_AUDIT_LOGS = 'zy_audit_logs';
 const COL_API_ERRORS = 'zy_api_errors';
+const COL_PC_QR_LOGINS = 'zy_pc_qr_logins';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -501,6 +502,14 @@ function stripIdList(arr) {
 function sanitizeTenantForPlatform(t) {
   if (!t) return null;
   const copy = { ...t };
+  const syncedName = String(
+    (copy.siteConfig && copy.siteConfig.navTitle) ||
+    (copy.brandConfig && copy.brandConfig.navTitle) ||
+    copy.studioName || ''
+  ).trim();
+  if (syncedName) copy.studioName = syncedName;
+  copy.hasBoundWechat = !!copy.ownerOpenId;
+  delete copy.ownerOpenId;
   delete copy.password;
   delete copy._id;
   return copy;
@@ -1579,8 +1588,16 @@ async function handleMpLogin(payload, openid) {
       if (!pv.ok) {
         return { ok: false, msg: '工作室登录密码不正确' };
       }
+      let needSaveTenant = false;
       if (pv.needsUpgrade) {
         matchedTenant.password = hashPassword(password);
+        needSaveTenant = true;
+      }
+      if (!matchedTenant.ownerOpenId && openid) {
+        matchedTenant.ownerOpenId = openid;
+        needSaveTenant = true;
+      }
+      if (needSaveTenant) {
         await setDoc(COL_TENANTS, matchedTenant.tenantId, matchedTenant);
       }
       const st = getTenantStatusInfo(matchedTenant);
@@ -1736,6 +1753,7 @@ async function handleMpRegisterTenant(payload, openid) {
     studioName,
     mentorName,
     ownerPhone,
+    ownerOpenId: (!byPlatform && openid) ? openid : '',
     password: hashPassword(password),
     presetKey,
     plan,
@@ -4137,6 +4155,19 @@ async function handlePcSaveSiteConfig(payload, auth) {
     mergedSite.afterItems = cleanedAfter.length ? cleanedAfter : defaultSite.afterItems;
   }
   tenant.siteConfig = mergedSite;
+  const canonicalStudioName = String(
+    (incomingSite && incomingSite.navTitle) ||
+    (payload.brandPatch && payload.brandPatch.navTitle) ||
+    (mergedSite && mergedSite.navTitle) ||
+    (tenant.brandConfig && tenant.brandConfig.navTitle) ||
+    tenant.studioName || ''
+  ).trim();
+  if (canonicalStudioName) {
+    tenant.studioName = canonicalStudioName;
+    if (!tenant.brandConfig) tenant.brandConfig = buildDefaultBrandForTenant(tenant);
+    tenant.brandConfig.navTitle = canonicalStudioName;
+    tenant.siteConfig.navTitle = canonicalStudioName;
+  }
   if (Array.isArray(payload.caseTags)) {
     tenant.caseTags = Array.from(new Set(payload.caseTags.map(s => String(s || '').trim()).filter(Boolean)));
   }
@@ -5936,6 +5967,264 @@ async function handlePcFinishDeliverableChunkUpload(payload, auth) {
   };
 }
 
+// ============================================================
+// 导师 PC 端微信扫码登录（小程序太阳码授权 + 开通微信打通）
+// ============================================================
+const QR_LOGIN_TTL_MS = 3 * 60 * 1000;
+
+async function handlePcQrLoginCreate(payload) {
+  const envVersion = ['release', 'trial', 'develop'].includes(payload && payload.envVersion)
+    ? payload.envVersion
+    : 'trial';
+  const ticket = 'q' + crypto.randomBytes(6).toString('hex'); // 13 chars, scene='ql_'+ticket (16 chars <= 32)
+  const now = Date.now();
+  const qrRes = await generateWxacodeBuffer({
+    scene: `ql_${ticket}`,
+    page: 'pages/pclogin/pclogin',
+    envVersion,
+    width: 320
+  });
+  if (!qrRes || !qrRes.ok || !qrRes.base64) {
+    return {
+      ok: false,
+      statusCode: (qrRes && qrRes.statusCode) || 400,
+      msg: (qrRes && qrRes.msg) || '生成微信登录小程序码失败'
+    };
+  }
+  await setDoc(COL_PC_QR_LOGINS, ticket, {
+    ticket,
+    status: 'pending',
+    envVersion: qrRes.envVersion || envVersion,
+    createdAt: now,
+    expiresAt: now + QR_LOGIN_TTL_MS,
+    scannedByOpenId: '',
+    tenantId: '',
+    studioName: '',
+    token: '',
+    user: null,
+    tenant: null
+  });
+  return {
+    ok: true,
+    ticket,
+    qrBase64: qrRes.base64,
+    expiresInSec: Math.floor(QR_LOGIN_TTL_MS / 1000),
+    envVersion: qrRes.envVersion || envVersion
+  };
+}
+
+async function handlePcQrLoginPoll(payload) {
+  const ticket = String((payload && payload.ticket) || '').trim();
+  if (!ticket) return { ok: false, statusCode: 400, msg: '缺少扫码票据 ticket' };
+  const doc = await getDoc(COL_PC_QR_LOGINS, ticket);
+  if (!doc) return { ok: true, status: 'expired' };
+
+  if (doc.status === 'confirmed' && doc.token && doc.user) {
+    // 一次性票据：被 PC 取走后立即置为 consumed，防止重放
+    await setDoc(COL_PC_QR_LOGINS, ticket, {
+      ...cleanDocId(doc),
+      status: 'consumed',
+      token: '',
+      consumedAt: Date.now()
+    }).catch(() => {});
+    return {
+      ok: true,
+      status: 'confirmed',
+      token: doc.token,
+      user: doc.user,
+      tenant: doc.tenant || null
+    };
+  }
+  if (doc.status === 'consumed') {
+    return { ok: true, status: 'expired' };
+  }
+  if (doc.status === 'cancelled') {
+    return { ok: true, status: 'cancelled' };
+  }
+  if (Date.now() > Number(doc.expiresAt || 0)) {
+    return { ok: true, status: 'expired' };
+  }
+  return {
+    ok: true,
+    status: doc.status || 'pending',
+    studioName: doc.studioName || ''
+  };
+}
+
+async function handleMpQrLoginInspect(payload, openid) {
+  if (!openid) return { ok: false, msg: '未获取到微信身份，请稍后重试' };
+  const ticket = String((payload && payload.ticket) || '').trim();
+  if (!ticket) return { ok: false, msg: '无效的登录二维码参数' };
+
+  const doc = await getDoc(COL_PC_QR_LOGINS, ticket);
+  if (!doc || doc.status === 'consumed' || doc.status === 'confirmed' || doc.status === 'cancelled' || Date.now() > Number(doc.expiresAt || 0)) {
+    return { ok: false, expired: true, msg: '二维码已过期或已失效，请在电脑端刷新二维码后重新扫码' };
+  }
+
+  if (doc.status === 'pending') {
+    await setDoc(COL_PC_QR_LOGINS, ticket, {
+      ...cleanDocId(doc),
+      status: 'scanned',
+      scannedByOpenId: openid,
+      scannedAt: Date.now()
+    }).catch(() => {});
+  }
+
+  const [tenants, mpAuth] = await Promise.all([
+    ensureSeedTenantsIfEmpty(),
+    getMpAuth(openid)
+  ]);
+
+  const matchedMap = new Map();
+  // 1. 优先匹配开通/绑定时记录的 ownerOpenId
+  tenants.forEach(t => {
+    if (!t || t.status === 'archived') return;
+    if (t.ownerOpenId && t.ownerOpenId === openid) {
+      matchedMap.set(t.tenantId, t);
+    }
+  });
+  // 2. 兼容老工作室：若当前微信在小程序中已登录某工作室主理人，同样自动识别
+  if (mpAuth && mpAuth.role === 'admin' && !mpAuth.isStaff && mpAuth.tenantId) {
+    const sessTenant = tenants.find(t => t && t.tenantId === mpAuth.tenantId && t.status !== 'archived');
+    if (sessTenant && (!sessTenant.ownerOpenId || sessTenant.ownerOpenId === openid)) {
+      matchedMap.set(sessTenant.tenantId, sessTenant);
+    }
+  }
+
+  const matchedTenants = Array.from(matchedMap.values()).map(t => {
+    const st = getTenantStatusInfo(t);
+    return {
+      tenantId: t.tenantId,
+      studioName: t.studioName,
+      mentorName: t.mentorName,
+      ownerPhone: t.ownerPhone,
+      wechat: (t.brandConfig && t.brandConfig.wechat) || '',
+      plan: t.plan || '免费试用版',
+      expireTime: t.expireTime || '',
+      statusOk: st.ok,
+      statusLabel: st.label
+    };
+  });
+
+  return {
+    ok: true,
+    ticket,
+    matchedTenants
+  };
+}
+
+async function handleMpQrLoginConfirm(payload, openid) {
+  if (!openid) return { ok: false, msg: '未获取到微信身份，请稍后重试' };
+  const ticket = String((payload && payload.ticket) || '').trim();
+  if (!ticket) return { ok: false, msg: '缺少扫码票据' };
+
+  const doc = await getDoc(COL_PC_QR_LOGINS, ticket);
+  if (!doc || doc.status === 'consumed' || doc.status === 'confirmed' || doc.status === 'cancelled' || Date.now() > Number(doc.expiresAt || 0)) {
+    return { ok: false, expired: true, msg: '二维码已过期，请在电脑端刷新二维码后重试' };
+  }
+
+  const tenants = await ensureSeedTenantsIfEmpty();
+  let targetTenant = null;
+  const reqTenantId = String((payload && payload.tenantId) || '').trim();
+  const bindPhone = String((payload && payload.phone) || '').trim();
+  const bindPassword = String((payload && payload.password) || '').trim();
+
+  if (reqTenantId) {
+    // 模式 1：已绑定微信直接一键确认
+    const mpAuth = await getMpAuth(openid);
+    const candidate = tenants.find(t => t && t.tenantId === reqTenantId && t.status !== 'archived');
+    if (!candidate) return { ok: false, msg: '未找到对应的工作室' };
+    const isOwnerBound = candidate.ownerOpenId && candidate.ownerOpenId === openid;
+    const isMpSessionOwner = !candidate.ownerOpenId && mpAuth && mpAuth.role === 'admin' && !mpAuth.isStaff && mpAuth.tenantId === candidate.tenantId;
+    if (!isOwnerBound && !isMpSessionOwner) {
+      return { ok: false, msg: '当前微信未绑定该工作室，请使用开通工作室时的微信扫码' };
+    }
+    targetTenant = candidate;
+    if (!targetTenant.ownerOpenId) {
+      targetTenant.ownerOpenId = openid;
+      await setDoc(COL_TENANTS, targetTenant.tenantId, targetTenant);
+    }
+  } else if (bindPhone && bindPassword) {
+    // 模式 2：老工作室 / H5 开通工作室首次扫码绑定微信并登录
+    const candidate = tenants.find(t => t && t.ownerPhone === bindPhone && t.status !== 'archived');
+    if (!candidate) return { ok: false, msg: '未找到该手机号对应的工作室' };
+    const pv = verifyPassword(bindPassword, candidate.password);
+    if (!pv.ok) return { ok: false, msg: '工作室登录密码不正确' };
+    if (candidate.ownerOpenId && candidate.ownerOpenId !== openid) {
+      return { ok: false, msg: '该工作室已绑定其他微信号，请使用原绑定微信扫码登录' };
+    }
+    if (pv.needsUpgrade) {
+      candidate.password = hashPassword(bindPassword);
+    }
+    candidate.ownerOpenId = openid;
+    await setDoc(COL_TENANTS, candidate.tenantId, candidate);
+    targetTenant = candidate;
+  } else {
+    return { ok: false, msg: '请选择工作室或输入开通手机号与密码完成首次绑定' };
+  }
+
+  const st = getTenantStatusInfo(targetTenant);
+  if (!st.ok) {
+    return { ok: false, msg: `工作室【${targetTenant.studioName}】${st.label}，请联系平台续费` };
+  }
+
+  // 同步打通小程序端主理人登录态
+  await saveMpSession(openid, {
+    role: 'admin',
+    tenantId: targetTenant.tenantId,
+    clientPhone: '',
+    clientName: '',
+    staffName: `${targetTenant.mentorName} · ${targetTenant.studioName}`,
+    isStaff: false,
+    byPlatform: false
+  }).catch(() => {});
+
+  const user = {
+    userId: `OWNER-${targetTenant.tenantId}`,
+    username: targetTenant.ownerPhone,
+    name: targetTenant.mentorName,
+    title: `${targetTenant.studioName} · 首席主理人`,
+    role: 'tenant_owner',
+    tenantId: targetTenant.tenantId
+  };
+  const token = signPcToken(user);
+  const safeTenant = sanitizeTenantForPlatform(targetTenant);
+
+  await setDoc(COL_PC_QR_LOGINS, ticket, {
+    ...cleanDocId(doc),
+    status: 'confirmed',
+    scannedByOpenId: openid,
+    tenantId: targetTenant.tenantId,
+    studioName: targetTenant.studioName,
+    token,
+    user,
+    tenant: safeTenant,
+    confirmedAt: Date.now()
+  });
+
+  return {
+    ok: true,
+    tenantId: targetTenant.tenantId,
+    studioName: targetTenant.studioName,
+    mentorName: targetTenant.mentorName
+  };
+}
+
+async function handleMpQrLoginCancel(payload, openid) {
+  const ticket = String((payload && payload.ticket) || '').trim();
+  if (!ticket) return { ok: true };
+  const doc = await getDoc(COL_PC_QR_LOGINS, ticket);
+  if (doc && (doc.status === 'pending' || doc.status === 'scanned')) {
+    await setDoc(COL_PC_QR_LOGINS, ticket, {
+      ...cleanDocId(doc),
+      status: 'cancelled',
+      cancelledByOpenId: openid || '',
+      cancelledAt: Date.now()
+    }).catch(() => {});
+  }
+  return { ok: true };
+}
+
 exports.main = async (event, context) => {
   const { isHttp, method, payload } = parseIncomingEvent(event);
 
@@ -5981,6 +6270,9 @@ exports.main = async (event, context) => {
       if (action === 'mpResolveDispatchLink') return await handleMpResolveDispatchLink(payload, openid);
       if (action === 'mpGetLeadMagnet') return await handleMpGetLeadMagnet(payload, openid);
       if (action === 'mpSubmitLeadMagnet') return await handleMpSubmitLeadMagnet(payload, openid);
+      if (action === 'mpQrLoginInspect') return await handleMpQrLoginInspect(payload, openid);
+      if (action === 'mpQrLoginConfirm') return await handleMpQrLoginConfirm(payload, openid);
+      if (action === 'mpQrLoginCancel') return await handleMpQrLoginCancel(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
     }
 
@@ -5995,6 +6287,14 @@ exports.main = async (event, context) => {
           usingDefaultPasscode: USING_DEFAULT_PASSCODE
         }
       });
+    }
+    if (action === 'pcQrLoginCreate') {
+      const res = await handlePcQrLoginCreate(payload);
+      return wrapResponse(isHttp, res, res.statusCode || 200);
+    }
+    if (action === 'pcQrLoginPoll') {
+      const res = await handlePcQrLoginPoll(payload);
+      return wrapResponse(isHttp, res, res.statusCode || 200);
     }
     if (action === 'pcLogin') {
       const loginStart = Date.now();

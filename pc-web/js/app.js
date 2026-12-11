@@ -223,6 +223,7 @@
 
   function enterLoginScreen() {
     state.inspectTenantId = '';
+    document.title = PORTAL_SCOPE === 'platform' ? '果石空间 · 平台总控中心' : '导师工作室管理与交付平台';
     document.getElementById('loginView').classList.remove('hidden');
     document.getElementById('appShell').classList.add('hidden');
     // 清空上一登录态残留的壳层与主内容，避免切换账号登录时闪现旧角色页面
@@ -289,6 +290,115 @@
     };
     updateLoginHint();
     API.detectLocalProxy().then(updateLoginHint);
+    if (PORTAL_SCOPE === 'studio' && document.getElementById('studioLoginMethodTabs')) {
+      const qPhoneNow = new URLSearchParams(window.location.search).get('phone');
+      const preferMethod = (API.getMode() === 'cloud' && !qPhoneNow) ? 'qr' : 'password';
+      switchStudioLoginMethod(preferMethod);
+    }
+  }
+
+  let qrLoginPollTimer = null;
+  let qrLoginActiveTicket = '';
+  let qrLoginSessionSeq = 0;
+
+  function stopQrLoginPolling() {
+    if (qrLoginPollTimer) {
+      clearInterval(qrLoginPollTimer);
+      qrLoginPollTimer = null;
+    }
+    qrLoginActiveTicket = '';
+  }
+
+  function switchStudioLoginMethod(method) {
+    const qrPanel = document.getElementById('loginQrPanel');
+    const passPanel = document.getElementById('loginPassPanel');
+    if (!qrPanel || !passPanel) return;
+    const target = method === 'password' ? 'password' : 'qr';
+    document.querySelectorAll('#studioLoginMethodTabs .lr-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.method === target);
+    });
+    qrPanel.classList.toggle('hidden', target !== 'qr');
+    passPanel.classList.toggle('hidden', target !== 'password');
+    if (target === 'qr') {
+      startQrLoginSession();
+    } else {
+      stopQrLoginPolling();
+    }
+  }
+
+  async function startQrLoginSession() {
+    if (PORTAL_SCOPE !== 'studio') return;
+    const qrImg = document.getElementById('loginQrImg');
+    const qrState = document.getElementById('loginQrState');
+    const qrOverlay = document.getElementById('loginQrOverlay');
+    const qrOverlayText = document.getElementById('loginQrOverlayText');
+    const qrHint = document.getElementById('loginQrHint');
+    if (!qrImg || !qrState || !qrOverlay) return;
+
+    stopQrLoginPolling();
+    const mySeq = ++qrLoginSessionSeq;
+    qrImg.classList.add('hidden');
+    qrOverlay.classList.add('hidden');
+    qrState.classList.remove('hidden');
+    qrState.textContent = '正在生成微信登录码...';
+    if (qrHint) qrHint.textContent = '请使用开通工作室的微信「扫一扫」确认登录';
+
+    const envSelect = document.getElementById('loginQrEnvSelect');
+    const envVersion = (envSelect && envSelect.value) || 'trial';
+    const res = await API.createQrLogin(envVersion);
+    if (mySeq !== qrLoginSessionSeq) return;
+
+    if (!res || !res.ok || !res.qrBase64 || !res.ticket) {
+      qrState.textContent = (res && res.msg) || '生成微信登录码失败，请点击下方刷新或改用账号密码登录';
+      return;
+    }
+
+    qrLoginActiveTicket = res.ticket;
+    qrImg.src = res.qrBase64;
+    qrImg.classList.remove('hidden');
+    qrState.classList.add('hidden');
+
+    let pollingBusy = false;
+    qrLoginPollTimer = setInterval(async () => {
+      if (pollingBusy || !qrLoginActiveTicket || mySeq !== qrLoginSessionSeq) return;
+      const loginView = document.getElementById('loginView');
+      if (!loginView || loginView.classList.contains('hidden')) {
+        stopQrLoginPolling();
+        return;
+      }
+      pollingBusy = true;
+      try {
+        const pollRes = await API.pollQrLogin(qrLoginActiveTicket);
+        if (mySeq !== qrLoginSessionSeq) return;
+        if (!pollRes || !pollRes.ok) return;
+
+        if (pollRes.status === 'scanned') {
+          if (qrOverlayText) qrOverlayText.textContent = '已在微信扫码，请在手机端点击确认登录';
+          qrOverlay.classList.remove('hidden');
+          const refreshBtn = document.getElementById('btnQrRefresh');
+          if (refreshBtn) refreshBtn.classList.add('hidden');
+          if (qrHint) qrHint.textContent = '等待手机微信确认中...';
+        } else if (pollRes.status === 'confirmed') {
+          stopQrLoginPolling();
+          if (qrOverlayText) qrOverlayText.textContent = '授权成功，正在进入导师工作台...';
+          qrOverlay.classList.remove('hidden');
+          const refreshBtn = document.getElementById('btnQrRefresh');
+          if (refreshBtn) refreshBtn.classList.add('hidden');
+          state.inspectTenantId = '';
+          await enterMainApp();
+        } else if (pollRes.status === 'expired' || pollRes.status === 'cancelled') {
+          stopQrLoginPolling();
+          if (qrOverlayText) {
+            qrOverlayText.textContent = pollRes.status === 'cancelled' ? '已在手机端取消登录' : '二维码已过期';
+          }
+          qrOverlay.classList.remove('hidden');
+          const refreshBtn = document.getElementById('btnQrRefresh');
+          if (refreshBtn) refreshBtn.classList.remove('hidden');
+        }
+      } finally {
+        pollingBusy = false;
+      }
+    }, 2000);
   }
 
   const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
@@ -296,6 +406,7 @@
   const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
 
   async function enterMainApp() {
+    stopQrLoginPolling();
     syncModeBadges();
     const sess = API.getSession();
     if (PORTAL_SCOPE === 'platform') {
@@ -383,13 +494,15 @@
     if (billingMenuEl) {
       billingMenuEl.classList.toggle('hidden', platformMode);
     }
-    document.getElementById('sbBrandTitle').textContent = platformMode ? '果 石 空 间' : (tenant.studioName || '导师工作室');
+    const resolvedStudioName = String(siteCfg.navTitle || brandCfg.navTitle || tenant.studioName || '导师工作室').trim();
+    document.getElementById('sbBrandTitle').textContent = platformMode ? '果 石 空 间' : resolvedStudioName;
     document.getElementById('sbBrandSub').textContent = platformMode ? 'SaaS 平台总控中心' : '一导师一独立交付后台';
+    document.title = platformMode ? '果石空间 · 平台总控中心' : `${resolvedStudioName} · 导师工作台`;
 
     const inspectBanner = document.getElementById('inspectBanner');
     if (user.role === 'platform' && state.inspectTenantId) {
       inspectBanner.classList.remove('hidden');
-      document.getElementById('inspectBannerText').textContent = `当前正以【平台超管】视角巡检工作室：${tenant.studioName || state.inspectTenantId}（主理人：${tenant.mentorName || ''}）`;
+      document.getElementById('inspectBannerText').textContent = `当前正以【平台超管】视角巡检工作室：${resolvedStudioName || state.inspectTenantId}（主理人：${tenant.mentorName || ''}）`;
     } else {
       inspectBanner.classList.add('hidden');
     }
@@ -445,7 +558,7 @@
         };
         primaryRail.classList.remove('hidden');
         primaryRail.innerHTML = `
-          <div class="pr-logo" title="${escapeHtml(tenant.studioName || '果石空间')}">果</div>
+          <div class="pr-logo" title="果石空间"><img src="./assets/guoshi-logo.png" alt="果石空间" class="pr-logo-img" /></div>
           <div class="pr-list">
             <button type="button" class="pr-btn ${state.studioModule === 'acquisition' ? 'active' : ''}" data-module="acquisition">
               ${railSvg.acq}<span>获客</span>
@@ -591,7 +704,10 @@
         billing: '配置 › 工作台设置 › 服务续费与订单',
         settings: '配置 › 工作台设置 › 云开发连接设置'
       };
-      document.getElementById('topbarTitle').textContent = titleMap[state.view] || '工作室工作台';
+      const fullTitle = titleMap[state.view] || '工作室工作台';
+      document.getElementById('topbarTitle').textContent = fullTitle;
+      const currentModuleName = String(fullTitle).split('›').pop().trim() || '工作台';
+      document.title = `${resolvedStudioName} · ${currentModuleName}`;
 
       primaryBtn.classList.add('hidden');
       primaryBtn.onclick = null;
@@ -5317,6 +5433,25 @@
   }
 
   function bindEvents() {
+    document.querySelectorAll('#studioLoginMethodTabs .lr-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        switchStudioLoginMethod(tab.dataset.method || 'qr');
+      });
+    });
+    const btnQrRefresh = document.getElementById('btnQrRefresh');
+    if (btnQrRefresh) btnQrRefresh.addEventListener('click', () => startQrLoginSession());
+    const btnQrManualRefresh = document.getElementById('btnQrManualRefresh');
+    if (btnQrManualRefresh) btnQrManualRefresh.addEventListener('click', () => startQrLoginSession());
+    const qrEnvSelect = document.getElementById('loginQrEnvSelect');
+    if (qrEnvSelect) {
+      const savedEnv = localStorage.getItem('zy_saas_qr_env_v1');
+      if (savedEnv === 'release' || savedEnv === 'trial') qrEnvSelect.value = savedEnv;
+      qrEnvSelect.addEventListener('change', () => {
+        localStorage.setItem('zy_saas_qr_env_v1', qrEnvSelect.value);
+        startQrLoginSession();
+      });
+    }
+
     document.querySelectorAll('#loginRoleTabs .lr-tab').forEach(tab => {
       tab.addEventListener('click', () => {
         state.loginType = tab.dataset.type;
@@ -5515,7 +5650,7 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;font-size:13px;">
         <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
           <div style="font-size:11.5px;color:#8c8176;">所属工作室</div>
-          <div style="font-weight:600;color:#221d19;margin-top:3px;">${escapeHtml(platformMode ? '果石空间 · 平台总控' : (tenant.studioName || '未设置'))}</div>
+          <div style="font-weight:600;color:#221d19;margin-top:3px;">${escapeHtml(platformMode ? '果石空间 · 平台总控' : (siteCfg.navTitle || brandCfg.navTitle || tenant.studioName || '未设置'))}</div>
         </div>
         <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
           <div style="font-size:11.5px;color:#8c8176;">当前套餐与有效期</div>
@@ -5525,8 +5660,14 @@
         <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
           <div style="font-size:11.5px;color:#8c8176;">存储空间用量</div>
           <div style="font-weight:600;color:#221d19;margin-top:3px;">${formatBytesShort(usedBytes)} / ${formatBytesShort(quotaBytes)}</div>
-        </div>` : ''}
+        </div>
         <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-size:11.5px;color:#8c8176;">微信扫码登录</div>
+          <div style="font-weight:600;margin-top:3px;color:${tenant.hasBoundWechat ? '#2e6b29' : '#b06d1a'};">
+            ${tenant.hasBoundWechat ? '已绑定微信（扫码一键登录）' : '未绑定（PC 扫码可首次绑定）'}
+          </div>
+        </div>` : ''}
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;${!platformMode ? 'grid-column:1 / -1;' : ''}">
           <div style="font-size:11.5px;color:#8c8176;">当前运行模式</div>
           <div style="font-weight:600;color:#221d19;margin-top:3px;">${escapeHtml(modeLabel)}</div>
         </div>

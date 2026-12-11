@@ -1,0 +1,101 @@
+<view class="pclogin-page">
+  <view class="brand-header">
+    <view class="brand-badge">PC</view>
+    <view class="brand-title">果石空间 · 导师工作台</view>
+    <view class="brand-sub">微信安全扫码授权登录</view>
+  </view>
+
+  <!-- 加载中 -->
+  <view class="card center-card" wx:if="{{status === 'loading'}}">
+    <view class="status-title">正在校验二维码与微信身份...</view>
+    <view class="status-desc">请稍候</view>
+  </view>
+
+  <!-- 已过期 / 无效 -->
+  <view class="card center-card" wx:elif="{{status === 'expired' || status === 'error'}}">
+    <view class="status-icon warn">!</view>
+    <view class="status-title">{{errorMsg || '二维码已失效'}}</view>
+    <view class="status-desc">请返回电脑端刷新二维码后重新扫码</view>
+    <button class="btn-outline" bindtap="goHome">返回小程序首页</button>
+  </view>
+
+  <!-- 已确认成功 -->
+  <view class="card center-card" wx:elif="{{status === 'success'}}">
+    <view class="status-icon ok">✓</view>
+    <view class="status-title">PC 端已登录成功</view>
+    <view class="status-desc">已授权进入「{{confirmedStudioName}}」导师工作台，请在电脑端继续操作</view>
+    <button class="btn-primary" bindtap="goHome">完成并返回首页</button>
+  </view>
+
+  <!-- 已取消 -->
+  <view class="card center-card" wx:elif="{{status === 'cancelled'}}">
+    <view class="status-title">已取消本次 PC 端登录</view>
+    <view class="status-desc">如需登录请重新扫码</view>
+    <button class="btn-outline" bindtap="goHome">返回首页</button>
+  </view>
+
+  <!-- 已绑定工作室：一键确认 -->
+  <view class="card" wx:elif="{{status === 'ready' && matchedTenants.length > 0 && !showBindForm}}">
+    <view class="section-label">已识别到您开通/绑定的工作室</view>
+    <view
+      class="tenant-item {{selectedTenantId === item.tenantId ? 'active' : ''}}"
+      wx:for="{{matchedTenants}}"
+      wx:key="tenantId"
+      data-id="{{item.tenantId}}"
+      bindtap="selectTenant"
+    >
+      <view class="tenant-main">
+        <view class="tenant-name">{{item.studioName}}</view>
+        <view class="tenant-meta">主理人：{{item.mentorName}} · 账号：{{item.ownerPhone}}</view>
+        <view class="tenant-meta" wx:if="{{item.wechat}}">预留微信：{{item.wechat}}</view>
+        <view class="tenant-status {{item.statusOk ? 'ok' : 'bad'}}">{{item.plan}} · 到期 {{item.expireTime}}</view>
+      </view>
+      <view class="radio-dot {{selectedTenantId === item.tenantId ? 'checked' : ''}}"></view>
+    </view>
+
+    <button class="btn-primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmMatchedLogin">
+      确认登录 PC 导师工作台
+    </button>
+    <button class="btn-outline" disabled="{{submitting}}" bindtap="cancelLogin">取消登录</button>
+    <view class="switch-link" bindtap="toggleBindForm">登录其他工作室账号？首次绑定</view>
+  </view>
+
+  <!-- 未绑定工作室：首次手机号+密码验证并自动绑定微信 -->
+  <view class="card" wx:elif="{{status === 'ready'}}">
+    <view class="section-label">首次微信扫码绑定工作室</view>
+    <view class="bind-tip">
+      当前微信尚未关联工作室。请输入开通工作室时填写的手机号和密码完成验证，验证后将自动绑定当前微信，下次扫码即可一键秒登。
+    </view>
+
+    <view class="form-row">
+      <view class="form-label">工作室手机号</view>
+      <input
+        class="form-input"
+        type="number"
+        maxlength="11"
+        placeholder="请输入开通工作室时的 11 位手机号"
+        value="{{bindPhone}}"
+        data-field="bindPhone"
+        bindinput="onBindInput"
+      />
+    </view>
+
+    <view class="form-row">
+      <view class="form-label">登录密码</view>
+      <input
+        class="form-input"
+        password="true"
+        placeholder="请输入工作室登录密码"
+        value="{{bindPassword}}"
+        data-field="bindPassword"
+        bindinput="onBindInput"
+      />
+    </view>
+
+    <button class="btn-primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmBindLogin">
+      验证绑定并登录 PC 端
+    </button>
+    <button class="btn-outline" disabled="{{submitting}}" bindtap="cancelLogin">取消登录</button>
+    <view class="switch-link" wx:if="{{matchedTenants.length > 0}}" bindtap="toggleBindForm">返回已绑定工作室列表</view>
+  </view>
+</view>

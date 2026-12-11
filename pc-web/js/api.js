@@ -2170,6 +2170,10 @@
       if (t.brandConfig.navTitle) t.studioName = t.brandConfig.navTitle;
       if (t.brandConfig.mentorName) t.mentorName = t.brandConfig.mentorName;
     }
+    if (payload.siteConfig && payload.siteConfig.navTitle) {
+      t.studioName = String(payload.siteConfig.navTitle).trim();
+      t.brandConfig = { ...(t.brandConfig || {}), navTitle: t.studioName };
+    }
     if (payload.brochurePatch && typeof payload.brochurePatch === 'object') {
       t.brochureConfig = { ...(t.brochureConfig || {}), ...payload.brochurePatch };
     }
@@ -3669,6 +3673,32 @@
     return { ok: true, resetOpenId: openid };
   }
 
+  async function createQrLogin(envVersion = 'trial') {
+    if (getMode() !== 'cloud') {
+      return { ok: false, demo: true, msg: '本地演示模式不支持真实微信扫码，请切换「账号密码登录」或连接微信云开发' };
+    }
+    try {
+      return await callCloudHttp('pcQrLoginCreate', { envVersion }, false);
+    } catch (err) {
+      return { ok: false, msg: (err && err.message) || '生成微信登录码失败' };
+    }
+  }
+
+  async function pollQrLogin(ticket) {
+    if (getMode() !== 'cloud') return { ok: true, status: 'expired' };
+    try {
+      const res = await callCloudHttp('pcQrLoginPoll', { ticket }, false);
+      if (res && res.ok && res.status === 'confirmed' && res.token && res.user) {
+        const sess = { mode: 'cloud', token: res.token, user: res.user, tenant: res.tenant || null };
+        setSession(sess);
+        return { ok: true, status: 'confirmed', session: sess };
+      }
+      return res;
+    } catch (err) {
+      return { ok: false, msg: (err && err.message) || '查询扫码状态失败' };
+    }
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -3679,7 +3709,7 @@
     isProductionMode: () => PRODUCTION_MODE,
     getPortalScope,
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
-    getMode, getSession, setSession, logout, testCloudHealth, login,
+    getMode, getSession, setSession, logout, testCloudHealth, login, createQrLogin, pollQrLogin,
     loadPlatformOverview, loadPlatformMonitor, updateTenantQuota, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
