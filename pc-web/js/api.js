@@ -1338,6 +1338,286 @@
     };
   }
 
+  async function loadPlatformMonitor(days = 30) {
+    const validDays = [7, 30, 90].includes(Number(days)) ? Number(days) : 30;
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcPlatformMonitor', { days: validDays });
+    }
+    const sess = getSession();
+    if (!sess || !sess.user || sess.user.role !== 'platform') throw new Error('仅平台超管可访问');
+    const db = getDemoDb();
+    const normDate = (raw) => {
+      if (!raw) return '';
+      const m = String(raw).trim().match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      return m ? `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}` : '';
+    };
+    const activeTenants = (db.tenants || []).filter(t => {
+      const st = calcStatusInfo(t);
+      return !(st && st.isArchived);
+    });
+    const activeIds = new Set(activeTenants.map(t => t.tenantId));
+    const dateKeys = [];
+    for (let i = validDays - 1; i >= 0; i -= 1) dateKeys.push(todayStr(-i));
+    const startKey = dateKeys[0] || todayStr(0);
+    const bucketMap = new Map();
+    dateKeys.forEach(k => bucketMap.set(k, { date: k, revenue: 0, newProjects: 0, visits: 0, leads: 0, newTenants: 0 }));
+
+    const allProjects = (db.projects || []).filter(p => p && activeIds.has(p.tenantId));
+    const allOrders = (db.orders || []).filter(o => o && activeIds.has(o.tenantId));
+    const allVisits = (db.visits || []).filter(v => v && activeIds.has(v.tenantId));
+    const allLeads = (db.leadSubmissions || []).filter(l => l && activeIds.has(l.tenantId));
+    const tenantsWithOrders = new Set(
+      allOrders.filter(o => o && o.status !== 'cancelled').map(o => o.tenantId)
+    );
+
+    activeTenants.forEach(t => {
+      const dk = normDate(t.createTime || t.createdAt);
+      if (dk && bucketMap.has(dk)) bucketMap.get(dk).newTenants += 1;
+    });
+    allProjects.forEach(p => {
+      const dk = normDate(p.createTime || p.startDate);
+      if (dk && bucketMap.has(dk)) {
+        bucketMap.get(dk).newProjects += 1;
+        if (!tenantsWithOrders.has(p.tenantId)) bucketMap.get(dk).revenue += Math.max(0, Number(p.paidAmount) || 0);
+      }
+    });
+    allOrders.forEach(o => {
+      if (o.status === 'cancelled' || o.status === 'refunded') return;
+      const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : o.amount) || 0);
+      const ref = Math.max(0, Number(o.refundAmount) || 0);
+      const dk = normDate(o.paidAt || o.createTime);
+      if (dk && bucketMap.has(dk)) bucketMap.get(dk).revenue += Math.max(0, paid - ref);
+    });
+    allVisits.forEach(v => {
+      const dk = normDate(v.visitTime || v.createTime || v.time);
+      if (dk && bucketMap.has(dk)) bucketMap.get(dk).visits += 1;
+    });
+    allLeads.forEach(l => {
+      const dk = normDate(l.createTime || l.submitTime);
+      if (dk && bucketMap.has(dk)) bucketMap.get(dk).leads += 1;
+    });
+
+    const storageRanking = [];
+    const expiringAlerts = [];
+    const studioActivityRanking = [];
+    let totalUsedBytes = 0;
+    let totalQuotaBytes = 0;
+    let totalFileCount = 0;
+    let storageWarningCount = 0;
+    let storageCriticalCount = 0;
+    let totalCumulativeRevenue = 0;
+    let periodRevenueTotal = 0;
+    let periodNewProjectsTotal = 0;
+    let periodVisitsTotal = 0;
+    let periodLeadsTotal = 0;
+
+    activeTenants.forEach(t => {
+      const tid = t.tenantId;
+      const st = calcStatusInfo(t);
+      const storage = computeDemoStorageUsage(db, tid);
+      totalUsedBytes += storage.usedBytes;
+      totalQuotaBytes += storage.quotaBytes;
+      totalFileCount += storage.fileCount;
+      if (storage.usagePercent >= 95) storageCriticalCount += 1;
+      else if (storage.usagePercent >= 80) storageWarningCount += 1;
+
+      storageRanking.push({
+        tenantId: tid,
+        studioName: t.studioName || tid,
+        mentorName: t.mentorName || '',
+        plan: t.plan || '',
+        stateKey: st.stateKey,
+        ...storage
+      });
+
+      const tProjects = allProjects.filter(p => p.tenantId === tid);
+      const tOrders = allOrders.filter(o => o.tenantId === tid);
+      const tVisits = allVisits.filter(v => v.tenantId === tid);
+      const tLeads = allLeads.filter(l => l.tenantId === tid);
+
+      const hasOrders = tenantsWithOrders.has(tid);
+      let cumulativeRevenue = 0;
+      let periodRevenue = 0;
+      let periodNewProjects = 0;
+      tProjects.forEach(p => {
+        const amt = Math.max(0, Number(p.paidAmount) || 0);
+        if (!hasOrders) cumulativeRevenue += amt;
+        const dk = normDate(p.createTime || p.startDate);
+        if (dk && dk >= startKey) {
+          periodNewProjects += 1;
+          if (!hasOrders) periodRevenue += amt;
+        }
+      });
+      if (hasOrders) {
+        tOrders.forEach(o => {
+          if (!o || o.status === 'cancelled') return;
+          const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : o.amount) || 0);
+          const ref = Math.max(0, Number(o.refundAmount) || 0);
+          const netPaid = Math.max(0, paid - ref);
+          cumulativeRevenue += netPaid;
+          if (o.status !== 'refunded') {
+            const dk = normDate(o.paidAt || o.createTime);
+            if (dk && dk >= startKey) periodRevenue += netPaid;
+          }
+        });
+      }
+      const periodVisits = tVisits.filter(v => { const dk = normDate(v.visitTime || v.createTime || v.time); return dk && dk >= startKey; }).length;
+      const periodLeads = tLeads.filter(l => { const dk = normDate(l.createTime || l.submitTime); return dk && dk >= startKey; }).length;
+      const pendingReplies = tProjects.reduce((s, p) => s + (p.sessions || []).filter(x => (x.clientFeedback || x.clientRating > 0) && !x.consultantReply).length, 0);
+
+      totalCumulativeRevenue += cumulativeRevenue;
+      periodRevenueTotal += periodRevenue;
+      periodNewProjectsTotal += periodNewProjects;
+      periodVisitsTotal += periodVisits;
+      periodLeadsTotal += periodLeads;
+
+      studioActivityRanking.push({
+        tenantId: tid,
+        studioName: t.studioName || tid,
+        mentorName: t.mentorName || '',
+        ownerPhone: t.ownerPhone || '',
+        plan: t.plan || '',
+        stateKey: st.stateKey,
+        daysLeft: st.daysLeft,
+        projectCount: tProjects.length,
+        periodNewProjects,
+        periodRevenue,
+        cumulativeRevenue,
+        periodVisits,
+        periodLeads,
+        pendingReplies,
+        usedBytes: storage.usedBytes,
+        usagePercent: storage.usagePercent
+      });
+
+      if (st.stateKey === 'expired' || ((st.stateKey === 'trial' || st.stateKey === 'active') && st.daysLeft <= 14)) {
+        let urgency = 'notice';
+        let urgencyOrder = 3;
+        if (st.stateKey === 'expired') { urgency = 'expired'; urgencyOrder = 0; }
+        else if (st.daysLeft <= 3) { urgency = 'critical'; urgencyOrder = 1; }
+        else if (st.daysLeft <= 7) { urgency = 'warning'; urgencyOrder = 2; }
+        expiringAlerts.push({
+          tenantId: tid,
+          studioName: t.studioName || tid,
+          mentorName: t.mentorName || '',
+          ownerPhone: t.ownerPhone || '',
+          plan: t.plan || '',
+          expireTime: t.expireTime || '',
+          daysLeft: st.stateKey === 'expired' ? -1 : st.daysLeft,
+          stateKey: st.stateKey,
+          isTrial: !!st.isTrial,
+          urgency,
+          urgencyOrder,
+          projectCount: tProjects.length,
+          cumulativeRevenue
+        });
+      }
+    });
+
+    storageRanking.sort((a, b) => (b.usedBytes - a.usedBytes) || (b.fileCount - a.fileCount));
+    expiringAlerts.sort((a, b) => (a.urgencyOrder - b.urgencyOrder) || (a.daysLeft - b.daysLeft));
+    studioActivityRanking.sort((a, b) => (b.periodRevenue - a.periodRevenue) || (b.periodVisits - a.periodVisits) || (b.cumulativeRevenue - a.cumulativeRevenue));
+
+    const periodErrors = (Array.isArray(db.apiErrors) ? db.apiErrors : [])
+      .filter(e => { const dk = normDate(e && e.createTime); return dk && dk >= startKey; })
+      .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+    const errMap = new Map();
+    let error5xxCount = 0;
+    let error4xxCount = 0;
+    periodErrors.forEach(e => {
+      const sc = Number(e.statusCode) || 500;
+      if (sc >= 500) error5xxCount += 1;
+      else error4xxCount += 1;
+      const act = String(e.action || 'unknown');
+      if (!errMap.has(act)) errMap.set(act, { action: act, totalCount: 0, count5xx: 0, count4xx: 0, lastTime: e.createTime || '', lastMsg: e.msg || '', lastStatusCode: sc });
+      const row = errMap.get(act);
+      row.totalCount += 1;
+      if (sc >= 500) row.count5xx += 1;
+      else row.count4xx += 1;
+    });
+    const periodAudits = (Array.isArray(db.auditLogs) ? db.auditLogs : [])
+      .filter(a => { const dk = normDate(a && a.createTime); return dk && dk >= startKey; })
+      .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+
+    return {
+      ok: true,
+      days: validDays,
+      generatedAt: nowStr(),
+      summary: {
+        activeTenantCount: activeTenants.length,
+        totalUsedBytes,
+        totalQuotaBytes,
+        overallStoragePercent: totalQuotaBytes > 0 ? Math.min(100, Math.round((totalUsedBytes / totalQuotaBytes) * 1000) / 10) : 0,
+        totalFileCount,
+        storageWarningCount,
+        storageCriticalCount,
+        expiringTotalCount: expiringAlerts.length,
+        expiredCount: expiringAlerts.filter(a => a.urgency === 'expired').length,
+        urgent7dCount: expiringAlerts.filter(a => a.urgency === 'critical' || a.urgency === 'warning').length,
+        periodRevenueTotal,
+        totalCumulativeRevenue,
+        periodNewProjectsTotal,
+        periodVisitsTotal,
+        periodLeadsTotal,
+        pendingUpgradeOrders: (db.upgradeOrders || []).filter(o => o && o.status === 'pending').length,
+        periodErrorCount: periodErrors.length,
+        error5xxCount,
+        error4xxCount,
+        periodAuditCount: periodAudits.length
+      },
+      expiringAlerts,
+      storageRanking,
+      trend: dateKeys.map(k => bucketMap.get(k)),
+      studioActivityRanking,
+      opsMonitor: {
+        periodErrorCount: periodErrors.length,
+        error5xxCount,
+        error4xxCount,
+        periodAuditCount: periodAudits.length,
+        errorByAction: Array.from(errMap.values()).sort((a, b) => (b.count5xx - a.count5xx) || (b.totalCount - a.totalCount)).slice(0, 12),
+        recentErrors: periodErrors.slice(0, 25),
+        recentAudits: periodAudits.slice(0, 40)
+      }
+    };
+  }
+
+  async function updateTenantQuota(tenantId, quotaGb) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcUpdateTenantQuota', { tenantId, quotaGb: Number(quotaGb) });
+    }
+    const sess = getSession();
+    if (!sess || !sess.user || sess.user.role !== 'platform') throw new Error('仅平台超管可调整存储配额');
+    const gb = Number(quotaGb);
+    if (!Number.isFinite(gb) || gb < 1 || gb > 1024) throw new Error('存储配额需在 1GB ~ 1024GB 之间');
+    const db = getDemoDb();
+    const t = (db.tenants || []).find(x => x.tenantId === tenantId);
+    if (!t) throw new Error('工作室不存在');
+    const oldQuotaBytes = Number(t.storageQuotaBytes) > 0 ? Number(t.storageQuotaBytes) : DEFAULT_DEMO_STORAGE_QUOTA;
+    const newQuotaBytes = Math.round(gb * 1024 * 1024 * 1024);
+    t.storageQuotaBytes = newQuotaBytes;
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: 'AUD-' + Date.now().toString(36),
+      action: 'pcUpdateTenantQuota',
+      actionLabel: '调整存储配额',
+      category: 'tenant',
+      tenantId: t.tenantId,
+      studioName: t.studioName || t.tenantId,
+      operatorRole: 'platform',
+      operatorName: (sess.user && sess.user.name) || '平台超管',
+      operatorUser: (sess.user && sess.user.username) || 'admin',
+      targetId: t.tenantId,
+      targetName: t.studioName || t.tenantId,
+      detail: `${(oldQuotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB → ${gb} GB`,
+      ok: true,
+      statusCode: 200,
+      createTime: nowStr(),
+      ts: Date.now()
+    });
+    saveDemoDb(db);
+    return { ok: true, tenant: t, oldQuotaBytes, newQuotaBytes };
+  }
+
   async function createTenant(payload) {
     if (getMode() === 'cloud') return await callCloudHttp('pcCreateTenant', payload);
     const sess = getSession();
@@ -3362,7 +3642,7 @@
     isProductionMode: () => PRODUCTION_MODE,
     getCloudUrl, setCloudUrl, isForceDemo, setForceDemo, detectLocalProxy, getEffectiveCloudUrl, isUsingLocalProxy, getProxyInfo,
     getMode, getSession, setSession, logout, testCloudHealth, login,
-    loadPlatformOverview, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,
+    loadPlatformOverview, loadPlatformMonitor, updateTenantQuota, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,

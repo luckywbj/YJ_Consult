@@ -30,6 +30,8 @@ const COL_ORDERS = 'zy_orders';
 const COL_HOMEWORKS = 'zy_homeworks';
 const COL_LEAD_SUBMISSIONS = 'zy_lead_submissions';
 const COL_LIBRARY = 'zy_studio_library';
+const COL_AUDIT_LOGS = 'zy_audit_logs';
+const COL_API_ERRORS = 'zy_api_errors';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -2527,6 +2529,471 @@ async function handlePcPlatformOverview(auth) {
     totalPaid: activeProjects.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0),
     billingConfig,
     upgradeOrders
+  };
+}
+
+function normalizeDateKey(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) {
+    return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+  }
+  const ts = Number(raw);
+  if (ts > 1000000000000) {
+    return formatDate(new Date(ts));
+  }
+  return '';
+}
+
+async function handlePcPlatformMonitor(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可查看全平台数据监控' };
+  }
+  const rawDays = Number(payload && payload.days) || 30;
+  const days = [7, 30, 90].includes(rawDays) ? rawDays : 30;
+
+  const [allTenants, projects, orders, products, libraryDocs, visits, leadSubmissions, upgradeOrders, auditLogsRaw, apiErrorsRaw] = await Promise.all([
+    ensureSeedTenantsIfEmpty(),
+    listAllDocs(COL_PROJECTS).catch(() => []),
+    listAllDocs(COL_ORDERS).catch(() => []),
+    listAllDocs(COL_PRODUCTS).catch(() => []),
+    listAllDocs(COL_LIBRARY).catch(() => []),
+    listAllDocs(COL_VISITS).catch(() => []),
+    listAllDocs(COL_LEAD_SUBMISSIONS).catch(() => []),
+    listAllDocs(COL_UPGRADE_ORDERS).catch(() => []),
+    listAllDocs(COL_AUDIT_LOGS).catch(() => []),
+    listAllDocs(COL_API_ERRORS).catch(() => [])
+  ]);
+
+  const activeTenants = allTenants.filter(t => {
+    const st = getTenantStatusInfo(t);
+    return !(st && st.isArchived);
+  });
+  const activeTenantIds = new Set(activeTenants.map(t => t.tenantId));
+
+  // 生成日期序列（近 N 天）
+  const todayStr = formatDate(new Date());
+  const todayDate = new Date(todayStr.replace(/-/g, '/'));
+  const dateKeys = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(todayDate.getTime() - i * 86400000);
+    dateKeys.push(formatDate(d));
+  }
+  const startDateKey = dateKeys[0] || todayStr;
+  const bucketMap = new Map();
+  dateKeys.forEach(k => {
+    bucketMap.set(k, {
+      date: k,
+      revenue: 0,
+      newProjects: 0,
+      visits: 0,
+      leads: 0,
+      newTenants: 0
+    });
+  });
+
+  // 按租户分组便于汇总存储和活跃指标
+  const projectsByTenant = new Map();
+  const ordersByTenant = new Map();
+  const productsByTenant = new Map();
+  const libraryByTenant = new Map();
+  const visitsByTenant = new Map();
+  const leadsByTenant = new Map();
+
+  const pushMap = (map, tid, item) => {
+    if (!tid || !activeTenantIds.has(tid)) return;
+    if (!map.has(tid)) map.set(tid, []);
+    map.get(tid).push(item);
+  };
+
+  projects.forEach(p => p && pushMap(projectsByTenant, p.tenantId, p));
+  orders.forEach(o => o && pushMap(ordersByTenant, o.tenantId, o));
+  products.forEach(p => p && pushMap(productsByTenant, p.tenantId, p));
+  libraryDocs.forEach(d => d && pushMap(libraryByTenant, d.tenantId, d));
+  visits.forEach(v => v && pushMap(visitsByTenant, v.tenantId, v));
+  leadSubmissions.forEach(l => l && pushMap(leadsByTenant, l.tenantId, l));
+
+  // 统一财务口径：工作室只要存在非取消订单，即以订单净实收 (paid - refund) 为唯一营收来源；否则回退至学员档案立项实收
+  const tenantsWithOrders = new Set();
+  orders.forEach(o => {
+    if (o && o.tenantId && activeTenantIds.has(o.tenantId) && o.status !== 'cancelled') {
+      tenantsWithOrders.add(o.tenantId);
+    }
+  });
+
+  // 统计趋势（近 N 天）
+  activeTenants.forEach(t => {
+    const dk = normalizeDateKey(t.createTime || t.createdAt);
+    if (dk && bucketMap.has(dk)) bucketMap.get(dk).newTenants += 1;
+  });
+
+  projects.forEach(p => {
+    if (!p || !activeTenantIds.has(p.tenantId)) return;
+    const dk = normalizeDateKey(p.createTime || p.startDate || p.createdAt);
+    if (dk && bucketMap.has(dk)) {
+      bucketMap.get(dk).newProjects += 1;
+      if (!tenantsWithOrders.has(p.tenantId)) {
+        bucketMap.get(dk).revenue += Math.max(0, Number(p.paidAmount) || 0);
+      }
+    }
+  });
+
+  orders.forEach(o => {
+    if (!o || !activeTenantIds.has(o.tenantId)) return;
+    if (o.status === 'cancelled' || o.status === 'refunded') return;
+    const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : o.amount) || 0);
+    const ref = Math.max(0, Number(o.refundAmount) || 0);
+    const netPaid = Math.max(0, paid - ref);
+    const dk = normalizeDateKey(o.paidAt || o.createTime || o.createdAt);
+    if (dk && bucketMap.has(dk)) {
+      bucketMap.get(dk).revenue += netPaid;
+    }
+  });
+
+  visits.forEach(v => {
+    if (!v || !activeTenantIds.has(v.tenantId)) return;
+    const dk = normalizeDateKey(v.visitTime || v.createTime || v.time);
+    if (dk && bucketMap.has(dk)) bucketMap.get(dk).visits += 1;
+  });
+
+  leadSubmissions.forEach(l => {
+    if (!l || !activeTenantIds.has(l.tenantId)) return;
+    const dk = normalizeDateKey(l.createTime || l.submitTime);
+    if (dk && bucketMap.has(dk)) bucketMap.get(dk).leads += 1;
+  });
+
+  // 逐租户汇总：存储排行 + 到期预警 + 活跃营收排行
+  const storageRanking = [];
+  const expiringAlerts = [];
+  const studioActivityRanking = [];
+
+  let totalUsedBytes = 0;
+  let totalQuotaBytes = 0;
+  let totalFileCount = 0;
+  let storageWarningCount = 0;
+  let storageCriticalCount = 0;
+  let totalCumulativeRevenue = 0;
+  let periodRevenueTotal = 0;
+  let periodNewProjectsTotal = 0;
+  let periodVisitsTotal = 0;
+  let periodLeadsTotal = 0;
+
+  activeTenants.forEach(t => {
+    const tid = t.tenantId;
+    const statusInfo = getTenantStatusInfo(t);
+    const tProjects = projectsByTenant.get(tid) || [];
+    const tOrders = ordersByTenant.get(tid) || [];
+    const tProducts = productsByTenant.get(tid) || [];
+    const tLibrary = libraryByTenant.get(tid) || [];
+    const tVisits = visitsByTenant.get(tid) || [];
+    const tLeads = leadsByTenant.get(tid) || [];
+
+    const storage = summarizeTenantStorage(t, tLibrary, tProducts, tProjects);
+    totalUsedBytes += storage.usedBytes;
+    totalQuotaBytes += storage.quotaBytes;
+    totalFileCount += storage.fileCount;
+    if (storage.usagePercent >= 95) storageCriticalCount += 1;
+    else if (storage.usagePercent >= 80) storageWarningCount += 1;
+
+    storageRanking.push({
+      tenantId: tid,
+      studioName: t.studioName || tid,
+      mentorName: t.mentorName || '',
+      plan: t.plan || '',
+      stateKey: statusInfo.stateKey,
+      ...storage
+    });
+
+    // 营收与活跃统计（与订单管理页一致：有订单仅按订单净实收，无订单回退学员立项实收）
+    const hasOrders = tenantsWithOrders.has(tid);
+    let cumulativeRevenue = 0;
+    let periodRevenue = 0;
+    let periodNewProjects = 0;
+    tProjects.forEach(p => {
+      const amt = Math.max(0, Number(p.paidAmount) || 0);
+      if (!hasOrders) cumulativeRevenue += amt;
+      const dk = normalizeDateKey(p.createTime || p.startDate || p.createdAt);
+      if (dk && dk >= startDateKey) {
+        periodNewProjects += 1;
+        if (!hasOrders) periodRevenue += amt;
+      }
+    });
+    if (hasOrders) {
+      tOrders.forEach(o => {
+        if (!o || o.status === 'cancelled') return;
+        const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : o.amount) || 0);
+        const ref = Math.max(0, Number(o.refundAmount) || 0);
+        const netPaid = Math.max(0, paid - ref);
+        cumulativeRevenue += netPaid;
+        if (o.status !== 'refunded') {
+          const dk = normalizeDateKey(o.paidAt || o.createTime || o.createdAt);
+          if (dk && dk >= startDateKey) periodRevenue += netPaid;
+        }
+      });
+    }
+    const periodVisits = tVisits.filter(v => {
+      const dk = normalizeDateKey(v.visitTime || v.createTime || v.time);
+      return dk && dk >= startDateKey;
+    }).length;
+    const periodLeads = tLeads.filter(l => {
+      const dk = normalizeDateKey(l.createTime || l.submitTime);
+      return dk && dk >= startDateKey;
+    }).length;
+    const pendingReplies = tProjects.reduce(
+      (sum, p) => sum + (p.sessions || []).filter(s => (s.clientFeedback || s.clientRating > 0) && !s.consultantReply).length,
+      0
+    );
+
+    totalCumulativeRevenue += cumulativeRevenue;
+    periodRevenueTotal += periodRevenue;
+    periodNewProjectsTotal += periodNewProjects;
+    periodVisitsTotal += periodVisits;
+    periodLeadsTotal += periodLeads;
+
+    studioActivityRanking.push({
+      tenantId: tid,
+      studioName: t.studioName || tid,
+      mentorName: t.mentorName || '',
+      ownerPhone: t.ownerPhone || '',
+      plan: t.plan || '',
+      stateKey: statusInfo.stateKey,
+      daysLeft: statusInfo.daysLeft,
+      projectCount: tProjects.length,
+      periodNewProjects,
+      periodRevenue,
+      cumulativeRevenue,
+      periodVisits,
+      periodLeads,
+      pendingReplies,
+      usedBytes: storage.usedBytes,
+      usagePercent: storage.usagePercent
+    });
+
+    // 到期预警：已到期 或 未冻结且 14 天内到期
+    if (statusInfo.stateKey === 'expired' || ((statusInfo.stateKey === 'trial' || statusInfo.stateKey === 'active') && statusInfo.daysLeft <= 14)) {
+      let urgency = 'notice';
+      let urgencyOrder = 3;
+      if (statusInfo.stateKey === 'expired') { urgency = 'expired'; urgencyOrder = 0; }
+      else if (statusInfo.daysLeft <= 3) { urgency = 'critical'; urgencyOrder = 1; }
+      else if (statusInfo.daysLeft <= 7) { urgency = 'warning'; urgencyOrder = 2; }
+      expiringAlerts.push({
+        tenantId: tid,
+        studioName: t.studioName || tid,
+        mentorName: t.mentorName || '',
+        ownerPhone: t.ownerPhone || '',
+        plan: t.plan || '',
+        expireTime: t.expireTime || '',
+        daysLeft: statusInfo.stateKey === 'expired' ? -1 : statusInfo.daysLeft,
+        stateKey: statusInfo.stateKey,
+        isTrial: !!statusInfo.isTrial,
+        urgency,
+        urgencyOrder,
+        projectCount: tProjects.length,
+        cumulativeRevenue
+      });
+    }
+  });
+
+  storageRanking.sort((a, b) => (b.usedBytes - a.usedBytes) || (b.fileCount - a.fileCount));
+  expiringAlerts.sort((a, b) => (a.urgencyOrder - b.urgencyOrder) || (a.daysLeft - b.daysLeft));
+  studioActivityRanking.sort((a, b) => (b.periodRevenue - a.periodRevenue) || (b.periodVisits - a.periodVisits) || (b.cumulativeRevenue - a.cumulativeRevenue));
+
+  const trend = dateKeys.map(k => bucketMap.get(k));
+  const pendingUpgradeOrders = (Array.isArray(upgradeOrders) ? upgradeOrders : []).filter(o => o && o.status === 'pending').length;
+
+  const periodErrors = (Array.isArray(apiErrorsRaw) ? apiErrorsRaw : [])
+    .filter(e => {
+      const dk = normalizeDateKey(e && (e.createTime || e.ts));
+      return dk && dk >= startDateKey;
+    })
+    .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+
+  const errorActionMap = new Map();
+  let error5xxCount = 0;
+  let error4xxCount = 0;
+  periodErrors.forEach(e => {
+    const sc = Number(e.statusCode) || 500;
+    if (sc >= 500) error5xxCount += 1;
+    else error4xxCount += 1;
+    const act = String(e.action || 'unknown');
+    if (!errorActionMap.has(act)) {
+      errorActionMap.set(act, {
+        action: act,
+        totalCount: 0,
+        count5xx: 0,
+        count4xx: 0,
+        lastTime: e.createTime || '',
+        lastMsg: e.msg || '',
+        lastStatusCode: sc
+      });
+    }
+    const row = errorActionMap.get(act);
+    row.totalCount += 1;
+    if (sc >= 500) row.count5xx += 1;
+    else row.count4xx += 1;
+  });
+
+  const errorByAction = Array.from(errorActionMap.values())
+    .sort((a, b) => (b.count5xx - a.count5xx) || (b.totalCount - a.totalCount))
+    .slice(0, 12);
+
+  const periodAudits = (Array.isArray(auditLogsRaw) ? auditLogsRaw : [])
+    .filter(a => {
+      const dk = normalizeDateKey(a && (a.createTime || a.ts));
+      return dk && dk >= startDateKey;
+    })
+    .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+
+  return {
+    ok: true,
+    days,
+    generatedAt: formatNow(),
+    summary: {
+      activeTenantCount: activeTenants.length,
+      totalUsedBytes,
+      totalQuotaBytes,
+      overallStoragePercent: totalQuotaBytes > 0 ? Math.min(100, Math.round((totalUsedBytes / totalQuotaBytes) * 1000) / 10) : 0,
+      totalFileCount,
+      storageWarningCount,
+      storageCriticalCount,
+      expiringTotalCount: expiringAlerts.length,
+      expiredCount: expiringAlerts.filter(a => a.urgency === 'expired').length,
+      urgent7dCount: expiringAlerts.filter(a => a.urgency === 'critical' || a.urgency === 'warning').length,
+      periodRevenueTotal,
+      totalCumulativeRevenue,
+      periodNewProjectsTotal,
+      periodVisitsTotal,
+      periodLeadsTotal,
+      pendingUpgradeOrders,
+      periodErrorCount: periodErrors.length,
+      error5xxCount,
+      error4xxCount,
+      periodAuditCount: periodAudits.length
+    },
+    expiringAlerts,
+    storageRanking,
+    trend,
+    studioActivityRanking,
+    opsMonitor: {
+      periodErrorCount: periodErrors.length,
+      error5xxCount,
+      error4xxCount,
+      periodAuditCount: periodAudits.length,
+      errorByAction,
+      recentErrors: periodErrors.slice(0, 25).map(cleanDocId),
+      recentAudits: periodAudits.slice(0, 40).map(cleanDocId)
+    }
+  };
+}
+
+async function recordApiError({ action, tenantId, operatorName, operatorRole, statusCode, code, msg, durationMs }) {
+  const id = makeShortId('ERR');
+  const nowTs = Date.now();
+  const doc = {
+    id,
+    action: String(action || 'unknown').slice(0, 60),
+    tenantId: String(tenantId || '').slice(0, 60),
+    operatorName: String(operatorName || '').slice(0, 40),
+    operatorRole: String(operatorRole || '').slice(0, 24),
+    statusCode: Number(statusCode) || 500,
+    code: String(code || '').slice(0, 48),
+    msg: String(msg || '').slice(0, 240),
+    durationMs: Math.max(0, Number(durationMs) || 0),
+    createTime: formatNow(),
+    ts: nowTs
+  };
+  await setDoc(COL_API_ERRORS, id, doc);
+}
+
+async function recordAuditLog({ action, actionLabel, category, tenantId, studioName, auth, targetId, targetName, detail, ok, statusCode }) {
+  const id = makeShortId('AUD');
+  const nowTs = Date.now();
+  const doc = {
+    id,
+    action: String(action || '').slice(0, 60),
+    actionLabel: String(actionLabel || action || '').slice(0, 60),
+    category: String(category || 'tenant').slice(0, 24),
+    tenantId: String(tenantId || '').slice(0, 60),
+    studioName: String(studioName || '').slice(0, 80),
+    operatorRole: String((auth && auth.role) || '').slice(0, 24),
+    operatorName: String((auth && (auth.name || auth.username)) || '系统').slice(0, 40),
+    operatorUser: String((auth && auth.username) || '').slice(0, 40),
+    targetId: String(targetId || '').slice(0, 80),
+    targetName: String(targetName || '').slice(0, 120),
+    detail: String(detail || '').slice(0, 300),
+    ok: ok !== false,
+    statusCode: Number(statusCode) || 200,
+    createTime: formatNow(),
+    ts: nowTs
+  };
+  await setDoc(COL_AUDIT_LOGS, id, doc);
+}
+
+async function maybeRecordAuditLog(action, payload, auth, res) {
+  const p = payload || {};
+  const ok = !!(res && res.ok);
+  const statusCode = (res && res.statusCode) || (ok ? 200 : 400);
+  const tenantId = String(p.targetTenantId || p.tenantId || (res && res.tenant && res.tenant.tenantId) || (auth && auth.tenantId) || '');
+  const studioName = String((res && res.tenant && res.tenant.studioName) || p.studioName || '');
+
+  if (action === 'pcCreateTenant') {
+    await recordAuditLog({ action, actionLabel: '开通新工作室', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || p.mentorName || '', detail: `套餐：${p.plan || '标准版'}，导师：${p.mentorName || ''}`, ok, statusCode });
+  } else if (action === 'pcRenewTenant') {
+    await recordAuditLog({ action, actionLabel: '续费 / 调整有效期', category: 'billing', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: `套餐：${p.plan || '续费'}，到期至 ${(res && res.tenant && res.tenant.expireTime) || p.expireTime || ''}`, ok, statusCode });
+  } else if (action === 'pcToggleFreezeTenant') {
+    const nextStatus = (res && res.tenant && res.tenant.status) || '';
+    await recordAuditLog({ action, actionLabel: nextStatus === 'frozen' ? '冻结工作室' : '解冻工作室', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: `状态变更为：${nextStatus || '已切换'}`, ok, statusCode });
+  } else if (action === 'pcArchiveTenant') {
+    await recordAuditLog({ action, actionLabel: '停用归档工作室', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: '移入回收站归档', ok, statusCode });
+  } else if (action === 'pcRestoreTenant') {
+    await recordAuditLog({ action, actionLabel: '恢复归档工作室', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: '从回收站恢复运营', ok, statusCode });
+  } else if (action === 'pcPurgeTenant') {
+    await recordAuditLog({ action, actionLabel: '永久删除工作室', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: '物理清空该工作室全部业务数据', ok, statusCode });
+  } else if (action === 'pcUpdateTenantQuota') {
+    const oldGb = res && res.oldQuotaBytes ? formatBytesReadable(res.oldQuotaBytes) : '';
+    const newGb = res && res.newQuotaBytes ? formatBytesReadable(res.newQuotaBytes) : `${p.quotaGb || ''} GB`;
+    await recordAuditLog({ action, actionLabel: '调整存储配额', category: 'tenant', tenantId, studioName, auth, targetId: tenantId, targetName: studioName || tenantId, detail: oldGb ? `${oldGb} → ${newGb}` : `调整为 ${newGb}`, ok, statusCode });
+  } else if (action === 'pcSaveBillingConfig') {
+    await recordAuditLog({ action, actionLabel: '修改平台资费配置', category: 'billing', tenantId: 'platform', studioName: '平台总控', auth, targetId: 'billing_config', targetName: '平台收款与套餐配置', detail: '更新平台报价/收款码配置', ok, statusCode });
+  } else if (action === 'pcReviewUpgradeOrder') {
+    await recordAuditLog({ action, actionLabel: p.decision === 'approve' ? '确认到账并转正' : '驳回订购核验单', category: 'billing', tenantId, studioName, auth, targetId: p.orderId || '', targetName: p.orderId || '', detail: `审核动作：${p.decision || ''}${p.remark ? `（${p.remark}）` : ''}`, ok, statusCode });
+  } else if (action === 'pcManageLibrary' && ['delete', 'move', 'rename'].includes(String(p.op || ''))) {
+    const opLabelMap = { delete: res && res.deletedFolder ? '删除资料库文件夹' : '删除资料库文件', move: '移动资料库文件/文件夹', rename: '重命名资料库文件/文件夹' };
+    await recordAuditLog({ action, actionLabel: opLabelMap[p.op] || '资料库变更', category: 'file', tenantId, studioName, auth, targetId: p.id || '', targetName: (res && res.doc && res.doc.title) || p.title || p.id || '', detail: p.op === 'move' ? `目标目录：${p.targetFolderId || '根目录'}` : (p.op === 'rename' ? `新名称：${p.title || ''}` : '删除操作'), ok, statusCode });
+  } else if (action === 'pcDeleteProject') {
+    await recordAuditLog({ action, actionLabel: '删除学员项目', category: 'file', tenantId, studioName, auth, targetId: p.projectId || '', targetName: p.projectId || '', detail: '删除客户陪跑项目档案', ok, statusCode });
+  } else if (action === 'pcManageStudioStaff' && ['deleteStaff', 'toggleStaff', 'addStaff'].includes(String(p.op || ''))) {
+    const staffLabel = p.op === 'deleteStaff' ? '删除助教账号' : (p.op === 'toggleStaff' ? '切换助教状态' : '新增助教账号');
+    await recordAuditLog({ action, actionLabel: staffLabel, category: 'tenant', tenantId, studioName, auth, targetId: p.staffId || p.username || '', targetName: p.name || p.username || p.staffId || '', detail: `操作：${p.op}`, ok, statusCode });
+  }
+}
+
+async function handlePcUpdateTenantQuota(payload, auth) {
+  if (auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台超级管理员可调整工作室存储配额' };
+  }
+  const tenantId = String((payload && (payload.tenantId || payload.targetTenantId)) || '').trim();
+  const quotaGb = Number(payload && payload.quotaGb);
+  if (!tenantId) return { ok: false, statusCode: 400, msg: '缺少工作室 ID' };
+  if (!Number.isFinite(quotaGb) || quotaGb < 1 || quotaGb > 1024) {
+    return { ok: false, statusCode: 400, msg: '存储配额需在 1GB ~ 1024GB 之间' };
+  }
+  const existing = await getDoc(COL_TENANTS, tenantId);
+  if (!existing) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+  const oldQuotaBytes = Number(existing.storageQuotaBytes) > 0 ? Number(existing.storageQuotaBytes) : DEFAULT_STORAGE_QUOTA_BYTES;
+  const newQuotaBytes = Math.round(quotaGb * 1024 * 1024 * 1024);
+  const updated = {
+    ...cleanDocId(existing),
+    storageQuotaBytes: newQuotaBytes,
+    updateTime: formatNow()
+  };
+  await setDoc(COL_TENANTS, tenantId, updated);
+  return {
+    ok: true,
+    tenant: sanitizeTenantForPlatform(updated),
+    oldQuotaBytes,
+    newQuotaBytes
   };
 }
 
@@ -5530,7 +5997,20 @@ exports.main = async (event, context) => {
       });
     }
     if (action === 'pcLogin') {
+      const loginStart = Date.now();
       const res = await handlePcLogin(payload);
+      if (!res || !res.ok) {
+        await recordApiError({
+          action: 'pcLogin',
+          tenantId: '',
+          operatorName: String((payload && payload.username) || ''),
+          operatorRole: 'guest',
+          statusCode: (res && res.statusCode) || 401,
+          code: (res && res.code) || 'LOGIN_FAILED',
+          msg: (res && res.msg) || '登录失败',
+          durationMs: Date.now() - loginStart
+        }).catch(() => {});
+      }
       return wrapResponse(isHttp, res, res.statusCode || 200);
     }
 
@@ -5546,59 +6026,101 @@ exports.main = async (event, context) => {
 
     // PC 端受保护接口
     if (action && action.startsWith('pc')) {
+      const reqStart = Date.now();
       const verified = await verifyPcToken(payload._token);
       if (!verified.ok) {
+        await recordApiError({
+          action,
+          tenantId: String((payload && (payload.targetTenantId || payload.tenantId)) || ''),
+          operatorName: '未认证请求',
+          operatorRole: 'anonymous',
+          statusCode: verified.statusCode || 401,
+          code: 'UNAUTHORIZED',
+          msg: verified.msg || 'Token 校验失败',
+          durationMs: Date.now() - reqStart
+        }).catch(() => {});
         return wrapResponse(isHttp, { ok: false, msg: verified.msg }, verified.statusCode || 401);
       }
       const auth = verified.auth;
       let res = null;
-      if (action === 'pcVerifyToken') res = { ok: true, auth };
-      else if (action === 'pcPlatformOverview') res = await handlePcPlatformOverview(auth);
-      else if (action === 'pcCreateTenant') res = await handlePcCreateTenant(payload, auth);
-      else if (action === 'pcRenewTenant') res = await handlePcRenewTenant(payload, auth);
-      else if (action === 'pcToggleFreezeTenant') res = await handlePcToggleFreezeTenant(payload, auth);
-      else if (action === 'pcArchiveTenant') res = await handlePcArchiveTenant(payload, auth);
-      else if (action === 'pcRestoreTenant') res = await handlePcRestoreTenant(payload, auth);
-      else if (action === 'pcPurgeTenant') res = await handlePcPurgeTenant(payload, auth);
-      else if (action === 'pcGetBillingConfig') res = await handlePcGetBillingConfig(auth);
-      else if (action === 'pcSaveBillingConfig') res = await handlePcSaveBillingConfig(payload, auth);
-      else if (action === 'pcSubmitUpgradeOrder') res = await handlePcSubmitUpgradeOrder(payload, auth);
-      else if (action === 'pcListUpgradeOrders') res = await handlePcListUpgradeOrders(payload, auth);
-      else if (action === 'pcReviewUpgradeOrder') res = await handlePcReviewUpgradeOrder(payload, auth);
-      else if (action === 'pcStudioDashboard') res = await handlePcStudioDashboard(payload, auth);
-      else if (action === 'pcCreateProject') res = await handlePcCreateProject(payload, auth);
-      else if (action === 'pcUpdateProject') res = await handlePcUpdateProject(payload, auth);
-      else if (action === 'pcDeleteProject') res = await handlePcDeleteProject(payload, auth);
-      else if (action === 'pcAddSession') res = await handlePcAddSession(payload, auth);
-      else if (action === 'pcUpdateSession') res = await handlePcUpdateSession(payload, auth);
-      else if (action === 'pcReplySession') res = await handlePcReplySession(payload, auth);
-      else if (action === 'pcAddDeliverable') res = await handlePcAddDeliverable(payload, auth);
-      else if (action === 'pcUpdateDeliverable') res = await handlePcUpdateDeliverable(payload, auth);
-      else if (action === 'pcSaveStudioBrand') res = await handlePcSaveStudioBrand(payload, auth);
-      else if (action === 'pcSaveSiteConfig') res = await handlePcSaveSiteConfig(payload, auth);
-      else if (action === 'pcManageProduct') res = await handlePcManageProduct(payload, auth);
-      else if (action === 'pcManageOrder') res = await handlePcManageOrder(payload, auth);
-      else if (action === 'pcManageCircle') res = await handlePcManageCircle(payload, auth);
-      else if (action === 'pcManageLeadMagnet') res = await handlePcManageLeadMagnet(payload, auth);
-      else if (action === 'pcManageDispatchLink') res = await handlePcManageDispatchLink(payload, auth);
-      else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
-      else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
-      else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
-      else if (action === 'pcGetUploadSign') res = await handlePcGetUploadSign(payload, auth);
-      else if (action === 'pcUploadDeliverable') res = await handlePcUploadDeliverable(payload, auth);
-      else if (action === 'pcUploadDeliverableChunk') res = await handlePcUploadDeliverableChunk(payload, auth);
-      else if (action === 'pcFinishDeliverableChunkUpload') res = await handlePcFinishDeliverableChunkUpload(payload, auth);
-      else if (action === 'pcUploadImage') res = await handlePcUploadImage(payload, auth);
-      else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
-      else if (action === 'pcListInvites') res = await handlePcListInvites(auth);
-      else if (action === 'pcCreateInvite') res = await handlePcCreateInvite(payload, auth);
-      else if (action === 'pcToggleInviteStatus') res = await handlePcToggleInviteStatus(payload, auth);
-      else if (action === 'pcDeleteInvite') res = await handlePcDeleteInvite(payload, auth);
-      else if (action === 'pcResetVisitorIdentity') res = await handlePcResetVisitorIdentity(payload, auth);
-      else if (action === 'pcReviewHomework') res = await handlePcReviewHomework(payload, auth);
-      else if (action === 'pcListLeadSubmissions') res = await handlePcListLeadSubmissions(payload, auth);
-      else if (action === 'pcManageLibrary') res = await handlePcManageLibrary(payload, auth);
-      else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
+      try {
+        if (action === 'pcVerifyToken') res = { ok: true, auth };
+        else if (action === 'pcPlatformOverview') res = await handlePcPlatformOverview(auth);
+        else if (action === 'pcPlatformMonitor') res = await handlePcPlatformMonitor(payload, auth);
+        else if (action === 'pcUpdateTenantQuota') res = await handlePcUpdateTenantQuota(payload, auth);
+        else if (action === 'pcCreateTenant') res = await handlePcCreateTenant(payload, auth);
+        else if (action === 'pcRenewTenant') res = await handlePcRenewTenant(payload, auth);
+        else if (action === 'pcToggleFreezeTenant') res = await handlePcToggleFreezeTenant(payload, auth);
+        else if (action === 'pcArchiveTenant') res = await handlePcArchiveTenant(payload, auth);
+        else if (action === 'pcRestoreTenant') res = await handlePcRestoreTenant(payload, auth);
+        else if (action === 'pcPurgeTenant') res = await handlePcPurgeTenant(payload, auth);
+        else if (action === 'pcGetBillingConfig') res = await handlePcGetBillingConfig(auth);
+        else if (action === 'pcSaveBillingConfig') res = await handlePcSaveBillingConfig(payload, auth);
+        else if (action === 'pcSubmitUpgradeOrder') res = await handlePcSubmitUpgradeOrder(payload, auth);
+        else if (action === 'pcListUpgradeOrders') res = await handlePcListUpgradeOrders(payload, auth);
+        else if (action === 'pcReviewUpgradeOrder') res = await handlePcReviewUpgradeOrder(payload, auth);
+        else if (action === 'pcStudioDashboard') res = await handlePcStudioDashboard(payload, auth);
+        else if (action === 'pcCreateProject') res = await handlePcCreateProject(payload, auth);
+        else if (action === 'pcUpdateProject') res = await handlePcUpdateProject(payload, auth);
+        else if (action === 'pcDeleteProject') res = await handlePcDeleteProject(payload, auth);
+        else if (action === 'pcAddSession') res = await handlePcAddSession(payload, auth);
+        else if (action === 'pcUpdateSession') res = await handlePcUpdateSession(payload, auth);
+        else if (action === 'pcReplySession') res = await handlePcReplySession(payload, auth);
+        else if (action === 'pcAddDeliverable') res = await handlePcAddDeliverable(payload, auth);
+        else if (action === 'pcUpdateDeliverable') res = await handlePcUpdateDeliverable(payload, auth);
+        else if (action === 'pcSaveStudioBrand') res = await handlePcSaveStudioBrand(payload, auth);
+        else if (action === 'pcSaveSiteConfig') res = await handlePcSaveSiteConfig(payload, auth);
+        else if (action === 'pcManageProduct') res = await handlePcManageProduct(payload, auth);
+        else if (action === 'pcManageOrder') res = await handlePcManageOrder(payload, auth);
+        else if (action === 'pcManageCircle') res = await handlePcManageCircle(payload, auth);
+        else if (action === 'pcManageLeadMagnet') res = await handlePcManageLeadMagnet(payload, auth);
+        else if (action === 'pcManageDispatchLink') res = await handlePcManageDispatchLink(payload, auth);
+        else if (action === 'pcManageCase') res = await handlePcManageCase(payload, auth);
+        else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
+        else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
+        else if (action === 'pcGetUploadSign') res = await handlePcGetUploadSign(payload, auth);
+        else if (action === 'pcUploadDeliverable') res = await handlePcUploadDeliverable(payload, auth);
+        else if (action === 'pcUploadDeliverableChunk') res = await handlePcUploadDeliverableChunk(payload, auth);
+        else if (action === 'pcFinishDeliverableChunkUpload') res = await handlePcFinishDeliverableChunkUpload(payload, auth);
+        else if (action === 'pcUploadImage') res = await handlePcUploadImage(payload, auth);
+        else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
+        else if (action === 'pcListInvites') res = await handlePcListInvites(auth);
+        else if (action === 'pcCreateInvite') res = await handlePcCreateInvite(payload, auth);
+        else if (action === 'pcToggleInviteStatus') res = await handlePcToggleInviteStatus(payload, auth);
+        else if (action === 'pcDeleteInvite') res = await handlePcDeleteInvite(payload, auth);
+        else if (action === 'pcResetVisitorIdentity') res = await handlePcResetVisitorIdentity(payload, auth);
+        else if (action === 'pcReviewHomework') res = await handlePcReviewHomework(payload, auth);
+        else if (action === 'pcListLeadSubmissions') res = await handlePcListLeadSubmissions(payload, auth);
+        else if (action === 'pcManageLibrary') res = await handlePcManageLibrary(payload, auth);
+        else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
+      } catch (innerErr) {
+        await recordApiError({
+          action,
+          tenantId: String((payload && (payload.targetTenantId || payload.tenantId)) || (auth && auth.tenantId) || ''),
+          operatorName: String((auth && (auth.name || auth.username)) || ''),
+          operatorRole: String((auth && auth.role) || ''),
+          statusCode: 500,
+          code: String((innerErr && (innerErr.errCode || innerErr.code)) || 'UNHANDLED_EXCEPTION'),
+          msg: (innerErr && innerErr.message) || '云函数执行异常',
+          durationMs: Date.now() - reqStart
+        }).catch(() => {});
+        throw innerErr;
+      }
+
+      const durationMs = Date.now() - reqStart;
+      if (!res || res.ok === false || (res.statusCode && res.statusCode >= 400)) {
+        await recordApiError({
+          action,
+          tenantId: String((payload && (payload.targetTenantId || payload.tenantId)) || (auth && auth.tenantId) || ''),
+          operatorName: String((auth && (auth.name || auth.username)) || ''),
+          operatorRole: String((auth && auth.role) || ''),
+          statusCode: (res && res.statusCode) || 400,
+          code: String((res && res.code) || 'API_ERROR'),
+          msg: (res && res.msg) || '接口返回失败',
+          durationMs
+        }).catch(() => {});
+      }
+      await maybeRecordAuditLog(action, payload, auth, res).catch(() => {});
 
       return wrapResponse(isHttp, res, res.statusCode || 200);
     }

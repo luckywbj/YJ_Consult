@@ -268,7 +268,7 @@
   }
 
   const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
-  const SVC_VIEWS = ['svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'];
+  const SVC_VIEWS = ['studio_dashboard', 'svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'];
   const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
 
   function enterMainApp() {
@@ -345,6 +345,9 @@
         <div class="nav-item ${state.view === 'platform_overview' ? 'active' : ''}" data-view="platform_overview">
           <span>🏛️ 入驻工作室总览</span><span class="nav-count">${tenantsCount}</span>
         </div>
+        <div class="nav-item ${state.view === 'platform_monitor' ? 'active' : ''}" data-view="platform_monitor">
+          <span>📊 数据监控</span>
+        </div>
         <div class="nav-item ${state.view === 'platform_invites' ? 'active' : ''}" data-view="platform_invites">
           <span>🎫 销售发码入驻</span>
         </div>
@@ -360,6 +363,7 @@
       primaryBtn.onclick = openCreateTenantModal;
       const titleMap = {
         platform_overview: '果石空间 · 平台总控台大盘',
+        platform_monitor: '果石空间 · 全平台数据监控中心',
         platform_invites: '销售邀请码与导师扫码入驻海报',
         platform_templates: '平台标准交付流程母版（10步运营 + 12大板块）',
         settings: '微信云开发连接与部署设置'
@@ -453,7 +457,13 @@
           </div>
         `;
       } else if (state.studioModule === 'service') {
+        const dashTodoCount = projects.reduce((sum, p) => sum + (p.sessions || []).filter(s => (s.clientFeedback || s.clientRating > 0) && !s.consultantReply).length, 0)
+          + (state.studioData.homeworks || []).filter(h => h && (h.status === 'submitted' || h.status === 'pending')).length;
         navEl.innerHTML = `
+          <div class="nav-group-label">经营概览</div>
+          <div class="nav-item ${state.view === 'studio_dashboard' ? 'active' : ''}" data-view="studio_dashboard">
+            <span>📊 经营看板</span>${dashTodoCount > 0 ? `<span class="nav-count">${dashTodoCount}</span>` : ''}
+          </div>
           <div class="nav-group-label">业务处理</div>
           <div class="nav-item ${state.view === 'svc_management' ? 'active' : ''}" data-view="svc_management">
             <span>📋 服务管理</span><span class="nav-count">${activeSvcCount}</span>
@@ -497,6 +507,7 @@
       }
 
       const titleMap = {
+        studio_dashboard: '服务 › 经营概览 › 工作室经营看板',
         svc_management: '服务 › 业务处理 › 服务管理',
         svc_orders: '服务 › 业务处理 › 订单管理',
         cockpit: '服务 › 业务处理 › 学员陪跑驾驶舱',
@@ -522,7 +533,7 @@
 
       primaryBtn.classList.add('hidden');
       primaryBtn.onclick = null;
-      if (['svc_management', 'cockpit', 'board'].includes(state.view)) {
+      if (['studio_dashboard', 'svc_management', 'cockpit', 'board'].includes(state.view)) {
         primaryBtn.classList.remove('hidden');
         primaryBtn.textContent = '+ 新建学员建档';
         primaryBtn.onclick = openNewStudentModal;
@@ -571,8 +582,10 @@
     const container = document.getElementById('mainAppContent');
     renderStudioTrialBanner(container);
     if (state.view === 'platform_overview') renderPlatformOverview(container);
+    else if (state.view === 'platform_monitor') renderPlatformMonitor(container);
     else if (state.view === 'platform_invites') renderPlatformInvites(container);
     else if (state.view === 'platform_templates') renderPlatformTemplates(container);
+    else if (state.view === 'studio_dashboard') renderStudioDashboardView(container);
     else if (state.view === 'cockpit') renderCockpitView(container);
     else if (state.view === 'scripts') renderScriptsView(container);
     else if (state.view === 'radar') renderRadarView(container);
@@ -1128,6 +1141,1011 @@
     if (inv.expireAt && String(inv.expireAt) < localTodayStr()) return { cls: 'badge-red', label: '已过期' };
     if ((Number(inv.usedCount) || 0) >= (Number(inv.maxUses) || 1)) return { cls: 'badge-pending', label: '已用完' };
     return { cls: 'badge-done', label: '可使用' };
+  }
+
+  function formatMonitorBytes(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${b} B`;
+  }
+
+  function formatMonitorMoney(val) {
+    const n = Number(val) || 0;
+    if (n >= 10000) return `¥${(n / 10000).toFixed(2)}万`;
+    return `¥${Math.round(n).toLocaleString()}`;
+  }
+
+  async function renderPlatformMonitor(container, forceReload = false) {
+    const days = [7, 30, 90].includes(Number(state.platformMonitorDays)) ? Number(state.platformMonitorDays) : 30;
+    const metric = state.platformMonitorMetric || 'revenue';
+    if (!state.platformMonitorData || state.platformMonitorData.days !== days || forceReload) {
+      container.innerHTML = '<div class="card" style="text-align:center;color:#8d6238;padding:36px;">正在汇总全平台存储、到期预警与活跃营收监控数据...</div>';
+      try {
+        const res = await API.loadPlatformMonitor(days);
+        if (!res || !res.ok) throw new Error((res && res.msg) || '加载数据监控失败');
+        state.platformMonitorData = res;
+      } catch (err) {
+        container.innerHTML = `<div class="card" style="color:#a93b33;padding:24px;">加载数据监控失败：${escapeHtml((err && err.message) || '未知错误')} <button type="button" class="btn btn-outline btn-sm" id="btnRetryMonitor" style="margin-left:10px;">重试</button></div>`;
+        const retryBtn = document.getElementById('btnRetryMonitor');
+        if (retryBtn) retryBtn.addEventListener('click', () => renderPlatformMonitor(container, true));
+        return;
+      }
+    }
+
+    const data = state.platformMonitorData;
+    const summary = data.summary || {};
+    const expiringAlerts = Array.isArray(data.expiringAlerts) ? data.expiringAlerts : [];
+    const storageRanking = Array.isArray(data.storageRanking) ? data.storageRanking : [];
+    const rawTrend = Array.isArray(data.trend) ? data.trend : [];
+    const activityRanking = Array.isArray(data.studioActivityRanking) ? data.studioActivityRanking : [];
+    const tenants = (state.platformData && state.platformData.tenants) || [];
+
+    // 90 天按周聚合，7/30 天按天展示
+    const chartPoints = (() => {
+      if (days <= 30) {
+        return rawTrend.map(pt => ({
+          label: String(pt.date || '').slice(5),
+          fullDate: pt.date || '',
+          revenue: Number(pt.revenue) || 0,
+          newProjects: Number(pt.newProjects) || 0,
+          visits: Number(pt.visits) || 0,
+          leads: Number(pt.leads) || 0
+        }));
+      }
+      const grouped = [];
+      for (let i = 0; i < rawTrend.length; i += 7) {
+        const slice = rawTrend.slice(i, i + 7);
+        if (!slice.length) continue;
+        const first = String(slice[0].date || '').slice(5);
+        const last = String(slice[slice.length - 1].date || '').slice(5);
+        grouped.push({
+          label: first,
+          fullDate: `${slice[0].date || ''} ~ ${slice[slice.length - 1].date || ''}`,
+          revenue: slice.reduce((s, x) => s + (Number(x.revenue) || 0), 0),
+          newProjects: slice.reduce((s, x) => s + (Number(x.newProjects) || 0), 0),
+          visits: slice.reduce((s, x) => s + (Number(x.visits) || 0), 0),
+          leads: slice.reduce((s, x) => s + (Number(x.leads) || 0), 0)
+        });
+      }
+      return grouped;
+    })();
+
+    const metricMetaMap = {
+      revenue: { label: '工作室营收趋势', unit: '元', color: '#8d6238', fmt: v => formatMonitorMoney(v), total: summary.periodRevenueTotal || 0 },
+      newProjects: { label: '新增学员立项', unit: '人', color: '#2b6cb0', fmt: v => `${v} 人`, total: summary.periodNewProjectsTotal || 0 },
+      visits: { label: '小程序访客流量', unit: '次', color: '#2f855a', fmt: v => `${v} 次`, total: summary.periodVisitsTotal || 0 },
+      leads: { label: '引流线索提交', unit: '条', color: '#c05621', fmt: v => `${v} 条`, total: summary.periodLeadsTotal || 0 }
+    };
+    const activeMetric = metricMetaMap[metric] || metricMetaMap.revenue;
+    const maxChartVal = Math.max(1, ...chartPoints.map(p => Number(p[metric]) || 0));
+
+    const urgencyBadge = (u, dLeft) => {
+      if (u === 'expired') return '<span class="badge badge-red">已到期</span>';
+      if (u === 'critical') return `<span class="badge badge-red">紧急 · 剩 ${dLeft} 天</span>`;
+      if (u === 'warning') return `<span class="badge badge-pending">高危 · 剩 ${dLeft} 天</span>`;
+      return `<span class="badge badge-gold">提醒 · 剩 ${dLeft} 天</span>`;
+    };
+
+    const storageStatusBadge = (pct) => {
+      if (pct >= 95) return '<span class="badge badge-red">容量告急</span>';
+      if (pct >= 80) return '<span class="badge badge-pending">接近上限</span>';
+      return '<span class="badge badge-done">健康</span>';
+    };
+
+    const overallStorageColor = (summary.overallStoragePercent || 0) >= 95 ? '#dc2626' : ((summary.overallStoragePercent || 0) >= 80 ? '#d97706' : '#8d6238');
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h3 style="font-size:16px;margin-bottom:2px;">📊 全平台数据监控中心</h3>
+          <div style="font-size:12px;color:#7a6f64;">实时追踪各工作室云存储占用、套餐到期风险、周期活跃与营收表现 · 最近更新：${escapeHtml(data.generatedAt || '')}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:inline-flex;border:1px solid #e7dfd2;border-radius:8px;overflow:hidden;background:#faf7f1;">
+            ${[7, 30, 90].map(d => `
+              <button type="button" class="js-mon-days" data-days="${d}" style="border:none;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;${days === d ? 'background:#241e1a;color:#fff;' : 'background:transparent;color:#5c5147;'}">近 ${d} 天</button>
+            `).join('')}
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btnMonRefresh">↻ 刷新数据</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <div class="kpi-label">全平台云存储总占用</div>
+          <div class="kpi-val">${formatMonitorBytes(summary.totalUsedBytes)}</div>
+          <div class="kpi-sub">总配额 ${formatMonitorBytes(summary.totalQuotaBytes)}（${summary.overallStoragePercent || 0}%）· 共 ${summary.totalFileCount || 0} 份文件${(summary.storageCriticalCount || summary.storageWarningCount) ? ` · <span style="color:#b83227;font-weight:600;">${(summary.storageCriticalCount || 0) + (summary.storageWarningCount || 0)} 家预警</span>` : ''}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">即将到期 / 已到期预警</div>
+          <div class="kpi-val" style="color:${(summary.expiringTotalCount || 0) > 0 ? '#b83227' : '#2f855a'};">${summary.expiringTotalCount || 0} 家</div>
+          <div class="kpi-sub">已到期 ${summary.expiredCount || 0} 家 · 7天内紧急 ${summary.urgent7dCount || 0} 家 · 待核验转正 ${summary.pendingUpgradeOrders || 0} 笔</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">近 ${days} 天工作室营收</div>
+          <div class="kpi-val">${formatMonitorMoney(summary.periodRevenueTotal)}</div>
+          <div class="kpi-sub">全平台累计成交 ${formatMonitorMoney(summary.totalCumulativeRevenue)} · 近 ${days} 天新增学员 ${summary.periodNewProjectsTotal || 0} 人</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">近 ${days} 天小程序活跃度</div>
+          <div class="kpi-val">${summary.periodVisitsTotal || 0} <span style="font-size:13px;font-weight:500;color:#7a6f64;">次访问</span></div>
+          <div class="kpi-sub">引流线索提交 ${summary.periodLeadsTotal || 0} 条 · 在营工作室 ${summary.activeTenantCount || 0} 家</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;border:${expiringAlerts.length ? '1.5px solid #e7b59a' : '1px solid #efe7db'};">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:15px;display:flex;align-items:center;gap:8px;">
+              <span>⏰ 即将到期预警（14 天内 & 已到期）</span>
+              ${expiringAlerts.length ? `<span class="badge badge-red">${expiringAlerts.length} 家需跟进</span>` : '<span class="badge badge-done">暂无到期风险</span>'}
+            </h3>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">按紧迫程度自动排序，建议优先对体验期剩余 3 天内及已到期工作室进行续费回访。</div>
+          </div>
+        </div>
+        ${expiringAlerts.length === 0 ? `
+          <div style="text-align:center;color:#7a6f64;padding:24px;background:#faf7f1;border-radius:10px;font-size:13px;">当前所有在营工作室有效期均大于 14 天，状态健康。</div>
+        ` : `
+          <table class="data-table">
+            <thead><tr><th>工作室 / 导师</th><th>手机号</th><th>当前套餐</th><th>到期日期</th><th>预警级别</th><th>在营学员 / 累计营收</th><th>快捷操作</th></tr></thead>
+            <tbody>
+              ${expiringAlerts.map(a => `
+                <tr>
+                  <td><strong>${escapeHtml(a.studioName)}</strong><div style="font-size:11.5px;color:#7a6f64;">${escapeHtml(a.mentorName || a.tenantId)}</div></td>
+                  <td style="font-size:12.5px;">${escapeHtml(a.ownerPhone || '-')}</td>
+                  <td>${escapeHtml(a.plan || (a.isTrial ? '免费体验版' : '标准版'))}</td>
+                  <td style="font-size:12.5px;font-weight:600;">${escapeHtml(a.expireTime || '-')}</td>
+                  <td>${urgencyBadge(a.urgency, a.daysLeft)}</td>
+                  <td style="font-size:12.5px;">${a.projectCount || 0} 人 / <strong>${formatMonitorMoney(a.cumulativeRevenue)}</strong></td>
+                  <td style="white-space:nowrap;">
+                    <button type="button" class="btn btn-primary btn-sm js-mon-renew" data-id="${escapeHtml(a.tenantId)}">${a.isTrial ? '转正/续费' : '续费延期'}</button>
+                    <button type="button" class="btn btn-outline btn-sm js-mon-inspect" data-id="${escapeHtml(a.tenantId)}">进入工作室</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `}
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <h3 style="font-size:15px;">📈 工作室活跃与营收趋势（近 ${days} 天${days > 30 ? ' · 按周汇总' : ''}）</h3>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">当前指标：<strong>${activeMetric.label}</strong> · 周期合计 <strong>${activeMetric.fmt(activeMetric.total)}</strong></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${Object.keys(metricMetaMap).map(k => `
+              <button type="button" class="btn btn-sm js-mon-metric ${metric === k ? 'btn-primary' : 'btn-outline'}" data-metric="${k}">${metricMetaMap[k].label}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:12px;padding:16px 14px 10px;">
+          <div style="display:flex;align-items:flex-end;gap:${chartPoints.length > 20 ? '4px' : '8px'};height:190px;padding-top:22px;border-bottom:1px solid #e2d8c9;">
+            ${chartPoints.map((pt, idx) => {
+              const val = Number(pt[metric]) || 0;
+              const hPct = val > 0 ? Math.max(4, Math.round((val / maxChartVal) * 100)) : 0;
+              const showLabel = chartPoints.length <= 14 || idx === 0 || idx === chartPoints.length - 1 || idx % Math.ceil(chartPoints.length / 8) === 0;
+              const titleTip = `${pt.fullDate} · ${activeMetric.label}: ${activeMetric.fmt(val)}`;
+              return `
+                <div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;" title="${escapeHtml(titleTip)}">
+                  ${val > 0 && chartPoints.length <= 15 ? `<div style="font-size:10px;color:#5c5147;margin-bottom:3px;white-space:nowrap;">${metric === 'revenue' ? (val >= 10000 ? `${(val / 10000).toFixed(1)}w` : Math.round(val)) : val}</div>` : ''}
+                  <div style="width:100%;max-width:34px;height:${hPct}%;background:${val > 0 ? activeMetric.color : '#ece4d7'};border-radius:5px 5px 0 0;min-height:${val > 0 ? '4px' : '2px'};transition:height .25s;"></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div style="display:flex;gap:${chartPoints.length > 20 ? '4px' : '8px'};margin-top:6px;">
+            ${chartPoints.map((pt, idx) => {
+              const showLabel = chartPoints.length <= 14 || idx === 0 || idx === chartPoints.length - 1 || idx % Math.ceil(chartPoints.length / 8) === 0;
+              return `<div style="flex:1;min-width:0;text-align:center;font-size:10.5px;color:#8c7f72;white-space:nowrap;overflow:hidden;">${showLabel ? escapeHtml(pt.label) : ''}</div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:15px;">💾 全平台云存储用量排行</h3>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">按真实去重文件大小降序排列（含资料库、课程附件与学员交付文档），达到 80% 标黄提醒、95% 标红告急。</div>
+          </div>
+          <div style="min-width:220px;font-size:12px;color:#4a3f35;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>平台总占用</span><strong>${formatMonitorBytes(summary.totalUsedBytes)} / ${formatMonitorBytes(summary.totalQuotaBytes)}</strong></div>
+            <div style="width:100%;height:7px;background:#eadfce;border-radius:999px;overflow:hidden;"><div style="width:${Math.min(100, Math.max(0, summary.overallStoragePercent || 0))}%;height:100%;background:${overallStorageColor};border-radius:999px;"></div></div>
+          </div>
+        </div>
+        <table class="data-table">
+          <thead><tr><th style="width:46px;">排名</th><th>工作室 / 导师</th><th style="min-width:220px;">存储占用与配额进度</th><th>文件明细（资料库 / 课程 / 交付）</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>
+            ${storageRanking.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;padding:24px;">暂无在营工作室数据</td></tr>' : storageRanking.map((s, idx) => {
+              const barColor = s.usagePercent >= 95 ? '#dc2626' : (s.usagePercent >= 80 ? '#d97706' : '#8d6238');
+              return `
+                <tr>
+                  <td><strong style="color:${idx < 3 ? '#8d6238' : '#7a6f64'};">#${idx + 1}</strong></td>
+                  <td><strong>${escapeHtml(s.studioName)}</strong><div style="font-size:11.5px;color:#7a6f64;">${escapeHtml(s.mentorName || s.tenantId)}</div></td>
+                  <td>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+                      <strong>${formatMonitorBytes(s.usedBytes)}</strong>
+                      <span style="color:#7a6f64;">/ ${formatMonitorBytes(s.quotaBytes)}（${s.usagePercent}%）</span>
+                    </div>
+                    <div style="width:100%;height:7px;background:#eadfce;border-radius:999px;overflow:hidden;">
+                      <div style="width:${Math.min(100, Math.max(0, s.usagePercent || 0))}%;height:100%;background:${barColor};border-radius:999px;"></div>
+                    </div>
+                  </td>
+                  <td style="font-size:12px;color:#5c5147;">共 <strong>${s.fileCount || 0}</strong> 份（${s.libraryCount || 0} / ${s.courseAttachmentCount || 0} / ${s.deliverableCount || 0}）</td>
+                  <td>${storageStatusBadge(s.usagePercent || 0)}</td>
+                  <td style="white-space:nowrap;">
+                    <button type="button" class="btn btn-outline btn-sm js-mon-quota" data-id="${escapeHtml(s.tenantId)}" data-name="${escapeHtml(s.studioName)}" data-gb="${Math.max(1, Math.round((s.quotaBytes || (10 * 1024 * 1024 * 1024)) / (1024 * 1024 * 1024)))}">改配额</button>
+                    <button type="button" class="btn btn-outline btn-sm js-mon-inspect" data-id="${escapeHtml(s.tenantId)}">巡检资料库</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:15px;">🏆 工作室活跃与营收排行（近 ${days} 天）</h3>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">按周期内新增营收、小程序访客流量与累计营收综合排序，快速识别高潜力与低活跃工作室。</div>
+          </div>
+        </div>
+        <table class="data-table">
+          <thead><tr><th style="width:46px;">排名</th><th>工作室 / 导师</th><th>近 ${days} 天营收</th><th>累计营收</th><th>新增 / 总学员</th><th>访客 / 线索</th><th>待回复反馈</th><th>操作</th></tr></thead>
+          <tbody>
+            ${activityRanking.length === 0 ? '<tr><td colspan="8" style="text-align:center;color:#999;padding:24px;">暂无在营工作室数据</td></tr>' : activityRanking.map((r, idx) => `
+              <tr>
+                <td><strong style="color:${idx < 3 ? '#8d6238' : '#7a6f64'};">#${idx + 1}</strong></td>
+                <td><strong>${escapeHtml(r.studioName)}</strong><div style="font-size:11.5px;color:#7a6f64;">${escapeHtml(r.mentorName || r.tenantId)}</div></td>
+                <td><strong style="color:#8d6238;">${formatMonitorMoney(r.periodRevenue)}</strong></td>
+                <td style="font-size:12.5px;">${formatMonitorMoney(r.cumulativeRevenue)}</td>
+                <td style="font-size:12.5px;">+${r.periodNewProjects || 0} / ${r.projectCount || 0} 人</td>
+                <td style="font-size:12.5px;">${r.periodVisits || 0} 访 / ${r.periodLeads || 0} 线索</td>
+                <td>${(r.pendingReplies || 0) > 0 ? `<span class="badge badge-pending">${r.pendingReplies} 条待回</span>` : '<span style="color:#9a8f84;font-size:12px;">无积压</span>'}</td>
+                <td><button type="button" class="btn btn-outline btn-sm js-mon-inspect" data-id="${escapeHtml(r.tenantId)}">进入巡检</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      ${(() => {
+        const ops = data.opsMonitor || { periodErrorCount: 0, error5xxCount: 0, error4xxCount: 0, periodAuditCount: 0, errorByAction: [], recentErrors: [], recentAudits: [] };
+        const opsTab = state.platformMonitorOpsTab || 'audit';
+        const auditCat = state.platformMonitorAuditCat || 'all';
+        const filteredAudits = (ops.recentAudits || []).filter(a => auditCat === 'all' || a.category === auditCat);
+        const catLabel = { tenant: '租户与配额', file: '文件与资料', billing: '资费与审批' };
+        return `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>🛡️ 运行与操作监控（近 ${days} 天）</span>
+                  <span class="badge ${ops.error5xxCount > 0 ? 'badge-red' : 'badge-done'}">${ops.error5xxCount > 0 ? `5xx 异常 ${ops.error5xxCount} 次` : '服务端 0 严重报错'}</span>
+                  <span class="badge badge-gold">异常接口 ${ops.periodErrorCount || 0} 次 · 关键审计 ${ops.periodAuditCount || 0} 条</span>
+                </h3>
+                <div style="font-size:12px;color:#7a6f64;margin-top:2px;">自动记录删文件、冻结/归档租户、改存储配额、审批转正等敏感操作，以及全部非 2xx 接口报错与耗时，无需登录云开发控制台翻日志。</div>
+              </div>
+              <div style="display:inline-flex;border:1px solid #e7dfd2;border-radius:8px;overflow:hidden;background:#faf7f1;">
+                <button type="button" class="js-mon-opstab" data-tab="audit" style="border:none;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;${opsTab === 'audit' ? 'background:#241e1a;color:#fff;' : 'background:transparent;color:#5c5147;'}">关键操作审计日志 (${ops.periodAuditCount || 0})</button>
+                <button type="button" class="js-mon-opstab" data-tab="errors" style="border:none;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;${opsTab === 'errors' ? 'background:#241e1a;color:#fff;' : 'background:transparent;color:#5c5147;'}">异常接口统计 (${ops.periodErrorCount || 0})</button>
+              </div>
+            </div>
+
+            ${opsTab === 'audit' ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                ${[
+                  { k: 'all', l: '全部操作' },
+                  { k: 'tenant', l: '租户与配额' },
+                  { k: 'file', l: '文件与资料' },
+                  { k: 'billing', l: '资费与审批' }
+                ].map(c => `<button type="button" class="btn btn-sm js-mon-auditcat ${auditCat === c.k ? 'btn-primary' : 'btn-outline'}" data-cat="${c.k}">${c.l}</button>`).join('')}
+              </div>
+              <table class="data-table">
+                <thead><tr><th>时间</th><th>分类</th><th>操作类型</th><th>操作人</th><th>所属工作室 / 目标</th><th>变更详情</th><th>结果</th></tr></thead>
+                <tbody>
+                  ${filteredAudits.length === 0 ? '<tr><td colspan="7" style="text-align:center;color:#999;padding:24px;">该周期内暂无关键操作审计记录（执行删文件、冻结租户、改配额、续费审批等操作后将自动记录在此）</td></tr>' : filteredAudits.map(a => `
+                    <tr>
+                      <td style="font-size:12px;white-space:nowrap;color:#7a6f64;">${escapeHtml(a.createTime || '')}</td>
+                      <td><span class="badge badge-gold">${escapeHtml(catLabel[a.category] || '系统')}</span></td>
+                      <td><strong>${escapeHtml(a.actionLabel || a.action)}</strong></td>
+                      <td style="font-size:12.5px;">${escapeHtml(a.operatorName || '系统')}<div style="font-size:11px;color:#9a8f84;">${escapeHtml(a.operatorRole || '')}</div></td>
+                      <td style="font-size:12.5px;">${escapeHtml(a.studioName || a.tenantId || '-')}<div style="font-size:11px;color:#7a6f64;">${escapeHtml(a.targetName || a.targetId || '')}</div></td>
+                      <td style="font-size:12px;color:#4a3f35;">${escapeHtml(a.detail || '-')}</td>
+                      <td>${a.ok !== false ? '<span class="badge badge-done">成功</span>' : `<span class="badge badge-red">失败 (${a.statusCode || 400})</span>`}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            ` : `
+              <div style="font-size:12.5px;font-weight:700;color:#241e1a;margin-bottom:8px;">按接口聚合异常排行（5xx 共 ${ops.error5xxCount || 0} 次 · 4xx 共 ${ops.error4xxCount || 0} 次）</div>
+              <table class="data-table" style="margin-bottom:16px;">
+                <thead><tr><th>接口 Action</th><th>异常总次数</th><th>5xx 服务端</th><th>4xx 权限/参数</th><th>最近报错时间</th><th>最近报错信息</th></tr></thead>
+                <tbody>
+                  ${(ops.errorByAction || []).length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#2f855a;padding:20px;">近 ${days} 天内无异常接口报错，运行状态良好。</td></tr>' : (ops.errorByAction || []).map(row => `
+                    <tr>
+                      <td><code>${escapeHtml(row.action)}</code></td>
+                      <td><strong>${row.totalCount}</strong></td>
+                      <td>${row.count5xx > 0 ? `<span class="badge badge-red">${row.count5xx}</span>` : '<span style="color:#9a8f84;">0</span>'}</td>
+                      <td>${row.count4xx > 0 ? `<span class="badge badge-pending">${row.count4xx}</span>` : '<span style="color:#9a8f84;">0</span>'}</td>
+                      <td style="font-size:12px;color:#7a6f64;white-space:nowrap;">${escapeHtml(row.lastTime || '')}</td>
+                      <td style="font-size:12px;color:#a93b33;">${escapeHtml(row.lastMsg || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+
+              <div style="font-size:12.5px;font-weight:700;color:#241e1a;margin-bottom:8px;">最近异常接口明细（最新 25 条）</div>
+              <table class="data-table">
+                <thead><tr><th>时间</th><th>接口 Action</th><th>状态码</th><th>耗时</th><th>操作人 / 租户</th><th>错误信息</th></tr></thead>
+                <tbody>
+                  ${(ops.recentErrors || []).length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;padding:20px;">暂无异常明细</td></tr>' : (ops.recentErrors || []).map(e => `
+                    <tr>
+                      <td style="font-size:12px;color:#7a6f64;white-space:nowrap;">${escapeHtml(e.createTime || '')}</td>
+                      <td><code>${escapeHtml(e.action || '')}</code></td>
+                      <td><span class="badge ${(Number(e.statusCode) || 500) >= 500 ? 'badge-red' : 'badge-pending'}">${Number(e.statusCode) || 500}</span></td>
+                      <td style="font-size:12px;color:#7a6f64;">${Number(e.durationMs) || 0} ms</td>
+                      <td style="font-size:12px;">${escapeHtml(e.operatorName || '-')}${e.tenantId ? `<div style="font-size:11px;color:#9a8f84;">${escapeHtml(e.tenantId)}</div>` : ''}</td>
+                      <td style="font-size:12px;color:#a93b33;">${escapeHtml(e.msg || e.code || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
+        `;
+      })()}
+    `;
+
+    container.querySelectorAll('.js-mon-days').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextDays = Number(btn.dataset.days) || 30;
+        if (state.platformMonitorDays === nextDays && state.platformMonitorData && state.platformMonitorData.days === nextDays) return;
+        state.platformMonitorDays = nextDays;
+        renderPlatformMonitor(container, true);
+      });
+    });
+    const refreshBtn = document.getElementById('btnMonRefresh');
+    if (refreshBtn) refreshBtn.addEventListener('click', () => renderPlatformMonitor(container, true));
+    container.querySelectorAll('.js-mon-metric').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.platformMonitorMetric = btn.dataset.metric || 'revenue';
+        renderPlatformMonitor(container, false);
+      });
+    });
+    container.querySelectorAll('.js-mon-opstab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.platformMonitorOpsTab = btn.dataset.tab || 'audit';
+        renderPlatformMonitor(container, false);
+      });
+    });
+    container.querySelectorAll('.js-mon-auditcat').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.platformMonitorAuditCat = btn.dataset.cat || 'all';
+        renderPlatformMonitor(container, false);
+      });
+    });
+    container.querySelectorAll('.js-mon-quota').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetTid = btn.dataset.id;
+        const studioName = btn.dataset.name || targetTid;
+        const curGb = Number(btn.dataset.gb) || 10;
+        openModal(
+          `调整存储配额 · ${studioName}`,
+          `
+            <div class="form-group">
+              <label class="form-label">工作室总存储配额（GB，范围 1 ~ 1024）*</label>
+              <input id="monQuotaGbInp" type="number" min="1" max="1024" step="1" class="form-control" value="${curGb}" />
+              <div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">调整后立即生效，并自动记入「关键操作审计日志」。</div>
+            </div>
+          `,
+          `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mSaveQuota">确认调整</button>`
+        );
+        document.getElementById('mCancel').addEventListener('click', closeModal);
+        document.getElementById('mSaveQuota').addEventListener('click', async () => {
+          const inp = document.getElementById('monQuotaGbInp');
+          const nextGb = Number(inp && inp.value);
+          if (!Number.isFinite(nextGb) || nextGb < 1 || nextGb > 1024) {
+            showToast('请输入 1 ~ 1024 之间的整数 GB');
+            return;
+          }
+          try {
+            await API.updateTenantQuota(targetTid, nextGb);
+            closeModal();
+            showToast(`已将「${studioName}」配额调整为 ${nextGb} GB`);
+            renderPlatformMonitor(container, true);
+          } catch (err) {
+            showToast((err && err.message) || '调整配额失败');
+          }
+        });
+      });
+    });
+    container.querySelectorAll('.js-mon-renew').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tenant = tenants.find(x => x.tenantId === btn.dataset.id);
+        if (tenant) openRenewTenantModal(tenant);
+        else showToast('请返回总览页刷新工作室列表后重试');
+      });
+    });
+    container.querySelectorAll('.js-mon-inspect').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        state.inspectTenantId = btn.dataset.id;
+        state.studioModule = 'service';
+        state.view = 'svc_management';
+        await refreshCurrentPortal(true);
+        showToast('已切入巡检工作室视角');
+      });
+    });
+  }
+
+  function renderStudioDashboardView(container) {
+    const sd = state.studioData || {};
+    const tenant = sd.tenant || {};
+    const projects = Array.isArray(sd.projects) ? sd.projects : [];
+    const orders = Array.isArray(sd.orders) ? sd.orders : [];
+    const products = Array.isArray(sd.products) ? sd.products : [];
+    const homeworks = Array.isArray(sd.homeworks) ? sd.homeworks : [];
+    const leadSubs = Array.isArray(sd.leadSubmissions) ? sd.leadSubmissions : [];
+    const visitors = Array.isArray(sd.visitors) ? sd.visitors : [];
+    const dispatchLinks = Array.isArray(sd.dispatchLinks) ? sd.dispatchLinks : [];
+    const leadMagnets = Array.isArray(sd.leadMagnets) ? sd.leadMagnets : [];
+    const cases = Array.isArray(sd.cases) ? sd.cases : [];
+    const storageUsage = sd.storageUsage || null;
+
+    const days = [7, 30, 90].includes(Number(state.studioDashDays)) ? Number(state.studioDashDays) : 30;
+    const metric = state.studioDashMetric || 'revenue';
+
+    const normDate = (raw) => {
+      if (!raw) return '';
+      const m = String(raw).trim().match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      return m ? `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}` : '';
+    };
+    const todayStr = localTodayStr();
+    const todayMs = new Date(todayStr.replace(/-/g, '/')).getTime();
+    const diffDaysFromToday = (rawDate) => {
+      const dk = normDate(rawDate);
+      if (!dk) return null;
+      const ms = new Date(dk.replace(/-/g, '/')).getTime();
+      return Number.isNaN(ms) ? null : Math.floor((todayMs - ms) / 86400000);
+    };
+
+    const dateKeys = [];
+    for (let i = days - 1; i >= 0; i -= 1) {
+      const d = new Date(todayMs - i * 86400000);
+      dateKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    }
+    const startKey = dateKeys[0] || todayStr;
+    const bucketMap = new Map();
+    dateKeys.forEach(k => bucketMap.set(k, { date: k, revenue: 0, newProjects: 0, leads: 0 }));
+
+    // 1. 营收与尾款（统一口径：有订单时仅以订单管理净实收 paid - refund 为准，避免与学员项目重复累加；无订单时回退学员档案）
+    const nonCancelledOrders = orders.filter(o => o && o.status !== 'cancelled');
+    const hasOrderRecords = nonCancelledOrders.length > 0;
+
+    let totalPaidRevenue = 0;
+    let periodPaidRevenue = 0;
+    let unpaidBalanceTotal = 0;
+    const unpaidItems = [];
+
+    if (hasOrderRecords) {
+      nonCancelledOrders.forEach(o => {
+        const st = o.status || 'pending';
+        const total = Math.max(0, Number(o.totalAmount !== undefined ? o.totalAmount : o.amount) || 0);
+        const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : (st === 'paid' ? total : 0)) || 0);
+        const ref = Math.max(0, Number(o.refundAmount) || 0);
+        const netPaid = Math.max(0, paid - ref);
+        totalPaidRevenue += netPaid;
+
+        if (st !== 'refunded') {
+          const dk = normDate(o.paidAt || o.createTime || o.createdAt);
+          if (dk && dk >= startKey) {
+            periodPaidRevenue += netPaid;
+            if (bucketMap.has(dk)) bucketMap.get(dk).revenue += netPaid;
+          }
+        }
+
+        if (st === 'pending' || st === 'partial') {
+          const owe = Math.max(0, total - paid);
+          if (owe > 0) {
+            unpaidBalanceTotal += owe;
+            unpaidItems.push({
+              id: o.id || '',
+              name: o.buyerName || o.clientName || o.studentName || '未命名学员',
+              productName: o.productName || o.serviceName || '陪跑服务',
+              oweAmount: owe,
+              status: st,
+              createTime: o.createTime || ''
+            });
+          }
+        }
+      });
+    }
+
+    let periodNewProjects = 0;
+    projects.forEach(p => {
+      if (!p) return;
+      const total = Math.max(0, Number(p.totalAmount) || 0);
+      const paid = Math.max(0, Number(p.paidAmount) || 0);
+      const dk = normDate(p.createTime || p.startDate || p.createdAt);
+      if (dk && dk >= startKey) {
+        periodNewProjects += 1;
+        if (bucketMap.has(dk)) bucketMap.get(dk).newProjects += 1;
+      }
+      if (!hasOrderRecords) {
+        totalPaidRevenue += paid;
+        if (dk && dk >= startKey) {
+          periodPaidRevenue += paid;
+          if (bucketMap.has(dk)) bucketMap.get(dk).revenue += paid;
+        }
+        if (total > paid) {
+          const owe = total - paid;
+          unpaidBalanceTotal += owe;
+          unpaidItems.push({
+            id: p.id,
+            projectId: p.id,
+            name: p.clientName || '学员',
+            productName: p.serviceType || p.productName || '咨询陪跑',
+            oweAmount: owe,
+            status: 'partial',
+            createTime: p.startDate || p.createTime || ''
+          });
+        }
+      }
+    });
+    unpaidItems.sort((a, b) => b.oweAmount - a.oweAmount);
+
+    // 2. 获客与线索
+    let periodLeads = 0;
+    leadSubs.forEach(l => {
+      const dk = normDate(l && (l.createTime || l.submitTime));
+      if (dk && dk >= startKey) {
+        periodLeads += 1;
+        if (bucketMap.has(dk)) bucketMap.get(dk).leads += 1;
+      }
+    });
+    const totalVisitors = (sd.visitorStats && Number(sd.visitorStats.totalVisitors)) || visitors.length || 0;
+    const totalViews = (sd.visitorStats && Number(sd.visitorStats.totalViews)) || 0;
+    const totalLeadsCount = Math.max(leadSubs.length, (sd.visitorStats && Number(sd.visitorStats.totalLeads)) || 0);
+    const leadConvRate = totalLeadsCount > 0 ? Math.min(100, Math.round((projects.length / totalLeadsCount) * 100)) : 0;
+
+    // 3. 在营学员、待处理反馈/作业、掉队预警、即将结营续费窗口、口碑评分
+    const activeProjects = projects.filter(p => (p.serviceStatus || (Number(p.currentStep) === 5 ? 'completed' : 'active')) !== 'completed');
+    const pendingFeedbackItems = [];
+    const ratings = [];
+    const inactiveStudents = [];
+    const renewalWindowStudents = [];
+
+    projects.forEach(p => {
+      const sessions = Array.isArray(p.sessions) ? p.sessions : [];
+      sessions.forEach(s => {
+        const r = Number(s && s.clientRating) || 0;
+        if (r > 0) ratings.push(r);
+        if (s && (s.clientFeedback || r > 0) && !s.consultantReply) {
+          pendingFeedbackItems.push({
+            kind: 'feedback',
+            projectId: p.id,
+            clientName: p.clientName || '学员',
+            title: s.topic || '辅导反馈待回复',
+            sub: s.clientFeedback ? String(s.clientFeedback).slice(0, 28) : `${r}星评价待回复`,
+            time: s.date || ''
+          });
+        }
+      });
+    });
+
+    homeworks.forEach(hw => {
+      if (hw && (hw.status === 'submitted' || hw.status === 'pending')) {
+        pendingFeedbackItems.push({
+          kind: 'homework',
+          projectId: hw.projectId || '',
+          clientName: hw.studentName || hw.clientName || '学员',
+          title: hw.nodeTitle || hw.title || '课后作业待批改',
+          sub: '学员已提交作业，等待导师点评',
+          time: hw.submitTime || hw.createTime || ''
+        });
+      }
+    });
+
+    activeProjects.forEach(p => {
+      const sessions = Array.isArray(p.sessions) ? p.sessions : [];
+      const latestSessionDate = sessions.reduce((best, s) => {
+        const dk = normDate(s && (s.date || s.createTime));
+        return dk && dk > best ? dk : best;
+      }, '');
+      const refDate = latestSessionDate || normDate(p.startDate || p.createTime);
+      const silentDays = diffDaysFromToday(refDate);
+      if (silentDays !== null && silentDays >= 10) {
+        inactiveStudents.push({
+          projectId: p.id,
+          clientName: p.clientName || '学员',
+          serviceType: p.serviceType || '陪跑全案',
+          step: Number(p.currentStep) || 1,
+          silentDays
+        });
+      }
+
+      const step = Number(p.currentStep) || 1;
+      const endDk = normDate(p.endDate || p.expireDate);
+      const daysToEnd = endDk ? -diffDaysFromToday(endDk) : null;
+      if (step >= 4 || (daysToEnd !== null && daysToEnd <= 30 && daysToEnd >= -7)) {
+        renewalWindowStudents.push({
+          projectId: p.id,
+          clientName: p.clientName || '学员',
+          serviceType: p.serviceType || '陪跑全案',
+          step,
+          daysToEnd,
+          paidAmount: Number(p.paidAmount) || 0
+        });
+      }
+    });
+    inactiveStudents.sort((a, b) => b.silentDays - a.silentDays);
+    renewalWindowStudents.sort((a, b) => (b.step - a.step) || (b.paidAmount - a.paidAmount));
+
+    const avgRating = ratings.length ? (ratings.reduce((s, x) => s + x, 0) / ratings.length).toFixed(1) : '5.0';
+    const goodRate = ratings.length ? Math.round((ratings.filter(r => r >= 4).length / ratings.length) * 100) : 100;
+    const approvedCases = cases.filter(c => c && c.status === 'approved').length;
+
+    // 4. 产品营收贡献排行
+    const productStatMap = new Map();
+    products.forEach(pr => {
+      if (pr && pr.name) productStatMap.set(pr.name, { name: pr.name, studentCount: 0, revenue: 0 });
+    });
+    const addProductStat = (name, studentDelta, revDelta) => {
+      const key = String(name || '定制陪跑全案').trim();
+      if (!productStatMap.has(key)) productStatMap.set(key, { name: key, studentCount: 0, revenue: 0 });
+      const row = productStatMap.get(key);
+      row.studentCount += studentDelta;
+      row.revenue += revDelta;
+    };
+    projects.forEach(p => {
+      const pname = p.productName || p.serviceType || '定制陪跑全案';
+      const rev = hasOrderRecords ? 0 : Math.max(0, Number(p.paidAmount) || 0);
+      addProductStat(pname, 1, rev);
+    });
+    if (hasOrderRecords) {
+      nonCancelledOrders.forEach(o => {
+        const paid = Math.max(0, Number(o.paidAmount !== undefined ? o.paidAmount : o.amount) || 0);
+        const ref = Math.max(0, Number(o.refundAmount) || 0);
+        const netPaid = Math.max(0, paid - ref);
+        addProductStat(o.productName || o.serviceName || '定制陪跑全案', o.projectId ? 0 : 1, netPaid);
+      });
+    }
+    const productRanking = Array.from(productStatMap.values())
+      .filter(x => x.studentCount > 0 || x.revenue > 0)
+      .sort((a, b) => (b.revenue - a.revenue) || (b.studentCount - a.studentCount))
+      .slice(0, 6);
+    const maxProductRev = Math.max(1, ...productRanking.map(x => x.revenue));
+
+    // 5. 渠道与引流品排行
+    const channelItems = [];
+    dispatchLinks.forEach(lk => {
+      if (!lk) return;
+      const leadsFromLink = leadSubs.filter(s => s && lk.code && String(s.linkCode || '').toUpperCase() === String(lk.code).toUpperCase()).length;
+      channelItems.push({
+        kind: '推广链接',
+        name: lk.title || lk.channel || lk.code || '推广链接',
+        views: Number(lk.clickCount || lk.visitCount) || 0,
+        leads: Math.max(Number(lk.leadCount) || 0, leadsFromLink)
+      });
+    });
+    leadMagnets.forEach(lm => {
+      if (!lm) return;
+      const leadsFromLm = leadSubs.filter(s => s && s.leadMagnetId === lm.id).length;
+      channelItems.push({
+        kind: lm.type === 'survey' ? '问卷' : (lm.type === 'evaluation' ? '测评' : '引流课'),
+        name: lm.title || '引流品',
+        views: Number(lm.viewCount) || 0,
+        leads: Math.max(Number(lm.submitCount) || 0, leadsFromLm)
+      });
+    });
+    channelItems.sort((a, b) => (b.leads - a.leads) || (b.views - a.views));
+    const topChannels = channelItems.slice(0, 6);
+
+    // 趋势图数据（90天按周聚合）
+    const rawTrend = dateKeys.map(k => bucketMap.get(k));
+    const chartPoints = (() => {
+      if (days <= 30) {
+        return rawTrend.map(pt => ({ label: pt.date.slice(5), fullDate: pt.date, revenue: pt.revenue, newProjects: pt.newProjects, leads: pt.leads }));
+      }
+      const grouped = [];
+      for (let i = 0; i < rawTrend.length; i += 7) {
+        const sl = rawTrend.slice(i, i + 7);
+        if (!sl.length) continue;
+        grouped.push({
+          label: sl[0].date.slice(5),
+          fullDate: `${sl[0].date} ~ ${sl[sl.length - 1].date}`,
+          revenue: sl.reduce((s, x) => s + x.revenue, 0),
+          newProjects: sl.reduce((s, x) => s + x.newProjects, 0),
+          leads: sl.reduce((s, x) => s + x.leads, 0)
+        });
+      }
+      return grouped;
+    })();
+    const metricMetaMap = {
+      revenue: { label: '实收营收趋势', color: '#8d6238', fmt: v => formatMonitorMoney(v), total: periodPaidRevenue },
+      newProjects: { label: '新增学员趋势', color: '#2b6cb0', fmt: v => `${v} 人`, total: periodNewProjects },
+      leads: { label: '新增留资线索', color: '#2f855a', fmt: v => `${v} 条`, total: periodLeads }
+    };
+    const activeMetric = metricMetaMap[metric] || metricMetaMap.revenue;
+    const maxChartVal = Math.max(1, ...chartPoints.map(p => Number(p[metric]) || 0));
+
+    const storageBadgeText = storageUsage
+      ? `存储 ${formatMonitorBytes(storageUsage.usedBytes)} / ${formatMonitorBytes(storageUsage.quotaBytes)}`
+      : '';
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h3 style="font-size:16px;margin-bottom:2px;">📊 ${escapeHtml(tenant.studioName || '工作室')} · 经营看板</h3>
+          <div style="font-size:12px;color:#7a6f64;">一屏掌握营收现金流、待收尾款、学员掉队预警、结营续费窗口与获客转化效果</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${storageBadgeText ? `<span style="padding:5px 10px;border-radius:8px;border:1px solid #e7dfd2;background:#faf7f1;font-size:12px;color:#4a3f35;font-weight:600;cursor:pointer;" id="btnDashStorage">${storageBadgeText}</span>` : ''}
+          <div style="display:inline-flex;border:1px solid #e7dfd2;border-radius:8px;overflow:hidden;background:#faf7f1;">
+            ${[7, 30, 90].map(d => `
+              <button type="button" class="js-sd-days" data-days="${d}" style="border:none;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;${days === d ? 'background:#241e1a;color:#fff;' : 'background:transparent;color:#5c5147;'}">近 ${d} 天</button>
+            `).join('')}
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btnDashRefresh">↻ 刷新</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <div class="kpi-label">近 ${days} 天实收 / 累计实收净额</div>
+          <div class="kpi-val">${formatMonitorMoney(periodPaidRevenue)}</div>
+          <div class="kpi-sub">累计实收 ${formatMonitorMoney(totalPaidRevenue)}（${hasOrderRecords ? '订单净实收' : '按学员档案统计'}）${unpaidBalanceTotal > 0 ? ` · <span style="color:#b83227;font-weight:600;">待收尾款 ${formatMonitorMoney(unpaidBalanceTotal)}</span>` : ' · 无待收尾款'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">获客访客 / 线索转化</div>
+          <div class="kpi-val">${totalLeadsCount} <span style="font-size:13px;font-weight:500;color:#7a6f64;">条线索</span></div>
+          <div class="kpi-sub">访客 ${totalVisitors} 人（${totalViews} 次浏览）· 留资成单率 ${leadConvRate}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">在营学员 / 今日待办</div>
+          <div class="kpi-val">${activeProjects.length} <span style="font-size:13px;font-weight:500;color:#7a6f64;">人</span></div>
+          <div class="kpi-sub">近 ${days} 天新增 ${periodNewProjects} 人 · <span style="color:${pendingFeedbackItems.length > 0 ? '#b83227' : '#2f855a'};font-weight:600;">${pendingFeedbackItems.length} 项待处理反馈/作业</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">学员口碑与好评率</div>
+          <div class="kpi-val">${avgRating} <span style="font-size:13px;font-weight:500;color:#7a6f64;">/ 5.0</span></div>
+          <div class="kpi-sub">好评率 ${goodRate}%（${ratings.length} 条评价）· 已沉淀 ${approvedCases} 篇公开案例</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:16px;">
+        <div class="card" style="margin-bottom:0;border:${unpaidItems.length ? '1.5px solid #e7c28a' : '1px solid #efe7db'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:14.5px;display:flex;align-items:center;gap:6px;">
+              <span>💰 待收尾款清单</span>
+              ${unpaidItems.length ? `<span class="badge badge-pending">${unpaidItems.length} 笔 · ${formatMonitorMoney(unpaidBalanceTotal)}</span>` : '<span class="badge badge-done">已清账</span>'}
+            </h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="svc_orders" style="padding:3px 9px;font-size:11.5px;">去订单管理 ›</button>
+          </div>
+          ${unpaidItems.length === 0 ? '<div style="font-size:12.5px;color:#8c7f72;padding:18px 0;text-align:center;">暂无待收尾款或分期未结订单。</div>' : `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${unpaidItems.slice(0, 5).map(u => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#faf7f1;border-radius:8px;border:1px solid #eee5d8;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:700;color:#241e1a;">${escapeHtml(u.name)}</div>
+                    <div style="font-size:11.5px;color:#7a6f64;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.productName)}</div>
+                  </div>
+                  <div style="text-align:right;flex-shrink:0;">
+                    <div style="font-size:13px;font-weight:700;color:#b83227;">待收 ${formatMonitorMoney(u.oweAmount)}</div>
+                    <div style="font-size:11px;color:#9a8f84;">${escapeHtml(u.createTime || '')}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="card" style="margin-bottom:0;border:${pendingFeedbackItems.length ? '1.5px solid #e7b59a' : '1px solid #efe7db'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:14.5px;display:flex;align-items:center;gap:6px;">
+              <span>🔔 待回复反馈 & 待批改作业</span>
+              ${pendingFeedbackItems.length ? `<span class="badge badge-red">${pendingFeedbackItems.length} 项待办</span>` : '<span class="badge badge-done">已清零</span>'}
+            </h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="cockpit" style="padding:3px 9px;font-size:11.5px;">去驾驶舱 ›</button>
+          </div>
+          ${pendingFeedbackItems.length === 0 ? '<div style="font-size:12.5px;color:#8c7f72;padding:18px 0;text-align:center;">今日学员反馈和作业已全部处理完毕。</div>' : `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${pendingFeedbackItems.slice(0, 5).map(item => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#faf7f1;border-radius:8px;border:1px solid #eee5d8;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:700;color:#241e1a;">
+                      <span class="badge ${item.kind === 'homework' ? 'badge-gold' : 'badge-pending'}" style="font-size:10px;margin-right:4px;">${item.kind === 'homework' ? '作业' : '反馈'}</span>
+                      ${escapeHtml(item.clientName)} · ${escapeHtml(item.title)}
+                    </div>
+                    <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.sub)}</div>
+                  </div>
+                  ${item.projectId ? `<button type="button" class="btn btn-primary btn-sm js-sd-cockpit" data-pid="${escapeHtml(item.projectId)}" style="padding:3px 8px;font-size:11.5px;">去处理</button>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="card" style="margin-bottom:0;border:${inactiveStudents.length ? '1.5px solid #e7b59a' : '1px solid #efe7db'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:14.5px;display:flex;align-items:center;gap:6px;">
+              <span>⚠️ 掉队 / 沉默学员预警（≥10天无辅导）</span>
+              ${inactiveStudents.length ? `<span class="badge badge-red">${inactiveStudents.length} 人</span>` : '<span class="badge badge-done">全员跟进中</span>'}
+            </h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="svc_management" style="padding:3px 9px;font-size:11.5px;">服务管理 ›</button>
+          </div>
+          ${inactiveStudents.length === 0 ? '<div style="font-size:12.5px;color:#8c7f72;padding:18px 0;text-align:center;">所有在营学员近 10 天内均有辅导跟进记录。</div>' : `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${inactiveStudents.slice(0, 5).map(st => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#fff8f6;border-radius:8px;border:1px solid #f2dcd5;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:700;color:#241e1a;">${escapeHtml(st.clientName)} <span style="font-size:11px;font-weight:500;color:#8c7f72;">· 第 ${st.step} 阶段</span></div>
+                    <div style="font-size:11.5px;color:#a93b33;">已 ${st.silentDays} 天未记录辅导 · ${escapeHtml(st.serviceType)}</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm js-sd-cockpit" data-pid="${escapeHtml(st.projectId)}" style="padding:3px 8px;font-size:11.5px;">立即跟进</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="card" style="margin-bottom:0;border:${renewalWindowStudents.length ? '1.5px solid #cde2d3' : '1px solid #efe7db'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="font-size:14.5px;display:flex;align-items:center;gap:6px;">
+              <span>🌟 即将结营 / 续费升单黄金窗口</span>
+              ${renewalWindowStudents.length ? `<span class="badge badge-done">${renewalWindowStudents.length} 人可促续费</span>` : '<span class="badge badge-gold">暂无</span>'}
+            </h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="svc_management" style="padding:3px 9px;font-size:11.5px;">查看全部 ›</button>
+          </div>
+          ${renewalWindowStudents.length === 0 ? '<div style="font-size:12.5px;color:#8c7f72;padding:18px 0;text-align:center;">暂无处于第 4-5 阶段或 30 天内结营的学员。</div>' : `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${renewalWindowStudents.slice(0, 5).map(st => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#f7fbf8;border-radius:8px;border:1px solid #d9eadf;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:700;color:#241e1a;">${escapeHtml(st.clientName)} <span class="badge badge-done" style="font-size:10px;margin-left:4px;">第 ${st.step} 阶段</span></div>
+                    <div style="font-size:11.5px;color:#5c6b61;">${escapeHtml(st.serviceType)} · 已消费 ${formatMonitorMoney(st.paidAmount)}${st.daysToEnd !== null ? ` · 距结营 ${st.daysToEnd} 天` : ''}</div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm js-sd-cockpit" data-pid="${escapeHtml(st.projectId)}" style="padding:3px 8px;font-size:11.5px;">生成战报/续费</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <h3 style="font-size:15px;">📈 工作室经营趋势（近 ${days} 天${days > 30 ? ' · 按周汇总' : ''}）</h3>
+            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">当前指标：<strong>${activeMetric.label}</strong> · 周期合计 <strong>${activeMetric.fmt(activeMetric.total)}</strong></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${Object.keys(metricMetaMap).map(k => `
+              <button type="button" class="btn btn-sm js-sd-metric ${metric === k ? 'btn-primary' : 'btn-outline'}" data-metric="${k}">${metricMetaMap[k].label}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:12px;padding:16px 14px 10px;">
+          <div style="display:flex;align-items:flex-end;gap:${chartPoints.length > 20 ? '4px' : '8px'};height:176px;padding-top:20px;border-bottom:1px solid #e2d8c9;">
+            ${chartPoints.map(pt => {
+              const val = Number(pt[metric]) || 0;
+              const hPct = val > 0 ? Math.max(5, Math.round((val / maxChartVal) * 100)) : 0;
+              const tip = `${pt.fullDate} · ${activeMetric.label}: ${activeMetric.fmt(val)}`;
+              return `
+                <div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;" title="${escapeHtml(tip)}">
+                  ${val > 0 && chartPoints.length <= 15 ? `<div style="font-size:10px;color:#5c5147;margin-bottom:3px;white-space:nowrap;">${metric === 'revenue' ? (val >= 10000 ? `${(val / 10000).toFixed(1)}w` : Math.round(val)) : val}</div>` : ''}
+                  <div style="width:100%;max-width:34px;height:${hPct}%;background:${val > 0 ? activeMetric.color : '#ece4d7'};border-radius:5px 5px 0 0;min-height:${val > 0 ? '4px' : '2px'};"></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div style="display:flex;gap:${chartPoints.length > 20 ? '4px' : '8px'};margin-top:6px;">
+            ${chartPoints.map((pt, idx) => {
+              const showLabel = chartPoints.length <= 14 || idx === 0 || idx === chartPoints.length - 1 || idx % Math.ceil(chartPoints.length / 8) === 0;
+              return `<div style="flex:1;min-width:0;text-align:center;font-size:10.5px;color:#8c7f72;white-space:nowrap;overflow:hidden;">${showLabel ? escapeHtml(pt.label) : ''}</div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
+        <div class="card" style="margin-bottom:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="font-size:15px;">📦 产品营收与在营贡献排行</h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="svc_products" style="padding:3px 9px;font-size:11.5px;">产品管理 ›</button>
+          </div>
+          ${productRanking.length === 0 ? '<div style="text-align:center;color:#999;padding:24px;font-size:12.5px;">暂无产品成交记录</div>' : `
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              ${productRanking.map((pr, idx) => {
+                const pct = Math.max(4, Math.round((pr.revenue / maxProductRev) * 100));
+                return `
+                  <div>
+                    <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+                      <span><strong style="color:#8d6238;margin-right:4px;">#${idx + 1}</strong><strong>${escapeHtml(pr.name)}</strong> <span style="color:#8c7f72;">(${pr.studentCount} 人)</span></span>
+                      <strong>${formatMonitorMoney(pr.revenue)}</strong>
+                    </div>
+                    <div style="width:100%;height:7px;background:#eadfce;border-radius:999px;overflow:hidden;">
+                      <div style="width:${pct}%;height:100%;background:#8d6238;border-radius:999px;"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="font-size:15px;">📡 渠道与引流品获客排行</h3>
+            <button type="button" class="btn btn-outline btn-sm js-sd-go" data-view="radar" style="padding:3px 9px;font-size:11.5px;">获客雷达 ›</button>
+          </div>
+          ${topChannels.length === 0 ? '<div style="text-align:center;color:#999;padding:24px;font-size:12.5px;">暂无推广链接或引流品数据，可前往「获客」模块创建</div>' : `
+            <table class="data-table">
+              <thead><tr><th>类型</th><th>渠道 / 引流品名称</th><th>浏览/点击</th><th>留资线索</th></tr></thead>
+              <tbody>
+                ${topChannels.map(ch => `
+                  <tr>
+                    <td><span class="badge badge-gold">${escapeHtml(ch.kind)}</span></td>
+                    <td style="font-weight:600;">${escapeHtml(ch.name)}</td>
+                    <td style="font-size:12.5px;">${ch.views}</td>
+                    <td><strong style="color:#2f855a;">${ch.leads} 条</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `}
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('.js-sd-days').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.studioDashDays = Number(btn.dataset.days) || 30;
+        renderStudioDashboardView(container);
+      });
+    });
+    const refreshBtn = document.getElementById('btnDashRefresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        await refreshCurrentPortal(true);
+        showToast('经营数据已刷新');
+      });
+    }
+    const storageBtn = document.getElementById('btnDashStorage');
+    if (storageBtn) {
+      storageBtn.addEventListener('click', () => {
+        state.studioModule = 'service';
+        state.view = 'svc_library';
+        renderShell();
+      });
+    }
+    container.querySelectorAll('.js-sd-metric').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.studioDashMetric = btn.dataset.metric || 'revenue';
+        renderStudioDashboardView(container);
+      });
+    });
+    container.querySelectorAll('.js-sd-go').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetView = btn.dataset.view;
+        if (!targetView) return;
+        state.view = targetView;
+        renderShell();
+      });
+    });
+    container.querySelectorAll('.js-sd-cockpit').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.pid) state.selectedProjectId = btn.dataset.pid;
+        state.studioModule = 'service';
+        state.view = 'cockpit';
+        renderShell();
+      });
+    });
   }
 
   async function renderPlatformInvites(container) {
@@ -3032,7 +4050,7 @@
   function renderStudioTrialBanner(container) {
     const existing = document.getElementById('studioTrialBanner');
     const existingChip = document.getElementById('topbarStudioExpire');
-    const isPlatformOnlyView = ['platform_overview', 'platform_invites', 'platform_templates'].includes(state.view);
+    const isPlatformOnlyView = ['platform_overview', 'platform_monitor', 'platform_invites', 'platform_templates'].includes(state.view);
     const tenant = state.studioData && state.studioData.tenant;
     if (isPlatformOnlyView || !tenant) {
       if (existing) existing.remove();
