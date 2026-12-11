@@ -517,6 +517,21 @@
           <textarea class="ld-homework-textarea" placeholder="请输入您的实操思考、数据或执行结果，提交后导师将在后台审阅..." value="{{homeworkInput}}" bindinput="onHomeworkInput"></textarea>
           <view class="ld-full-btn primary" bindtap="submitNodeHomework">{{homeworkSubmitting ? '正在提交...' : '提交作业打卡'}}</view>
         </view>
+        <view class="ld-hw-history-box" wx:if="{{nodeHomeworks.length > 0}}">
+          <text class="ld-dir-title">📋 我的提交与导师点评 ({{nodeHomeworks.length}})</text>
+          <view class="ld-hw-record" wx:for="{{nodeHomeworks}}" wx:key="id">
+            <view class="ld-hw-rec-top">
+              <text class="ld-hw-rec-time">{{item.createTime}}</text>
+              <text class="ld-hw-rec-status {{item.status === 'reviewed' ? 'done' : (item.status === 'returned' ? 'ret' : 'wait')}}">{{item.status === 'reviewed' ? '已通过点评' : (item.status === 'returned' ? '需修改补充' : '待导师批改')}}</text>
+            </view>
+            <text class="ld-hw-rec-body">{{item.content}}</text>
+            <view class="ld-hw-review-box" wx:if="{{item.status === 'reviewed' || item.status === 'returned' || item.reviewComment}}">
+              <text class="ld-hw-review-head">👨‍🏫 {{item.reviewedBy || '导师'}}点评{{item.reviewRating > 0 ? (' · ' + item.reviewRating + '星') : ''}}</text>
+              <text class="ld-hw-review-txt">{{item.reviewComment || (item.status === 'reviewed' ? '已阅通过！' : '请按导师要求补充后重新提交。')}}</text>
+              <text class="ld-hw-review-time" wx:if="{{item.reviewTime}}">{{item.reviewTime}}</text>
+            </view>
+          </view>
+        </view>
       </scroll-view>
     </view>
   </view>

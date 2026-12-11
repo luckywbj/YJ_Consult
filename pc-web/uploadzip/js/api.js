@@ -426,6 +426,8 @@
       circles: buildSeedCircles(),
       leadMagnets: buildSeedLeadMagnets(),
       dispatchLinks: buildSeedDispatchLinks(),
+      homeworks: buildSeedHomeworks(),
+      leadSubmissions: buildSeedLeadSubmissions(),
       cases: buildSeedCases(),
       orders: buildSeedOrders()
     };
@@ -714,6 +716,76 @@
     ];
   }
 
+  function buildSeedHomeworks() {
+    return [
+      {
+        id: 'HWK-SEED-01',
+        tenantId: 'tenant_yanjie',
+        productId: 'PROD-YJ-01',
+        productName: '引流课',
+        stageTitle: '阶段一：商业重构底层认知',
+        nodeId: 'NOD-YJ-1',
+        nodeTitle: '1.1 为什么所有行业都值得用奢侈品思维重做',
+        authorName: '王总',
+        authorPhone: '13911112222',
+        content: '我们是本地高端皮肤管理中心，目前梳理出三类高净值客群：产后宝妈、企业高管太太、高频医美转化客。',
+        status: 'submitted',
+        reviewComment: '',
+        reviewRating: 0,
+        reviewedBy: '',
+        reviewTime: '',
+        createTime: '2026-12-10 14:20'
+      },
+      {
+        id: 'HWK-SEED-02',
+        tenantId: 'tenant_yanjie',
+        productId: 'PROD-YJ-02',
+        productName: '高客单商业操盘全案',
+        stageTitle: '阶段一：商业顶层设计与产品阶梯',
+        nodeId: 'NOD-YJ-201',
+        nodeTitle: '01 资质初筛与业务底盘穿透审计',
+        authorName: '李总',
+        authorPhone: '13888888899',
+        content: '近6个月总营收248万，其中老客复购占62%，但高客单黑卡占比仅11%。',
+        status: 'reviewed',
+        reviewComment: '复购底盘很稳！下一步把 9.8 万黑卡从年度护理升级成“形象+全年皮肤私董管家”，主推给前 20% 储值老客。',
+        reviewRating: 5,
+        reviewedBy: '岩姐',
+        reviewTime: '2026-12-09 18:10',
+        createTime: '2026-12-09 11:30'
+      }
+    ];
+  }
+
+  function buildSeedLeadSubmissions() {
+    return [
+      {
+        id: 'SUB-SEED-01',
+        tenantId: 'tenant_yanjie',
+        leadMagnetId: 'LM-YJ-E1',
+        leadMagnetTitle: '你的私域客单价溢价潜力测评',
+        kind: 'evaluation',
+        linkCode: 'LNK9B34',
+        linkName: '小红书-客单溢价测评投放',
+        channelPlatform: '小红书',
+        channelOperator: '岩姐本尊',
+        name: '陈女士',
+        phone: '13900001234',
+        wechat: 'chen_vip88',
+        answers: [
+          { questionId: 'Q-E1', title: '老客户年度复购占比是否超过 35%？', type: '单选', value: '35%-50%' },
+          { questionId: 'Q-E2', title: '团队是否有明确的 3 阶以上产品价目表？', type: '单选', value: '只有1-2个主力品' },
+          { questionId: 'Q-E3', title: '创始人是否能稳定输出行业观点或私域内容？', type: '单选', value: '每周稳定输出' }
+        ],
+        score: 76,
+        level: '转型跃迁关键期',
+        summary: '您已跑通初步获客与基础服务验证，当前最关键的破局点是重构高定产品矩阵与可复制交付 SOP。',
+        advice: '专属评分基准：80-100分：极高溢价潜力；60-79分：具备升单基础。',
+        createTime: '2026-12-10 16:45'
+      }
+    ];
+  }
+
   function buildSeedLeadMagnets() {
     return [
       {
@@ -915,6 +987,8 @@
     if (!Array.isArray(db.circles)) { db.circles = buildSeedCircles(); dirty = true; }
     if (!Array.isArray(db.leadMagnets)) { db.leadMagnets = buildSeedLeadMagnets(); dirty = true; }
     if (!Array.isArray(db.dispatchLinks)) { db.dispatchLinks = buildSeedDispatchLinks(); dirty = true; }
+    if (!Array.isArray(db.homeworks)) { db.homeworks = buildSeedHomeworks(); dirty = true; }
+    if (!Array.isArray(db.leadSubmissions)) { db.leadSubmissions = buildSeedLeadSubmissions(); dirty = true; }
     if (!Array.isArray(db.cases)) { db.cases = buildSeedCases(); dirty = true; }
     if (!Array.isArray(db.orders)) { db.orders = buildSeedOrders(); dirty = true; }
     (db.tenants || []).forEach(t => {
@@ -1407,6 +1481,8 @@
     db.circles = (db.circles || []).filter(x => x.tenantId !== tenantId);
     db.leadMagnets = (db.leadMagnets || []).filter(x => x.tenantId !== tenantId);
     db.dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId !== tenantId);
+    db.homeworks = (db.homeworks || []).filter(x => x.tenantId !== tenantId);
+    db.leadSubmissions = (db.leadSubmissions || []).filter(x => x.tenantId !== tenantId);
     db.cases = (db.cases || []).filter(x => x.tenantId !== tenantId);
     db.upgradeOrders = (db.upgradeOrders || []).filter(x => x.tenantId !== tenantId);
     saveDemoDb(db);
@@ -1446,6 +1522,8 @@
     const circles = (db.circles || []).filter(x => x.tenantId === tid);
     const leadMagnets = (db.leadMagnets || []).filter(x => x.tenantId === tid);
     const dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId === tid);
+    const homeworks = (db.homeworks || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+    const leadSubmissions = (db.leadSubmissions || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
     const cases = (db.cases || []).filter(x => x.tenantId === tid);
     const orders = (db.orders || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
     const defaultSite = buildDefaultSiteConfig(tenant);
@@ -1472,6 +1550,8 @@
       circles,
       leadMagnets,
       dispatchLinks,
+      homeworks,
+      leadSubmissions,
       cases,
       orders
     };
@@ -2304,6 +2384,59 @@
     return `${base}/?t=${encodeURIComponent(String(tenantId || ''))}&l=${encodeURIComponent(String(code || ''))}`;
   }
 
+  function buildMiniProgramDispatchPath(tenantId, code) {
+    return `/pages/lead/lead?code=${encodeURIComponent(String(code || ''))}&tenantId=${encodeURIComponent(String(tenantId || ''))}`;
+  }
+
+  function buildLeadMagnetMpPath(tenantId, id) {
+    return `/pages/lead/lead?id=${encodeURIComponent(String(id || ''))}&tenantId=${encodeURIComponent(String(tenantId || ''))}`;
+  }
+
+  async function reviewHomework(targetTenantId, op = 'review', payload = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcReviewHomework', { targetTenantId, op, ...payload });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    const list = Array.isArray(db.homeworks) ? db.homeworks : (db.homeworks = []);
+    const idx = list.findIndex(x => x.id === payload.id && x.tenantId === tid);
+    if (idx < 0) throw new Error('作业记录不存在');
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除作业记录');
+      list.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    const cur = list[idx];
+    const sess = getSession();
+    const updated = {
+      ...cur,
+      status: ['reviewed', 'returned', 'submitted'].includes(payload.status) ? payload.status : 'reviewed',
+      reviewComment: String(payload.reviewComment !== undefined ? payload.reviewComment : (cur.reviewComment || '')).trim(),
+      reviewRating: Number.isFinite(Number(payload.reviewRating)) ? Math.max(0, Math.min(5, Math.round(Number(payload.reviewRating)))) : (Number(cur.reviewRating) || 0),
+      reviewedBy: (sess && sess.user && sess.user.name) || '导师',
+      reviewTime: nowStr()
+    };
+    list[idx] = updated;
+    saveDemoDb(db);
+    return { ok: true, homework: updated };
+  }
+
+  async function listLeadSubmissions(targetTenantId, filter = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcListLeadSubmissions', { targetTenantId, ...filter });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    const list = (db.leadSubmissions || []).filter(s => {
+      if (!s || s.tenantId !== tid) return false;
+      if (filter.leadMagnetId && s.leadMagnetId !== filter.leadMagnetId) return false;
+      if (filter.linkCode && String(s.linkCode || '').toUpperCase() !== String(filter.linkCode).toUpperCase()) return false;
+      return true;
+    }).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+    return { ok: true, submissions: list };
+  }
+
   async function manageStudioStaff(targetTenantId, op, payload = {}) {
     if (getMode() === 'cloud') return await callCloudHttp('pcManageStudioStaff', { targetTenantId, op, ...payload });
     const tid = resolveEffectiveDemoTenantId(targetTenantId);
@@ -2409,6 +2542,7 @@
       return await callCloudHttp('pcGenerateWxacode', {
         targetTenantId: tid,
         tenantId: tid,
+        scene: options.scene ? String(options.scene).trim().slice(0, 32) : '',
         page,
         envVersion,
         width
@@ -2764,6 +2898,8 @@
     addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
     uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
+    buildMiniProgramDispatchPath, buildLeadMagnetMpPath,
+    reviewHomework, listLeadSubmissions,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
     saveSiteConfig, manageProduct, manageOrder, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
   };

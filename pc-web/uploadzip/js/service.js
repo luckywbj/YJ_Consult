@@ -84,7 +84,11 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" id="btnViewHomework">📝 查看作业与待回评价</button>
+            ${(() => {
+              const hwList = state.studioData.homeworks || [];
+              const pendingHw = hwList.filter(h => !h.status || h.status === 'submitted').length;
+              return `<button type="button" class="btn btn-outline btn-sm" id="btnViewHomework">📝 作业批改与待回评价${pendingHw > 0 ? ` <span class="badge badge-red" style="margin-left:4px;">${pendingHw}</span>` : ''}</button>`;
+            })()}
             <button type="button" class="btn btn-outline btn-sm" id="btnRefreshSvcMgmt">🔄 刷新</button>
           </div>
         </div>
@@ -222,24 +226,92 @@
     }));
   }
 
-  function openHomeworkOverviewModal(projects, ctx) {
-    const { state, escapeHtml, openModal, closeModal } = ctx;
-    const rows = [];
+  function openHomeworkOverviewModal(projects, ctx, initialFilterProductId = '') {
+    const { state, API, escapeHtml, openModal, closeModal, showToast } = ctx;
+    const tid = ctx.getActiveTenantId();
+    const projectRows = [];
     projects.forEach(p => {
       (p.sessions || []).forEach(ses => {
         if ((ses.clientFeedback || ses.clientRating > 0) && !ses.consultantReply) {
-          rows.push({ proj: p, kind: '评价待回复', detail: `第 ${ses.sessionNo} 次「${ses.title}」：${ses.clientFeedback || (ses.clientRating + '星评价')}` });
+          projectRows.push({ proj: p, kind: '评价待回复', detail: `第 ${ses.sessionNo} 次「${ses.title}」：${ses.clientFeedback || (ses.clientRating + '星评价')}` });
         }
         (ses.actionItems || []).forEach(act => {
-          if (!act.done) rows.push({ proj: p, kind: '课后作业未完成', detail: `${ses.title} · ${act.text}` });
+          if (!act.done) projectRows.push({ proj: p, kind: '课后作业未完成', detail: `${ses.title} · ${act.text}` });
         });
       });
     });
-    openModal(
-      `查看作业与待响应事项 (${rows.length})`,
-      rows.length === 0
-        ? '<div style="text-align:center;color:#7a6f64;padding:24px;">当前筛选学员全部作业与评价已处理完毕 ✅</div>'
-        : `<div style="max-height:380px;overflow-y:auto;">${rows.map(r => `
+
+    let activeTab = ((state.studioData.homeworks || []).length > 0 || initialFilterProductId) ? 'nodes' : 'projects';
+    let hwStatusFilter = 'all';
+    const hwProdFilter = String(initialFilterProductId || '').trim();
+
+    function renderModalContent() {
+      const allHws = (state.studioData.homeworks || []).filter(h => !hwProdFilter || h.productId === hwProdFilter);
+      const pendingCount = allHws.filter(h => !h.status || h.status === 'submitted').length;
+      const doneCount = allHws.filter(h => h.status === 'reviewed' || h.status === 'returned').length;
+      const shownHws = allHws.filter(h => {
+        if (hwStatusFilter === 'pending') return !h.status || h.status === 'submitted';
+        if (hwStatusFilter === 'done') return h.status === 'reviewed' || h.status === 'returned';
+        return true;
+      });
+
+      const statusBadge = st => {
+        if (st === 'reviewed') return '<span class="badge badge-done">已通过</span>';
+        if (st === 'returned') return '<span class="badge badge-red">需修改</span>';
+        return '<span class="badge badge-progress">待批改</span>';
+      };
+
+      const nodesHtml = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm ${hwStatusFilter === 'all' ? 'btn-primary' : 'btn-outline'} js-hw-filter" data-f="all">全部 (${allHws.length})</button>
+            <button type="button" class="btn btn-sm ${hwStatusFilter === 'pending' ? 'btn-primary' : 'btn-outline'} js-hw-filter" data-f="pending">待批改 (${pendingCount})</button>
+            <button type="button" class="btn btn-sm ${hwStatusFilter === 'done' ? 'btn-primary' : 'btn-outline'} js-hw-filter" data-f="done">已批改 (${doneCount})</button>
+          </div>
+          ${hwProdFilter ? '<span style="font-size:12px;color:#8d6238;font-weight:600;">已按当前课程筛选</span>' : ''}
+        </div>
+        <div style="max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+          ${shownHws.length === 0
+            ? '<div style="text-align:center;color:#7a6f64;padding:28px;">暂无课程节点作业打卡记录</div>'
+            : shownHws.map(h => `
+              <div style="border:1px solid #e7dfd2;border-radius:10px;padding:12px;background:#faf7f1;" data-hwid="${escapeHtml(h.id)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <div style="font-size:13px;font-weight:700;color:#241e1a;">
+                    ${escapeHtml(h.authorName || '学员')}
+                    ${h.authorPhone ? `<span style="font-weight:400;color:#7a6f64;font-size:12px;margin-left:6px;">${escapeHtml(h.authorPhone)}</span>` : ''}
+                    <span style="margin-left:8px;">${statusBadge(h.status)}</span>
+                  </div>
+                  <div style="font-size:11.5px;color:#8c8278;">${escapeHtml(h.createTime || '')}</div>
+                </div>
+                <div style="font-size:12px;color:#8d6238;font-weight:600;margin-bottom:6px;">
+                  ${escapeHtml(h.productName || '课程')} · ${escapeHtml(h.stageTitle ? `${h.stageTitle} / ` : '')}${escapeHtml(h.nodeTitle || h.nodeId)}
+                </div>
+                <div style="background:#fff;border:1px solid #efe7db;border-radius:8px;padding:9px 10px;font-size:12.5px;color:#2e2722;line-height:1.6;margin-bottom:9px;white-space:pre-wrap;">${escapeHtml(h.content || '')}</div>
+                <div style="display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:start;">
+                  <select class="form-control js-hw-rating" data-id="${escapeHtml(h.id)}" style="padding:6px 8px;font-size:12px;">
+                    <option value="5" ${Number(h.reviewRating || 5) === 5 ? 'selected' : ''}>⭐⭐⭐⭐⭐ 5分</option>
+                    <option value="4" ${Number(h.reviewRating) === 4 ? 'selected' : ''}>⭐⭐⭐⭐ 4分</option>
+                    <option value="3" ${Number(h.reviewRating) === 3 ? 'selected' : ''}>⭐⭐⭐ 3分</option>
+                    <option value="2" ${Number(h.reviewRating) === 2 ? 'selected' : ''}>⭐⭐ 2分</option>
+                    <option value="1" ${Number(h.reviewRating) === 1 ? 'selected' : ''}>⭐ 1分</option>
+                  </select>
+                  <textarea class="form-control js-hw-comment" data-id="${escapeHtml(h.id)}" placeholder="填写导师批改评语，保存后学员可在小程序「学习-节点详情」中查看..." style="min-height:54px;padding:6px 9px;font-size:12.5px;">${escapeHtml(h.reviewComment || '')}</textarea>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+                  <div style="font-size:11px;color:#7a6f64;">${h.reviewTime ? `上次批改：${escapeHtml(h.reviewedBy || '导师')} · ${escapeHtml(h.reviewTime)}` : '尚未批改'}</div>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-outline btn-sm js-hw-save" data-id="${escapeHtml(h.id)}" data-status="returned">退回修改</button>
+                    <button type="button" class="btn btn-primary btn-sm js-hw-save" data-id="${escapeHtml(h.id)}" data-status="reviewed">通过并发送点评</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+        </div>
+      `;
+
+      const projHtml = projectRows.length === 0
+        ? '<div style="text-align:center;color:#7a6f64;padding:28px;">当前筛选学员全部陪跑评价与行动清单已处理完毕 ✅</div>'
+        : `<div style="max-height:420px;overflow-y:auto;">${projectRows.map(r => `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #f0e8dc;">
               <div>
                 <div style="font-size:13px;font-weight:700;">${escapeHtml(r.proj.name)} <span class="badge ${r.kind === '评价待回复' ? 'badge-red' : 'badge-progress'}" style="margin-left:6px;">${r.kind}</span></div>
@@ -247,17 +319,68 @@
               </div>
               <button type="button" class="btn btn-outline btn-sm js-hw-jump" data-id="${escapeHtml(r.proj.id)}">去处理 ›</button>
             </div>
-          `).join('')}</div>`,
-      '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
-    );
-    document.getElementById('mCancel').addEventListener('click', closeModal);
-    document.querySelectorAll('.js-hw-jump').forEach(b => b.addEventListener('click', () => {
-      closeModal();
-      state.selectedProjectId = b.dataset.id;
-      state.cockpitSubTab = 'sessions';
-      state.view = 'cockpit';
-      ctx.renderShell();
-    }));
+          `).join('')}</div>`;
+
+      openModal(
+        `作业批改与待响应中心`,
+        `
+          <div style="display:flex;gap:8px;border-bottom:1px solid #efe7db;padding-bottom:10px;margin-bottom:12px;">
+            <button type="button" class="btn btn-sm ${activeTab === 'nodes' ? 'btn-primary' : 'btn-outline'} js-hw-tab" data-tab="nodes">📚 课程节点作业批改 (${pendingCount > 0 ? `${pendingCount} 待批` : allHws.length})</button>
+            <button type="button" class="btn btn-sm ${activeTab === 'projects' ? 'btn-primary' : 'btn-outline'} js-hw-tab" data-tab="projects">🤝 陪跑待办与评价 (${projectRows.length})</button>
+          </div>
+          ${activeTab === 'nodes' ? nodesHtml : projHtml}
+        `,
+        '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
+      );
+
+      document.getElementById('mCancel').addEventListener('click', closeModal);
+      document.querySelectorAll('.js-hw-tab').forEach(b => b.addEventListener('click', () => {
+        activeTab = b.dataset.tab;
+        renderModalContent();
+      }));
+      document.querySelectorAll('.js-hw-filter').forEach(b => b.addEventListener('click', () => {
+        hwStatusFilter = b.dataset.f;
+        renderModalContent();
+      }));
+      document.querySelectorAll('.js-hw-jump').forEach(b => b.addEventListener('click', () => {
+        closeModal();
+        state.selectedProjectId = b.dataset.id;
+        state.cockpitSubTab = 'sessions';
+        state.view = 'cockpit';
+        ctx.renderShell();
+      }));
+      document.querySelectorAll('.js-hw-save').forEach(b => b.addEventListener('click', async () => {
+        const hwId = b.dataset.id;
+        const status = b.dataset.status || 'reviewed';
+        const ratingEl = document.querySelector(`.js-hw-rating[data-id="${hwId}"]`);
+        const commentEl = document.querySelector(`.js-hw-comment[data-id="${hwId}"]`);
+        const reviewRating = ratingEl ? Number(ratingEl.value) : 5;
+        const reviewComment = commentEl ? commentEl.value : '';
+        b.disabled = true;
+        try {
+          const res = await API.reviewHomework(tid, 'review', {
+            id: hwId,
+            status,
+            reviewRating,
+            reviewComment
+          });
+          if (res && res.homework) {
+            const list = state.studioData.homeworks || [];
+            const idx = list.findIndex(x => x.id === hwId);
+            if (idx >= 0) list[idx] = res.homework;
+            else list.unshift(res.homework);
+            state.studioData.homeworks = list;
+          }
+          showToast(status === 'returned' ? '已退回修改，评语已同步给学员' : '作业点评已保存，学员可在小程序端查看');
+          renderModalContent();
+        } catch (err) {
+          showToast((err && err.message) || '保存失败');
+          b.disabled = false;
+        }
+      }));
+    }
+
+    renderModalContent();
   }
 
   // ==================== 2. 服务内容：产品管理 ====================
@@ -365,7 +488,11 @@
                       <span class="switch-track"></span>
                       <span>上架</span>
                     </label>
-                    <div style="display:flex;gap:6px;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      ${(() => {
+                        const cnt = (state.studioData.homeworks || []).filter(h => h.productId === p.id).length;
+                        return cnt > 0 ? `<button type="button" class="btn btn-outline btn-sm js-prod-hw" data-id="${escapeHtml(p.id)}">📝 作业 (${cnt})</button>` : '';
+                      })()}
                       <button type="button" class="btn btn-primary btn-sm js-prod-design" data-id="${escapeHtml(p.id)}">进入设计</button>
                       <button type="button" class="btn btn-outline btn-sm js-prod-edit" data-id="${escapeHtml(p.id)}">编辑</button>
                       ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-prod-del" data-id="${escapeHtml(p.id)}">删除</button>` : ''}
@@ -401,6 +528,9 @@
         ctx.renderShell();
         showToast(res.product.status === 'online' ? '产品已上架' : '产品已下架');
       } catch (err) { showToast(err.message); }
+    }));
+    container.querySelectorAll('.js-prod-hw').forEach(btn => btn.addEventListener('click', () => {
+      openHomeworkOverviewModal(state.studioData.projects || [], ctx, btn.dataset.id);
     }));
     container.querySelectorAll('.js-prod-design').forEach(btn => btn.addEventListener('click', () => enterProductDesigner(btn.dataset.id, ctx)));
     container.querySelectorAll('.js-prod-edit').forEach(btn => btn.addEventListener('click', () => {

@@ -23,7 +23,12 @@ Page({
   },
 
   onLoad(options) {
-    const tid = (options && options.tenantId) || (options && options.scene ? decodeURIComponent(options.scene) : '');
+    const rawScene = (options && options.scene) ? decodeURIComponent(options.scene) : '';
+    if (rawScene && (rawScene.startsWith('l=') || rawScene.startsWith('m=') || /^LNK[A-Z0-9]+$/i.test(rawScene))) {
+      wx.redirectTo({ url: `/pages/lead/lead?scene=${encodeURIComponent(rawScene)}` });
+      return;
+    }
+    const tid = (options && options.tenantId) || rawScene;
     const app = typeof getApp === 'function' ? getApp() : null;
     if (tid) {
       if (app && typeof app.recordPendingTenant === 'function') {

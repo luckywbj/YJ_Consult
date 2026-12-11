@@ -16,7 +16,7 @@
       user: null, tenant: null, brandConfig: {}, brochureConfig: null, siteConfig: null, caseTags: [],
       projects: [], staffUsers: [], clientPasswords: {},
       visitorStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 }, visitors: [],
-      products: [], circles: [], leadMagnets: [], dispatchLinks: [], cases: [], orders: []
+      products: [], circles: [], leadMagnets: [], dispatchLinks: [], homeworks: [], leadSubmissions: [], cases: [], orders: []
     },
     boardStepFilter: 0,
     boardSearch: '',
@@ -3782,9 +3782,13 @@
 
   function openPromoPosterModal(opts = {}) {
     const tenant = state.studioData.tenant || {};
+    const tid = getActiveTenantId();
     const brandTitle = opts.brandTitle || tenant.studioName || '果石空间';
     const subtitleText = opts.subtitleText || `邀请您体验【${opts.productTitle || '精选内容'}】`;
     const url = opts.url || '';
+    const mpPath = opts.mpPath || '';
+    const wxacodePage = opts.wxacodePage || 'pages/lead/lead';
+    const wxacodeScene = opts.wxacodeScene || '';
     const footerText = opts.footerText || '';
     openModal(
       opts.modalTitle || `推广海报 · ${opts.productTitle || brandTitle}`,
@@ -3797,8 +3801,22 @@
           <label class="form-label">推广短链（可直接投放到视频号 / 小红书 / 抖音 / 私域社群）</label>
           <input class="form-control" readonly value="${escapeHtml(url)}" />
         </div>
+        ${mpPath ? `
+          <div class="form-group" style="margin-top:10px;">
+            <label class="form-label">微信小程序直达路径（可配入公众号菜单 / 小程序太阳码扫码直达）</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input class="form-control" readonly value="${escapeHtml(mpPath)}" style="flex:1;" />
+              <button type="button" class="btn btn-outline btn-sm" id="btnPromoCopyMpPath" style="white-space:nowrap;">复制路径</button>
+            </div>
+          </div>
+        ` : ''}
+        <div id="promoWxacodeBox" style="display:none;margin-top:10px;padding:10px;background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;text-align:center;">
+          <img id="promoWxacodeImg" style="width:168px;height:168px;border-radius:8px;background:#fff;border:1px solid #eee;" alt="小程序太阳码" />
+          <div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">微信扫码直接打开该推广承接页（场景参数：${escapeHtml(wxacodeScene || tid)}）</div>
+        </div>
       `,
       `<button class="btn btn-outline" id="mCancel">关闭</button>
+       ${wxacodeScene ? '<button class="btn btn-outline" id="btnPromoWxacode">☀️ 生成小程序太阳码</button>' : ''}
        <button class="btn btn-outline" id="btnPromoCopy">📋 复制链接</button>
        <button class="btn btn-primary" id="btnPromoDownload">💾 下载推广海报</button>`
     );
@@ -3818,6 +3836,37 @@
       errEl.textContent = (err && err.message) || '海报生成失败';
     }
     document.getElementById('mCancel').addEventListener('click', closeModal);
+    const mpCopyBtn = document.getElementById('btnPromoCopyMpPath');
+    if (mpCopyBtn) mpCopyBtn.addEventListener('click', () => copyText(mpPath, '已复制小程序直达路径'));
+    const wxaBtn = document.getElementById('btnPromoWxacode');
+    if (wxaBtn) {
+      wxaBtn.addEventListener('click', async () => {
+        wxaBtn.disabled = true;
+        wxaBtn.textContent = '生成中...';
+        try {
+          const res = await API.generateWxacode(tid, {
+            page: wxacodePage,
+            scene: wxacodeScene,
+            envVersion: 'trial',
+            width: 430
+          });
+          if (res && res.ok && res.base64) {
+            const box = document.getElementById('promoWxacodeBox');
+            const img = document.getElementById('promoWxacodeImg');
+            if (img) img.src = res.base64;
+            if (box) box.style.display = 'block';
+            showToast(res.isMock ? '当前为演示模式，切回云开发模式可生成微信真机太阳码' : '已生成推广太阳码');
+          } else {
+            showToast((res && res.msg) || '生成太阳码失败');
+          }
+        } catch (err) {
+          showToast((err && err.message) || '生成太阳码失败');
+        } finally {
+          wxaBtn.disabled = false;
+          wxaBtn.textContent = '☀️ 生成小程序太阳码';
+        }
+      });
+    }
     document.getElementById('btnPromoCopy').addEventListener('click', () => copyText(url, '已复制推广链接'));
     document.getElementById('btnPromoDownload').addEventListener('click', () => {
       if (canvas.style.display === 'none') { showToast('海报尚未生成成功'); return; }

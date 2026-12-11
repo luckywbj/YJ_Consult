@@ -2846,6 +2846,10 @@
                   </label>
                 </td>
                 <td style="white-space:nowrap;">
+                  ${(() => {
+                    const subCnt = (state.studioData.leadSubmissions || []).filter(s => s.leadMagnetId === it.id).length;
+                    return `<button type="button" class="btn btn-outline btn-sm js-lm-subs" data-id="${escapeHtml(it.id)}">📋 查看答卷 (${Math.max(subCnt, Number(it.submitCount || 0))})</button>`;
+                  })()}
                   <button type="button" class="btn btn-primary btn-sm js-lm-dispatch" data-id="${escapeHtml(it.id)}">🔗 生成投放链接</button>
                   <button type="button" class="btn btn-outline btn-sm js-lm-edit" data-id="${escapeHtml(it.id)}">编辑题目</button>
                   ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-lm-del" data-id="${escapeHtml(it.id)}">删除</button>` : ''}
@@ -2883,6 +2887,10 @@
       const hit = allItems.find(x => x.id === b.dataset.id);
       if (hit) openLeadMagnetModal(kind, hit, ctx);
     }));
+    container.querySelectorAll('.js-lm-subs').forEach(b => b.addEventListener('click', () => {
+      const hit = allItems.find(x => x.id === b.dataset.id);
+      if (hit) openLeadSubmissionsModal(hit, ctx);
+    }));
     container.querySelectorAll('.js-lm-dispatch').forEach(b => b.addEventListener('click', () => {
       const hit = allItems.find(x => x.id === b.dataset.id);
       if (hit) openLinkModal(null, ctx, { targetType: kind, targetId: hit.id, targetTitle: hit.title });
@@ -2897,6 +2905,52 @@
         showToast('已删除');
       } catch (err) { showToast(err.message); }
     }));
+  }
+
+  async function openLeadSubmissionsModal(item, ctx) {
+    const { state, API, escapeHtml, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    let list = (state.studioData.leadSubmissions || []).filter(s => s.leadMagnetId === item.id);
+    try {
+      const res = await API.listLeadSubmissions(tid, { leadMagnetId: item.id });
+      if (res && res.ok && Array.isArray(res.submissions)) {
+        list = res.submissions;
+      }
+    } catch (e) {}
+
+    openModal(
+      `${item.kind === 'evaluation' ? '测评' : '问卷'}答卷记录 · ${item.title} (${list.length})`,
+      list.length === 0
+        ? '<div style="text-align:center;color:#7a6f64;padding:28px;">暂无访客提交答卷，生成投放链接分享后客户填写即可回流到这里。</div>'
+        : `<div style="max-height:430px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+            ${list.map(s => `
+              <div style="border:1px solid #e7dfd2;border-radius:10px;padding:12px;background:#faf7f1;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <div style="font-size:13px;font-weight:700;color:#241e1a;">
+                    ${escapeHtml(s.name || '访客')}
+                    ${s.phone ? `<span style="margin-left:8px;font-weight:500;color:#5c5249;">📱 ${escapeHtml(s.phone)}</span>` : ''}
+                    ${s.wechat ? `<span style="margin-left:8px;font-weight:500;color:#5c5249;">💬 ${escapeHtml(s.wechat)}</span>` : ''}
+                  </div>
+                  <div style="font-size:11.5px;color:#8c8278;">${escapeHtml(s.createTime || '')}</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                  ${s.kind === 'evaluation' ? `<span class="badge badge-gold">${Number(s.score || 0)} 分 · ${escapeHtml(s.level || '')}</span>` : '<span class="badge badge-done">已提交问卷</span>'}
+                  ${s.channelPlatform ? `<span style="font-size:11.5px;color:#7a6f64;">来源：${escapeHtml(s.channelPlatform)}${s.linkCode ? ` (${escapeHtml(s.linkCode)})` : ''}</span>` : ''}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:5px;background:#fff;border:1px solid #efe7db;border-radius:8px;padding:9px 10px;">
+                  ${(Array.isArray(s.answers) ? s.answers : []).map((a, idx) => `
+                    <div style="font-size:12px;line-height:1.55;">
+                      <strong style="color:#5c5249;">Q${idx + 1}. ${escapeHtml(a.title || '')}</strong>
+                      <div style="color:#241e1a;">答：${escapeHtml(Array.isArray(a.value) ? a.value.join('、') : (a.value || '（未填）'))}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>`,
+      '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
+    );
+    document.getElementById('mCancel').addEventListener('click', closeModal);
   }
 
   function openLeadMagnetModal(kind, existing, ctx) {
@@ -3231,6 +3285,9 @@
         productTitle: hit.targetTitle || hit.name,
         subtitleText: `邀您参与【${hit.targetTitle || hit.name}】`,
         url: API.buildDispatchUrl(tid, hit.code),
+        mpPath: API.buildMiniProgramDispatchPath(tid, hit.code),
+        wxacodePage: 'pages/lead/lead',
+        wxacodeScene: `l=${hit.code}`,
         footerText: `平台：${hit.platform} · 运营：${hit.operatorName || '主理人'}`
       });
     }));
@@ -3326,6 +3383,9 @@
             modalTitle: `推广海报 · ${res.link.name}`,
             productTitle: res.link.targetTitle || res.link.name,
             url: API.buildDispatchUrl(ctx.getActiveTenantId(), res.link.code),
+            mpPath: API.buildMiniProgramDispatchPath(ctx.getActiveTenantId(), res.link.code),
+            wxacodePage: 'pages/lead/lead',
+            wxacodeScene: `l=${res.link.code}`,
             footerText: `平台：${res.link.platform} · 运营：${res.link.operatorName}`
           });
         } else {

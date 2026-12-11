@@ -1266,3 +1266,76 @@
 .has-custom-skin .owned-sub,
 .has-custom-skin .ld-circle-go { color: var(--skin-secondary, var(--skin-primary, #8D6238)); }
 .has-custom-skin .circle-join-tag { background: var(--skin-soft-bg, #F4EFE8); color: var(--skin-secondary, var(--skin-primary, #8D6238)); }
+
+.ld-hw-history-box {
+  margin-top: 22rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #EFE7DB;
+}
+.ld-hw-record {
+  background: #FAF8F5;
+  border: 1rpx solid #EAE0D1;
+  border-radius: 14rpx;
+  padding: 18rpx 20rpx;
+  margin-top: 14rpx;
+}
+.ld-hw-rec-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10rpx;
+}
+.ld-hw-rec-time {
+  font-size: 22rpx;
+  color: #8C8278;
+}
+.ld-hw-rec-status {
+  font-size: 22rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 20rpx;
+  font-weight: 600;
+}
+.ld-hw-rec-status.wait {
+  background: #FFF3E0;
+  color: #B46914;
+}
+.ld-hw-rec-status.done {
+  background: #E8F5E9;
+  color: #227447;
+}
+.ld-hw-rec-status.ret {
+  background: #FDECEA;
+  color: #B4322A;
+}
+.ld-hw-rec-body {
+  display: block;
+  font-size: 25rpx;
+  color: #241E1A;
+  line-height: 1.55;
+}
+.ld-hw-review-box {
+  margin-top: 14rpx;
+  background: #FFFFFF;
+  border-left: 6rpx solid var(--skin-primary, #8D6238);
+  border-radius: 8rpx;
+  padding: 14rpx 16rpx;
+}
+.ld-hw-review-head {
+  display: block;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: var(--skin-primary, #8D6238);
+  margin-bottom: 6rpx;
+}
+.ld-hw-review-txt {
+  display: block;
+  font-size: 24rpx;
+  color: #3A3028;
+  line-height: 1.55;
+}
+.ld-hw-review-time {
+  display: block;
+  font-size: 20rpx;
+  color: #9A8F84;
+  margin-top: 6rpx;
+}

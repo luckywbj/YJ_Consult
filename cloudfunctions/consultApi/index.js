@@ -28,6 +28,7 @@ const COL_BILLING_CFG = 'zy_platform_config';
 const COL_UPGRADE_ORDERS = 'zy_upgrade_orders';
 const COL_ORDERS = 'zy_orders';
 const COL_HOMEWORKS = 'zy_homeworks';
+const COL_LEAD_SUBMISSIONS = 'zy_lead_submissions';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -1055,6 +1056,298 @@ async function handleMpSubmitNodeHomework(payload, openid) {
   return { ok: true, homework };
 }
 
+async function handleMpListMyHomeworks(payload, openid) {
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  const productId = String((payload && payload.productId) || '').trim();
+  const nodeId = String((payload && payload.nodeId) || '').trim();
+  if (!tenantId) {
+    return { ok: false, msg: '缺少工作室标识' };
+  }
+  const uid = String(openid || '').trim();
+  const mpAuth = uid ? await getMpAuth(uid).catch(() => null) : null;
+  const all = await listWhereDocs(COL_HOMEWORKS, { tenantId }).catch(() => []);
+  const scoped = all.filter(h => {
+    if (!h) return false;
+    if (productId && h.productId !== productId) return false;
+    if (nodeId && h.nodeId !== nodeId) return false;
+    if (mpAuth && mpAuth.role === 'platform') return true;
+    if (mpAuth && mpAuth.role === 'admin' && mpAuth.tenantId === tenantId) return true;
+    if (uid && h.openid && h.openid === uid) return true;
+    if (mpAuth && mpAuth.role === 'client' && mpAuth.clientPhone && h.authorPhone === mpAuth.clientPhone) return true;
+    return false;
+  });
+  const cleanList = scoped.map(h => {
+    const copy = { ...h };
+    delete copy._id;
+    delete copy.openid;
+    return copy;
+  }).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+  return { ok: true, homeworks: cleanList };
+}
+
+function evaluateLeadSubmission(leadMagnet, answers) {
+  const isEval = !!(leadMagnet && leadMagnet.kind === 'evaluation');
+  if (!isEval) {
+    return {
+      score: 0,
+      level: '已提交',
+      summary: '感谢您的真实反馈，顾问团队将在 24 小时内为您提供 1V1 定制建议。',
+      advice: ''
+    };
+  }
+  const qs = Array.isArray(leadMagnet.questions) ? leadMagnet.questions : [];
+  const ansList = Array.isArray(answers) ? answers : [];
+  let totalRatio = 0;
+  let counted = 0;
+  qs.forEach((q, idx) => {
+    const qId = String((q && q.id) || `Q-${idx + 1}`);
+    const match = ansList.find(a => a && (a.questionId === qId || a.title === q.title)) || ansList[idx];
+    const val = match ? match.value : '';
+    const qType = (q && q.type) || '填空';
+    const opts = Array.isArray(q && q.options) ? q.options : [];
+    let r = 0.45;
+    if (qType === '单选' && opts.length > 0) {
+      const selIdx = opts.findIndex(o => String(o) === String(val));
+      r = selIdx >= 0 ? (selIdx + 1) / opts.length : 0.6;
+    } else if (qType === '多选' && opts.length > 0) {
+      const arr = Array.isArray(val) ? val : (String(val || '').split(/[|｜,，]/).filter(Boolean));
+      r = arr.length > 0 ? Math.max(0.35, Math.min(1, arr.length / opts.length)) : 0.25;
+    } else {
+      r = String(val || '').trim() ? 0.85 : 0.35;
+    }
+    totalRatio += r;
+    counted += 1;
+  });
+  const score = counted > 0 ? Math.round((totalRatio / counted) * 100) : 78;
+  let level = '商业底盘夯实期';
+  let summary = '您当前处于产品与客群定位夯实阶段，建议先明确核心高净值客群画像并梳理标准化引流入口。';
+  if (score >= 80) {
+    level = '高潜力增长型';
+    summary = '您的商业底盘与变现基础已具备高爆发势能，重点应聚焦高客单私域成交脚本与交付体系放大客单价。';
+  } else if (score >= 55) {
+    level = '转型跃迁关键期';
+    summary = '您已跑通初步获客与基础服务验证，当前最关键的破局点是重构高定产品矩阵与可复制交付 SOP。';
+  }
+  const ruleText = String((leadMagnet && leadMagnet.scoringRule) || '').trim();
+  const advice = ruleText ? `专属评分基准：${ruleText}` : '建议添加下方首席顾问微信，领取针对您本次测评结果的《1V1 诊断拆解建议》。';
+  return { score, level, summary, advice };
+}
+
+async function resolvePublicTenantSummary(tenantId) {
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant || isTenantArchived(tenant)) return null;
+  const pub = sanitizePublicTenant(tenant);
+  if (pub && pub.siteConfig && pub.siteConfig.skinConfig && pub.siteConfig.skinConfig.logoFileId) {
+    pub.siteConfig = await hydrateSiteSkinLogoUrl(pub.siteConfig);
+  }
+  return { raw: tenant, pub };
+}
+
+async function handleMpResolveDispatchLink(payload, openid) {
+  const code = String((payload && payload.code) || '').trim();
+  const linkId = String((payload && payload.linkId) || '').trim();
+  if (!code && !linkId) {
+    return { ok: false, msg: '缺少渠道投放码或链接标识' };
+  }
+  let link = null;
+  if (linkId) {
+    link = await getDoc(COL_DISPATCH_LINKS, linkId);
+  } else {
+    const matches = await listWhereDocs(COL_DISPATCH_LINKS, { code }).catch(() => []);
+    if (matches.length > 0) {
+      link = matches[0];
+    } else {
+      const all = await listAllDocs(COL_DISPATCH_LINKS).catch(() => []);
+      link = all.find(l => l && String(l.code || '').trim().toUpperCase() === code.toUpperCase()) || null;
+    }
+  }
+  if (!link || !link.enabled) {
+    return { ok: false, msg: '该推广链接已停用或不存在' };
+  }
+
+  link.clickCount = (Number(link.clickCount) || 0) + 1;
+  link.lastClickTime = formatNow();
+  await setDoc(COL_DISPATCH_LINKS, link.id || link._id, link);
+  const cleanLink = cleanDocId(link);
+
+  const tenantPack = await resolvePublicTenantSummary(link.tenantId);
+  if (!tenantPack) {
+    return { ok: false, msg: '所属工作室不存在或已归档' };
+  }
+
+  let leadMagnet = null;
+  let product = null;
+  if (link.targetType === 'survey' || link.targetType === 'evaluation') {
+    const lm = link.targetId ? await getDoc(COL_LEAD_MAGNETS, link.targetId) : null;
+    if (!lm || lm.tenantId !== link.tenantId) {
+      return { ok: false, msg: '关联的问卷或测评不存在' };
+    }
+    if (lm.status !== 'published') {
+      return { ok: false, msg: '该问卷或测评暂未发布' };
+    }
+    leadMagnet = cleanDocId(lm);
+  } else if (link.targetType === 'course') {
+    const prod = link.targetId ? await getDoc(COL_PRODUCTS, link.targetId) : null;
+    const sanitized = prod && prod.tenantId === link.tenantId ? sanitizePublicProduct(prod) : null;
+    if (sanitized) {
+      const hydrated = await hydrateProductImageUrls([sanitized]);
+      product = hydrated[0] || sanitized;
+    }
+  }
+
+  const visitorProfile = openid ? await getVisitorIdentity(openid).catch(() => null) : null;
+  return {
+    ok: true,
+    link: cleanLink,
+    tenant: tenantPack.pub,
+    targetType: link.targetType || 'site',
+    leadMagnet,
+    product,
+    visitorProfile
+  };
+}
+
+async function handleMpGetLeadMagnet(payload, openid) {
+  const id = String((payload && payload.id) || '').trim();
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  const linkCode = String((payload && payload.linkCode) || '').trim();
+  if (!id) {
+    return { ok: false, msg: '缺少问卷或测评标识' };
+  }
+  const lm = await getDoc(COL_LEAD_MAGNETS, id);
+  if (!lm || (tenantId && lm.tenantId !== tenantId)) {
+    return { ok: false, msg: '该问卷或测评不存在' };
+  }
+  if (lm.status !== 'published') {
+    return { ok: false, msg: '该问卷或测评已下线或尚未发布' };
+  }
+  let cleanLink = null;
+  if (linkCode) {
+    const all = await listWhereDocs(COL_DISPATCH_LINKS, { tenantId: lm.tenantId }).catch(() => []);
+    const matched = all.find(l => l && l.enabled && String(l.code || '').trim().toUpperCase() === linkCode.toUpperCase());
+    if (matched) {
+      if (!payload.skipClick) {
+        matched.clickCount = (Number(matched.clickCount) || 0) + 1;
+        matched.lastClickTime = formatNow();
+        await setDoc(COL_DISPATCH_LINKS, matched.id || matched._id, matched);
+      }
+      cleanLink = cleanDocId(matched);
+    }
+  }
+  const tenantPack = await resolvePublicTenantSummary(lm.tenantId);
+  const visitorProfile = openid ? await getVisitorIdentity(openid).catch(() => null) : null;
+  return {
+    ok: true,
+    leadMagnet: cleanDocId(lm),
+    tenant: tenantPack ? tenantPack.pub : null,
+    link: cleanLink,
+    visitorProfile
+  };
+}
+
+async function handleMpSubmitLeadMagnet(payload, openid) {
+  const leadMagnetId = String((payload && payload.leadMagnetId) || '').trim();
+  const linkCode = String((payload && payload.linkCode) || '').trim();
+  if (!leadMagnetId) {
+    return { ok: false, msg: '缺少问卷或测评标识' };
+  }
+  const lm = await getDoc(COL_LEAD_MAGNETS, leadMagnetId);
+  if (!lm || lm.status !== 'published') {
+    return { ok: false, msg: '该问卷或测评不存在或已停止收集' };
+  }
+  const reqTenantId = String((payload && payload.tenantId) || '').trim();
+  if (reqTenantId && reqTenantId !== lm.tenantId) {
+    return { ok: false, msg: '所属工作室不匹配' };
+  }
+  const tenantId = lm.tenantId;
+  const answers = (Array.isArray(payload && payload.answers) ? payload.answers : []).map(a => ({
+    questionId: String((a && a.questionId) || '').trim().slice(0, 60),
+    title: String((a && a.title) || '').trim().slice(0, 200),
+    type: String((a && a.type) || '填空').trim().slice(0, 20),
+    value: Array.isArray(a && a.value)
+      ? a.value.map(v => String(v || '').trim()).filter(Boolean)
+      : String((a && a.value) || '').trim().slice(0, 1000)
+  }));
+  const name = String((payload && payload.name) || '').trim().slice(0, 40);
+  const phone = String((payload && payload.phone) || '').trim().slice(0, 30);
+  const wechat = String((payload && payload.wechat) || '').trim().slice(0, 50);
+
+  let matchedLink = null;
+  if (linkCode) {
+    const links = await listWhereDocs(COL_DISPATCH_LINKS, { tenantId }).catch(() => []);
+    matchedLink = links.find(l => l && String(l.code || '').trim().toUpperCase() === linkCode.toUpperCase()) || null;
+  }
+
+  const evalResult = evaluateLeadSubmission(lm, answers);
+  const id = makeShortId('SUB');
+  const nowStr = formatNow();
+  const submission = {
+    id,
+    tenantId,
+    leadMagnetId: lm.id || leadMagnetId,
+    leadMagnetTitle: lm.title || '',
+    kind: lm.kind || 'survey',
+    linkCode: matchedLink ? matchedLink.code : linkCode,
+    linkName: matchedLink ? (matchedLink.name || '') : '',
+    channelPlatform: matchedLink ? (matchedLink.platform || '') : '',
+    channelOperator: matchedLink ? (matchedLink.operatorName || '') : '',
+    openid: String(openid || '').trim(),
+    name: name || '访客',
+    phone,
+    wechat,
+    answers,
+    score: evalResult.score,
+    level: evalResult.level,
+    summary: evalResult.summary,
+    advice: evalResult.advice,
+    createTime: nowStr
+  };
+  await setDoc(COL_LEAD_SUBMISSIONS, id, submission);
+
+  const hasContact = !!(phone || wechat);
+  lm.submitCount = (Number(lm.submitCount) || 0) + 1;
+  if (hasContact) {
+    lm.leadCount = (Number(lm.leadCount) || 0) + 1;
+  }
+  lm.updateTime = nowStr;
+  await setDoc(COL_LEAD_MAGNETS, lm.id || leadMagnetId, lm);
+
+  if (matchedLink && hasContact) {
+    matchedLink.leadCount = (Number(matchedLink.leadCount) || 0) + 1;
+    matchedLink.updateTime = nowStr;
+    await setDoc(COL_DISPATCH_LINKS, matchedLink.id || matchedLink._id, matchedLink);
+  }
+
+  if (openid && (name || phone || wechat)) {
+    await handleMpTrackBrochure({
+      tenantId,
+      eventType: 'lead_submit',
+      viewerName: name,
+      viewerPhone: phone,
+      viewerWechat: wechat,
+      source: (matchedLink && matchedLink.platform) || '引流问卷/测评',
+      detail: `完成${lm.kind === 'evaluation' ? '测评' : '问卷'}《${lm.title}》${lm.kind === 'evaluation' ? `（${evalResult.score}分 · ${evalResult.level}）` : ''}`,
+      authSource: 'lead_magnet'
+    }, openid).catch(() => {});
+  }
+
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  const brand = (tenant && tenant.brandConfig) || buildDefaultBrandForTenant(tenant || {});
+  const cleanSub = { ...submission };
+  delete cleanSub.openid;
+  return {
+    ok: true,
+    submission: cleanSub,
+    result: {
+      ...evalResult,
+      scoringRule: lm.scoringRule || '',
+      studioName: (brand && brand.navTitle) || (tenant && tenant.studioName) || '果石空间工作室',
+      mentorWechat: (brand && brand.wechat) || 'guoshi_space',
+      mentorPhone: (brand && brand.phone) || ''
+    }
+  };
+}
+
 async function handleMpLogin(payload, openid) {
   if (!openid) {
     return { ok: false, msg: '未获取到微信用户身份，请确认已配置云开发环境' };
@@ -1555,7 +1848,8 @@ const BROCHURE_EVENT_LABELS = {
   wechat: '点击加微信',
   phone: '点击拨打电话',
   image: '放大查看图片',
-  lead: '留下联系方式'
+  lead: '留下联系方式',
+  lead_submit: '引流答卷留资'
 };
 
 async function getVisitorIdentity(openid) {
@@ -2296,7 +2590,9 @@ async function handlePcPurgeTenant(payload, auth) {
     deleteDocsByTenant(COL_LEAD_MAGNETS, tenantId),
     deleteDocsByTenant(COL_DISPATCH_LINKS, tenantId),
     deleteDocsByTenant(COL_CASES, tenantId),
-    deleteDocsByTenant(COL_UPGRADE_ORDERS, tenantId)
+    deleteDocsByTenant(COL_UPGRADE_ORDERS, tenantId),
+    deleteDocsByTenant(COL_HOMEWORKS, tenantId),
+    deleteDocsByTenant(COL_LEAD_SUBMISSIONS, tenantId)
   ]);
   await deleteDoc(COL_TENANTS, tenantId);
   return { ok: true, purgedTenantId: tenantId };
@@ -2550,7 +2846,7 @@ async function handlePcStudioDashboard(payload, auth) {
     return { ok: false, statusCode: 400, msg: '请指定要访问的工作室 tenantId' };
   }
 
-  const [tenant, projects, orders, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases] = await Promise.all([
+  const [tenant, projects, orders, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases, homeworks, leadSubmissions] = await Promise.all([
     getDoc(COL_TENANTS, tenantId),
     listWhereDocs(COL_PROJECTS, { tenantId }),
     listWhereDocs(COL_ORDERS, { tenantId }).catch(() => []),
@@ -2561,7 +2857,9 @@ async function handlePcStudioDashboard(payload, auth) {
     listWhereDocs(COL_CIRCLES, { tenantId }),
     listWhereDocs(COL_LEAD_MAGNETS, { tenantId }),
     listWhereDocs(COL_DISPATCH_LINKS, { tenantId }),
-    listWhereDocs(COL_CASES, { tenantId })
+    listWhereDocs(COL_CASES, { tenantId }),
+    listWhereDocs(COL_HOMEWORKS, { tenantId }).catch(() => []),
+    listWhereDocs(COL_LEAD_SUBMISSIONS, { tenantId }).catch(() => [])
   ]);
 
   if (!tenant) {
@@ -2625,7 +2923,9 @@ async function handlePcStudioDashboard(payload, auth) {
     leadMagnets: stripIdList(leadMagnets),
     dispatchLinks: stripIdList(dispatchLinks),
     cases: stripIdList(cases),
-    orders: stripIdList(orders).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')))
+    orders: stripIdList(orders).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || ''))),
+    homeworks: stripIdList(homeworks).map(h => { const c = { ...h }; delete c.openid; return c; }),
+    leadSubmissions: stripIdList(leadSubmissions).map(s => { const c = { ...s }; delete c.openid; return c; })
   };
 }
 
@@ -3792,6 +4092,69 @@ async function handlePcManageDispatchLink(payload, auth) {
   return { ok: true, link: doc };
 }
 
+async function handlePcReviewHomework(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String((payload && payload.op) || 'review').trim();
+  const id = String((payload && payload.id) || '').trim();
+  if (!id) return { ok: false, statusCode: 400, msg: '缺少作业记录 ID' };
+
+  const existing = await getDoc(COL_HOMEWORKS, id);
+  if (!existing) return { ok: false, statusCode: 404, msg: '作业记录不存在' };
+  if (existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室学员作业' };
+  }
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除作业记录' };
+    }
+    await ensureCollection(COL_HOMEWORKS);
+    await db.collection(COL_HOMEWORKS).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  const nextStatus = ['reviewed', 'returned', 'submitted'].includes(payload.status) ? payload.status : 'reviewed';
+  const reviewComment = String(payload.reviewComment !== undefined ? payload.reviewComment : (existing.reviewComment || '')).trim().slice(0, 1000);
+  const rawRating = Number(payload.reviewRating);
+  const reviewRating = Number.isFinite(rawRating) ? Math.max(0, Math.min(5, Math.round(rawRating))) : (Number(existing.reviewRating) || 0);
+  const updated = {
+    ...existing,
+    status: nextStatus,
+    reviewComment,
+    reviewRating,
+    reviewedBy: String(auth.name || auth.username || '导师').trim().slice(0, 40),
+    reviewTime: formatNow()
+  };
+  delete updated._id;
+  await setDoc(COL_HOMEWORKS, id, updated);
+  const clean = { ...updated };
+  delete clean.openid;
+  return { ok: true, homework: clean };
+}
+
+async function handlePcListLeadSubmissions(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const leadMagnetId = String((payload && payload.leadMagnetId) || '').trim();
+  const linkCode = String((payload && payload.linkCode) || '').trim().toUpperCase();
+  const list = await listWhereDocs(COL_LEAD_SUBMISSIONS, { tenantId }).catch(() => []);
+  const filtered = list.filter(s => {
+    if (!s) return false;
+    if (leadMagnetId && s.leadMagnetId !== leadMagnetId) return false;
+    if (linkCode && String(s.linkCode || '').trim().toUpperCase() !== linkCode) return false;
+    return true;
+  }).map(s => {
+    const copy = { ...s };
+    delete copy._id;
+    delete copy.openid;
+    return copy;
+  }).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+  return { ok: true, submissions: filtered };
+}
+
 async function handlePcManageCase(payload, auth) {
   const gate = authorizeTenantAction(payload, auth);
   if (!gate.ok) return gate;
@@ -4254,12 +4617,13 @@ function formatWxacodeError(err, envVersion) {
   return `生成太阳码失败 (${code || 'ERR'}): ${msg}`;
 }
 
-async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
+async function generateWxacodeBuffer({ tenantId, page, envVersion, width, scene }) {
   const cleanTid = String(tenantId || '').trim();
-  if (!cleanTid) {
+  const customScene = String(scene || '').trim().slice(0, 32);
+  if (!cleanTid && !customScene) {
     return { ok: false, statusCode: 400, msg: '缺少工作室 tenantId' };
   }
-  const scene = cleanTid.slice(0, 32);
+  const finalScene = customScene || cleanTid.slice(0, 32);
   const cleanPage = String(page || 'pages/index/index').replace(/^\/+/, '').split('?')[0];
   const validEnv = ['release', 'trial', 'develop'].includes(envVersion) ? envVersion : 'trial';
   const cleanWidth = Math.min(1280, Math.max(280, Number(width) || 430));
@@ -4268,7 +4632,7 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
     let result = null;
     try {
       result = await cloud.openapi.wxacode.getUnlimited({
-        scene,
+        scene: finalScene,
         page: cleanPage,
         checkPath: false,
         envVersion: validEnv,
@@ -4280,7 +4644,7 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
       const isTokenErr = errCode === -501001 || errMsg.includes('INVALID_WX_ACCESS_TOKEN') || errMsg.includes('access_token');
       if (isTokenErr) {
         result = await fetchWxacodeViaWeixinApi({
-          scene,
+          scene: finalScene,
           page: cleanPage,
           envVersion: validEnv,
           width: cleanWidth
@@ -4295,7 +4659,8 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
     const buf = Buffer.isBuffer(result.buffer) ? result.buffer : Buffer.from(result.buffer);
     let fileId = '';
     try {
-      const cloudPath = `wxacodes/${scene}_${cleanPage.replace(/\//g, '_')}_${validEnv}.png`;
+      const safeScene = finalScene.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const cloudPath = `wxacodes/${safeScene}_${cleanPage.replace(/\//g, '_')}_${validEnv}.png`;
       const upRes = await cloud.uploadFile({ cloudPath, fileContent: buf });
       if (upRes && upRes.fileID) fileId = upRes.fileID;
     } catch (uploadErr) {
@@ -4303,7 +4668,7 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
     }
     return {
       ok: true,
-      scene,
+      scene: finalScene,
       page: cleanPage,
       envVersion: validEnv,
       contentType: result.contentType || 'image/png',
@@ -4318,6 +4683,7 @@ async function generateWxacodeBuffer({ tenantId, page, envVersion, width }) {
 async function handleMpGenerateWxacode(payload) {
   return await generateWxacodeBuffer({
     tenantId: payload && payload.tenantId,
+    scene: payload && payload.scene,
     page: payload && payload.page,
     envVersion: payload && payload.envVersion,
     width: payload && payload.width
@@ -4331,6 +4697,7 @@ async function handlePcGenerateWxacode(payload, auth) {
   const tenantId = resolveTargetTenantId(auth, payload) || String((payload && payload.tenantId) || '').trim();
   return await generateWxacodeBuffer({
     tenantId,
+    scene: payload && payload.scene,
     page: payload && payload.page,
     envVersion: payload && payload.envVersion,
     width: payload && payload.width
@@ -4450,6 +4817,10 @@ exports.main = async (event, context) => {
       if (action === 'mpJoinCircle') return await handleMpJoinCircle(payload, openid);
       if (action === 'mpPostCircle') return await handleMpPostCircle(payload, openid);
       if (action === 'mpSubmitNodeHomework') return await handleMpSubmitNodeHomework(payload, openid);
+      if (action === 'mpListMyHomeworks') return await handleMpListMyHomeworks(payload, openid);
+      if (action === 'mpResolveDispatchLink') return await handleMpResolveDispatchLink(payload, openid);
+      if (action === 'mpGetLeadMagnet') return await handleMpGetLeadMagnet(payload, openid);
+      if (action === 'mpSubmitLeadMagnet') return await handleMpSubmitLeadMagnet(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
     }
 
@@ -4528,6 +4899,8 @@ exports.main = async (event, context) => {
       else if (action === 'pcToggleInviteStatus') res = await handlePcToggleInviteStatus(payload, auth);
       else if (action === 'pcDeleteInvite') res = await handlePcDeleteInvite(payload, auth);
       else if (action === 'pcResetVisitorIdentity') res = await handlePcResetVisitorIdentity(payload, auth);
+      else if (action === 'pcReviewHomework') res = await handlePcReviewHomework(payload, auth);
+      else if (action === 'pcListLeadSubmissions') res = await handlePcListLeadSubmissions(payload, auth);
       else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
 
       return wrapResponse(isHttp, res, res.statusCode || 200);

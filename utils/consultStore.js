@@ -1248,18 +1248,95 @@ function postStudioCircleAsync(circleId, content, author, tenantId) {
   });
 }
 
+function myHomeworksCacheKey(tenantId) {
+  return `yj_saas_my_hw_${tenantId || 'default'}`;
+}
+
 function submitNodeHomeworkAsync(payload = {}) {
   const tid = (payload.tenantId || getCurrentTenantId() || '').trim();
   if (!tid) return Promise.resolve({ ok: false, msg: '缺少工作室标识' });
+  const prodId = String(payload.productId || '').trim();
+  const nodeId = String(payload.nodeId || '').trim();
   return callCloudApi('mpSubmitNodeHomework', {
     tenantId: tid,
-    productId: String(payload.productId || '').trim(),
+    productId: prodId,
     stageTitle: String(payload.stageTitle || '').trim(),
-    nodeId: String(payload.nodeId || '').trim(),
+    nodeId,
     nodeTitle: String(payload.nodeTitle || '').trim(),
     content: String(payload.content || '').trim(),
     authorName: String(payload.authorName || '').trim(),
     authorPhone: String(payload.authorPhone || '').trim()
+  }).then(res => {
+    if (res && res.ok && res.homework) {
+      const key = myHomeworksCacheKey(tid);
+      const cached = Array.isArray(wx.getStorageSync(key)) ? wx.getStorageSync(key) : [];
+      const next = [res.homework].concat(cached.filter(h => h && h.id !== res.homework.id)).slice(0, 60);
+      wx.setStorageSync(key, next);
+    }
+    return res;
+  });
+}
+
+function fetchMyNodeHomeworksAsync(payload = {}) {
+  const tid = (payload.tenantId || getCurrentTenantId() || '').trim();
+  if (!tid) return Promise.resolve({ ok: false, homeworks: [] });
+  const productId = String(payload.productId || '').trim();
+  const nodeId = String(payload.nodeId || '').trim();
+  const key = myHomeworksCacheKey(tid);
+  const filterList = list => (Array.isArray(list) ? list : []).filter(h => {
+    if (!h) return false;
+    if (productId && h.productId !== productId) return false;
+    if (nodeId && h.nodeId !== nodeId) return false;
+    return true;
+  });
+  return callCloudApi('mpListMyHomeworks', {
+    tenantId: tid,
+    productId,
+    nodeId
+  }).then(res => {
+    if (res && res.ok && Array.isArray(res.homeworks)) {
+      if (!productId && !nodeId) {
+        wx.setStorageSync(key, res.homeworks);
+      } else {
+        const cached = Array.isArray(wx.getStorageSync(key)) ? wx.getStorageSync(key) : [];
+        const rest = cached.filter(h => !(h && (!productId || h.productId === productId) && (!nodeId || h.nodeId === nodeId)));
+        wx.setStorageSync(key, res.homeworks.concat(rest).slice(0, 80));
+      }
+      return { ok: true, homeworks: res.homeworks };
+    }
+    const cached = Array.isArray(wx.getStorageSync(key)) ? wx.getStorageSync(key) : [];
+    return { ok: true, homeworks: filterList(cached), offline: true };
+  }).catch(() => {
+    const cached = Array.isArray(wx.getStorageSync(key)) ? wx.getStorageSync(key) : [];
+    return { ok: true, homeworks: filterList(cached), offline: true };
+  });
+}
+
+function resolveDispatchLinkAsync(payload = {}) {
+  return callCloudApi('mpResolveDispatchLink', {
+    code: String(payload.code || '').trim(),
+    linkId: String(payload.linkId || '').trim()
+  });
+}
+
+function fetchLeadMagnetAsync(payload = {}) {
+  return callCloudApi('mpGetLeadMagnet', {
+    id: String(payload.id || '').trim(),
+    tenantId: String(payload.tenantId || '').trim(),
+    linkCode: String(payload.linkCode || '').trim(),
+    skipClick: !!payload.skipClick
+  });
+}
+
+function submitLeadMagnetAsync(payload = {}) {
+  return callCloudApi('mpSubmitLeadMagnet', {
+    tenantId: String(payload.tenantId || '').trim(),
+    leadMagnetId: String(payload.leadMagnetId || '').trim(),
+    linkCode: String(payload.linkCode || '').trim(),
+    answers: Array.isArray(payload.answers) ? payload.answers : [],
+    name: String(payload.name || '').trim(),
+    phone: String(payload.phone || '').trim(),
+    wechat: String(payload.wechat || '').trim()
   });
 }
 
@@ -3180,6 +3257,10 @@ module.exports = {
   joinStudioCircleAsync,
   postStudioCircleAsync,
   submitNodeHomeworkAsync,
+  fetchMyNodeHomeworksAsync,
+  resolveDispatchLinkAsync,
+  fetchLeadMagnetAsync,
+  submitLeadMagnetAsync,
   submitStudioCaseAsync,
   applyIndustryPreset,
   addBrandCase,

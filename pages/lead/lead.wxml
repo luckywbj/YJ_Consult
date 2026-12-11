@@ -1,0 +1,143 @@
+<!-- pages/lead/lead.wxml -->
+<view class="lead-page {{themeClass}} {{hasCustomSkin ? 'has-custom-skin' : ''}}" style="{{skinStyle}}">
+  <view class="lead-glow"></view>
+
+  <view class="lead-state-card" wx:if="{{loading}}">
+    <text class="ls-title">正在载入专属内容...</text>
+    <text class="ls-sub">{{studioName}}</text>
+  </view>
+
+  <view class="lead-state-card" wx:elif="{{errorMsg}}">
+    <text class="ls-icon">⚠️</text>
+    <text class="ls-title">{{errorMsg}}</text>
+    <text class="ls-sub">您可以返回工作室主页查看更多服务或联系顾问</text>
+    <view class="lead-btn primary" bindtap="goToStudioHome">前往工作室主页</view>
+  </view>
+
+  <!-- 渠道落地：引流课程推荐卡 -->
+  <block wx:elif="{{targetType === 'course' && courseProduct}}">
+    <view class="lead-card">
+      <view class="lead-tag">{{studioName}} · 精选课程</view>
+      <text class="lead-title">{{courseProduct.name}}</text>
+      <image class="lead-course-cover" wx:if="{{courseProduct.coverUrl}}" src="{{courseProduct.coverUrl}}" mode="aspectFill"></image>
+      <view class="lead-course-price">
+        <text class="lcp-cur">{{courseProduct.price > 0 ? ('¥' + courseProduct.price) : '免费体验'}}</text>
+        <text class="lcp-orig" wx:if="{{courseProduct.originalPrice > courseProduct.price}}">原价 ¥{{courseProduct.originalPrice}}</text>
+      </view>
+      <text class="lead-desc">{{courseProduct.summary || '点击下方按钮进入课程详情，支持试看章节与在线预约。'}}</text>
+      <view class="lead-btn primary" bindtap="openTargetCourse">立即查看课程详情 ›</view>
+      <view class="lead-btn outline" bindtap="goToStudioHome">先逛逛工作室首页</view>
+    </view>
+  </block>
+
+  <!-- 结果报告卡：提交后展示 -->
+  <block wx:elif="{{submitted && result}}">
+    <view class="lead-card result-card">
+      <view class="lead-tag">{{targetType === 'evaluation' ? '测评诊断报告' : '提交回执'}}</view>
+      <text class="lead-title">{{leadMagnet.title}}</text>
+
+      <view class="result-score-box" wx:if="{{targetType === 'evaluation'}}">
+        <text class="rsb-num">{{result.score}}<text class="rsb-unit">分</text></text>
+        <text class="rsb-level">{{result.level}}</text>
+      </view>
+      <view class="result-ok-box" wx:else>
+        <text class="rob-badge">✅ 您的问卷信息已送达 {{result.studioName}}</text>
+      </view>
+
+      <view class="result-summary-box">
+        <text class="rs-label">诊断摘要与行动建议</text>
+        <text class="rs-body">{{result.summary}}</text>
+        <text class="rs-advice" wx:if="{{result.advice}}">{{result.advice}}</text>
+      </view>
+
+      <view class="result-contact-box">
+        <text class="rc-title">添加首席顾问微信，领取完整 1V1 拆解建议</text>
+        <text class="rc-wx">微信号：{{result.mentorWechat || 'guoshi_space'}}</text>
+        <view class="rc-actions">
+          <view class="lead-btn primary" bindtap="copyAdvisorWechat">复制微信号</view>
+          <view class="lead-btn outline" bindtap="goToStudioCourses">查看陪跑课程</view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 问卷 / 测评交互填写页 -->
+  <block wx:elif="{{leadMagnet}}">
+    <view class="lead-card hero-card">
+      <view class="lead-tag">{{targetType === 'evaluation' ? '商业诊断测评' : '客户调研问卷'}} · {{studioName}}</view>
+      <text class="lead-title">{{leadMagnet.title}}</text>
+      <text class="lead-desc" wx:if="{{leadMagnet.description}}">{{leadMagnet.description}}</text>
+      <view class="lead-meta-row" wx:if="{{linkInfo}}">
+        <text>渠道来源：{{linkInfo.platform}}{{linkInfo.ipName ? (' · ' + linkInfo.ipName) : ''}}</text>
+      </view>
+    </view>
+
+    <view class="lead-card q-card" wx:for="{{questionsState}}" wx:key="id" wx:for-index="qidx">
+      <view class="q-head">
+        <text class="q-num">Q{{qidx + 1}}</text>
+        <text class="q-type">[{{item.type}}]</text>
+        <text class="q-title">{{item.title}}</text>
+      </view>
+
+      <view class="q-options" wx:if="{{item.type === '单选'}}">
+        <view
+          class="q-opt-item {{item.value === opt ? 'active' : ''}}"
+          wx:for="{{item.options}}"
+          wx:for-item="opt"
+          wx:key="*this"
+          bindtap="onSelectSingle"
+          data-qidx="{{qidx}}"
+          data-val="{{opt}}">
+          <view class="q-radio">{{item.value === opt ? '●' : '○'}}</view>
+          <text class="q-opt-txt">{{opt}}</text>
+        </view>
+      </view>
+
+      <view class="q-options" wx:elif="{{item.type === '多选'}}">
+        <view
+          class="q-opt-item {{item.selectedMap[opt] ? 'active' : ''}}"
+          wx:for="{{item.options}}"
+          wx:for-item="opt"
+          wx:key="*this"
+          bindtap="onToggleMulti"
+          data-qidx="{{qidx}}"
+          data-val="{{opt}}">
+          <view class="q-check">{{item.selectedMap[opt] ? '✓' : ''}}</view>
+          <text class="q-opt-txt">{{opt}}</text>
+        </view>
+      </view>
+
+      <textarea
+        wx:else
+        class="q-textarea"
+        placeholder="请简述您的实际情况..."
+        value="{{item.value}}"
+        bindinput="onInputText"
+        data-qidx="{{qidx}}">
+      </textarea>
+    </view>
+
+    <view class="lead-card contact-card">
+      <text class="cc-title">留下联系方式，解锁测评结论与 1V1 诊断报告</text>
+      <view class="cc-field">
+        <text class="cc-lbl">您的称呼</text>
+        <input class="cc-input" type="nickname" placeholder="如：王总 / 李女士" value="{{contact.name}}" bindinput="onContactInput" data-field="name" />
+      </view>
+      <view class="cc-field">
+        <text class="cc-lbl">手机号码</text>
+        <view class="cc-phone-row">
+          <input class="cc-input cc-phone-inp" type="number" maxlength="11" placeholder="用于接收诊断结果" value="{{contact.phone}}" bindinput="onContactInput" data-field="phone" />
+          <button class="cc-wx-phone-btn" open-type="getPhoneNumber" bindgetphonenumber="onGetPhoneNumber">微信一键获取</button>
+        </view>
+      </view>
+      <view class="cc-field">
+        <text class="cc-lbl">微信号</text>
+        <input class="cc-input" placeholder="选填，方便顾问直接联系您" value="{{contact.wechat}}" bindinput="onContactInput" data-field="wechat" />
+      </view>
+
+      <view class="lead-btn primary submit-btn" bindtap="submitLeadForm">
+        {{submitting ? '正在生成报告...' : (targetType === 'evaluation' ? '提交并查看测评报告 ›' : '提交问卷并预约诊断 ›')}}
+      </view>
+    </view>
+  </block>
+</view>

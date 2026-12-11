@@ -105,6 +105,7 @@ Page({
     activeProduct: null,
     activeProductCircle: null,
     activeNode: null,
+    nodeHomeworks: [],
     homeworkInput: '',
     homeworkSubmitting: false,
     hallVisible: false,
@@ -226,6 +227,17 @@ Page({
       joinedCircles
     }, () => {
       this.filterRecProducts();
+      if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+        const pendingProdId = wx.getStorageSync('pending_open_product_id');
+        if (pendingProdId) {
+          wx.removeStorageSync('pending_open_product_id');
+          const targetProd = studioProducts.find(p => p.id === pendingProdId);
+          if (targetProd) {
+            const linked = studioCircles.find(c => c.productId === targetProd.id) || null;
+            this.setData({ activeProduct: targetProd, activeProductCircle: linked });
+          }
+        }
+      }
     });
   },
 
@@ -328,12 +340,24 @@ Page({
         productName: prod.name,
         stageTitle: st.title || `阶段 ${stageIdx + 1}`
       },
+      nodeHomeworks: [],
       homeworkInput: ''
     });
+    if (typeof consultStore.fetchMyNodeHomeworksAsync === 'function') {
+      consultStore.fetchMyNodeHomeworksAsync({
+        tenantId: consultStore.getCurrentTenantId(),
+        productId: prod.id,
+        nodeId: nd.id
+      }).then(res => {
+        if (res && res.ok && Array.isArray(res.homeworks) && this.data.activeNode && this.data.activeNode.id === nd.id) {
+          this.setData({ nodeHomeworks: res.homeworks });
+        }
+      });
+    }
   },
 
   closeCourseNode() {
-    this.setData({ activeNode: null, homeworkInput: '' });
+    this.setData({ activeNode: null, nodeHomeworks: [], homeworkInput: '' });
   },
 
   onHomeworkInput(e) {
@@ -364,7 +388,8 @@ Page({
     }).then(res => {
       this.setData({ homeworkSubmitting: false });
       if (res && res.ok) {
-        this.setData({ homeworkInput: '' });
+        const nextList = res.homework ? [res.homework].concat(this.data.nodeHomeworks || []) : (this.data.nodeHomeworks || []);
+        this.setData({ homeworkInput: '', nodeHomeworks: nextList });
         wx.showToast({ title: '作业打卡已提交给导师', icon: 'success' });
       } else {
         wx.showToast({ title: (res && res.msg) || '提交失败，请稍后重试', icon: 'none' });
