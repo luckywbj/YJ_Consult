@@ -413,7 +413,7 @@
       const projects = state.studioData.projects || [];
       const activeSvcCount = projects.filter(p => (p.serviceStatus || (Number(p.currentStep) === 5 ? 'completed' : 'active')) !== 'completed').length;
       const onlineProdCount = (state.studioData.products || []).filter(p => p.status === 'online').length;
-      const libraryCount = (state.studioData.libraryDocs || []).length;
+      const libraryCount = (state.studioData.libraryDocs || []).filter(d => d && d.nodeType !== 'folder').length;
       const activeCircleCount = (state.studioData.circles || []).filter(c => c.status === 'active').length;
       const pendingCaseCount = (state.studioData.cases || []).filter(c => c.status === 'pending').length;
       const pendingOrderCount = (state.studioData.orders || []).filter(o => o.status === 'pending' || o.status === 'partial').length;

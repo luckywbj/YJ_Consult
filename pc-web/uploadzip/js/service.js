@@ -1705,21 +1705,24 @@
       const pickLibBtn = document.getElementById('btnNdPickLibrary');
       if (pickLibBtn) {
         pickLibBtn.addEventListener('click', () => {
-          const docs = state.studioData.libraryDocs || [];
+          const allLib = state.studioData.libraryDocs || [];
+          const docs = allLib.filter(d => d && d.nodeType !== 'folder');
           openModal(
             '从工作室公共资料库引用课件',
             docs.length === 0
               ? '<div style="text-align:center;color:#7a6f64;padding:24px;">资料库暂无文档，请先在「公共资料库」或当前节点直接上传。</div>'
               : `<div style="max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
-                  ${docs.map(d => `
+                  ${docs.map(d => {
+                    const folderPath = getLibraryFolderPathLabel(allLib, d.folderId);
+                    return `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid #e7dfd2;border-radius:9px;background:#faf7f1;">
                       <div style="min-width:0;flex:1;">
                         <div style="font-size:13px;font-weight:700;color:#241e1a;">${escapeHtml(d.title)} <span class="badge badge-gold" style="margin-left:4px;font-size:10px;">${escapeHtml(fileExtBadge(d.fileName || d.fileUrl))}</span></div>
-                        <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">${escapeHtml(d.fileName || '')} · ${formatFileSize(d.fileSize)} · ${escapeHtml(d.category || '课件资料')}</div>
+                        <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">${folderPath ? `📁 ${escapeHtml(folderPath)} · ` : ''}${escapeHtml(d.fileName || '')} · ${formatFileSize(d.fileSize)} · ${escapeHtml(d.category || '课件资料')}</div>
                       </div>
                       <button type="button" class="btn btn-primary btn-sm js-pick-lib-doc" data-id="${escapeHtml(d.id)}">引用到本节点</button>
-                    </div>
-                  `).join('')}
+                    </div>`;
+                  }).join('')}
                 </div>`,
             '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
           );
@@ -3405,7 +3408,7 @@
       else if (kind === 'course') courseAttachmentCount += 1;
       else if (kind === 'deliverable') deliverableCount += 1;
     };
-    docs.forEach((d, idx) => d && track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library'));
+    docs.forEach((d, idx) => d && d.nodeType !== 'folder' && track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library'));
     ((state && state.studioData && state.studioData.products) || []).forEach((p, pidx) => {
       ((p && p.stages) || []).forEach((st, sidx) => {
         ((st && st.nodes) || []).forEach((nd, nidx) => {
@@ -3416,7 +3419,7 @@
     ((state && state.studioData && state.studioData.projects) || []).forEach((proj, jidx) => {
       ((proj && proj.deliverables) || []).forEach((dl, didx) => dl && track(dl.fileId, dl.fileSize, `dl_${proj.id || jidx}_${didx}`, 'deliverable'));
     });
-    const quotaBytes = 2 * 1024 * 1024 * 1024;
+    const quotaBytes = 10 * 1024 * 1024 * 1024;
     return {
       usedBytes,
       quotaBytes,
@@ -3429,29 +3432,264 @@
     };
   }
 
+  function getLibraryFolderMap(allDocs) {
+    const map = new Map();
+    (Array.isArray(allDocs) ? allDocs : []).forEach(d => {
+      if (d && d.nodeType === 'folder' && d.id) map.set(d.id, d);
+    });
+    return map;
+  }
+
+  function getLibraryFolderTrail(allDocs, folderId) {
+    const map = getLibraryFolderMap(allDocs);
+    const trail = [];
+    let cur = String(folderId || '').trim();
+    const visited = new Set();
+    while (cur && map.has(cur) && !visited.has(cur) && trail.length < 20) {
+      visited.add(cur);
+      const f = map.get(cur);
+      trail.unshift(f);
+      cur = String(f.parentId || '').trim();
+    }
+    return trail;
+  }
+
+  function getLibraryFolderPathLabel(allDocs, folderId) {
+    const trail = getLibraryFolderTrail(allDocs, folderId);
+    return trail.map(f => f.title).join(' / ');
+  }
+
+  function getDescendantFolderIds(allDocs, rootFolderId) {
+    const folders = (Array.isArray(allDocs) ? allDocs : []).filter(d => d && d.nodeType === 'folder');
+    const result = new Set();
+    const queue = [String(rootFolderId || '')];
+    while (queue.length > 0) {
+      const pid = queue.shift();
+      folders.forEach(f => {
+        if (String(f.parentId || '') === pid && !result.has(f.id)) {
+          result.add(f.id);
+          queue.push(f.id);
+        }
+      });
+    }
+    return result;
+  }
+
+  function buildLibraryFolderOptions(allDocs, excludeFolderId = '') {
+    const folders = (Array.isArray(allDocs) ? allDocs : []).filter(d => d && d.nodeType === 'folder');
+    const excluded = new Set();
+    if (excludeFolderId) {
+      excluded.add(excludeFolderId);
+      getDescendantFolderIds(allDocs, excludeFolderId).forEach(id => excluded.add(id));
+    }
+    const opts = [{ id: '', label: '全部资料（根目录）', depth: 0 }];
+    const walk = (parentId, depth) => {
+      const children = folders
+        .filter(f => String(f.parentId || '') === parentId && !excluded.has(f.id))
+        .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
+      children.forEach(f => {
+        const prefix = depth > 0 ? `${'　'.repeat(depth)}└─ ` : '📁 ';
+        opts.push({ id: f.id, label: `${prefix}${f.title}`, depth });
+        walk(f.id, depth + 1);
+      });
+    };
+    walk('', 0);
+    return opts;
+  }
+
+  function countLibraryFolderItems(allDocs, folderId) {
+    let subFolders = 0;
+    let files = 0;
+    (Array.isArray(allDocs) ? allDocs : []).forEach(d => {
+      if (!d) return;
+      if (d.nodeType === 'folder' && String(d.parentId || '') === folderId) subFolders += 1;
+      else if (d.nodeType !== 'folder' && String(d.folderId || '') === folderId) files += 1;
+    });
+    return { subFolders, files, total: subFolders + files };
+  }
+
+  function openLibraryCreateFolderModal(parentId, container, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    const allDocs = state.studioData.libraryDocs || [];
+    const parentLabel = getLibraryFolderPathLabel(allDocs, parentId) || '全部资料（根目录）';
+
+    openModal(
+      '新建文件夹',
+      `
+        <div class="form-group">
+          <label class="form-label">所属目录</label>
+          <div style="padding:8px 12px;background:#faf7f1;border:1px solid #e7dfd2;border-radius:8px;font-size:13px;color:#4a3f35;">📁 ${escapeHtml(parentLabel)}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">文件夹名称 *</label>
+          <input id="libNewFolderName" class="form-control" maxlength="60" placeholder="例如：第一期课件 / 试听视频 / 模板资料" />
+        </div>
+      `,
+      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mCreateFolder">确认创建</button>`
+    );
+
+    const nameInp = document.getElementById('libNewFolderName');
+    const saveBtn = document.getElementById('mCreateFolder');
+    setTimeout(() => nameInp && nameInp.focus(), 30);
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    const submit = async () => {
+      const title = (nameInp.value || '').trim();
+      if (!title) { showToast('请输入文件夹名称'); return; }
+      saveBtn.disabled = true;
+      saveBtn.textContent = '创建中...';
+      try {
+        const res = await API.manageLibrary(tid, 'createFolder', { title, parentId: parentId || '' });
+        if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        closeModal();
+        renderLibraryView(container, ctx);
+        showToast(`已创建文件夹「${title}」`);
+      } catch (err) {
+        showToast((err && err.message) || '创建文件夹失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '确认创建';
+      }
+    };
+    saveBtn.addEventListener('click', submit);
+    nameInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  }
+
+  function openLibraryRenameModal(item, container, ctx) {
+    if (!item) return;
+    const isFolder = item.nodeType === 'folder';
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+
+    openModal(
+      isFolder ? '重命名文件夹' : '重命名文件',
+      `
+        <div class="form-group">
+          <label class="form-label">${isFolder ? '文件夹名称 *' : '文件名称 *'}</label>
+          <input id="libRenameInp" class="form-control" maxlength="${isFolder ? 60 : 120}" value="${escapeHtml(item.title || '')}" />
+          ${!isFolder && item.fileExt ? `<div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">将自动保留原文件扩展名 <code>.${escapeHtml(item.fileExt)}</code></div>` : ''}
+        </div>
+      `,
+      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mConfirmRename">保存新名称</button>`
+    );
+
+    const inp = document.getElementById('libRenameInp');
+    const saveBtn = document.getElementById('mConfirmRename');
+    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } }, 30);
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    const submit = async () => {
+      const title = (inp.value || '').trim();
+      if (!title) { showToast('名称不能为空'); return; }
+      if (title === String(item.title || '').trim()) { closeModal(); return; }
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中...';
+      try {
+        const res = await API.manageLibrary(tid, 'rename', { id: item.id, title });
+        if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        closeModal();
+        renderLibraryView(container, ctx);
+        showToast('重命名成功');
+      } catch (err) {
+        showToast((err && err.message) || '重命名失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存新名称';
+      }
+    };
+    saveBtn.addEventListener('click', submit);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  }
+
+  function openLibraryMoveModal(item, container, ctx) {
+    if (!item) return;
+    const isFolder = item.nodeType === 'folder';
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    const allDocs = state.studioData.libraryDocs || [];
+    const currentParentId = isFolder ? String(item.parentId || '') : String(item.folderId || '');
+    const options = buildLibraryFolderOptions(allDocs, isFolder ? item.id : '');
+
+    openModal(
+      `移动${isFolder ? '文件夹' : '文件'} · ${item.title}`,
+      `
+        <div class="form-group">
+          <label class="form-label">选择目标文件夹</label>
+          <select id="libMoveTargetSel" class="form-control">
+            ${options.map(opt => `<option value="${escapeHtml(opt.id)}" ${opt.id === currentParentId ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+          </select>
+          <div style="font-size:11.5px;color:#7a6f64;margin-top:6px;">选择「全部资料（根目录）」可将${isFolder ? '文件夹' : '文件'}移出到最外层。</div>
+        </div>
+      `,
+      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mConfirmMove">确认移动</button>`
+    );
+
+    const sel = document.getElementById('libMoveTargetSel');
+    const saveBtn = document.getElementById('mConfirmMove');
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    saveBtn.addEventListener('click', async () => {
+      const targetFolderId = sel ? String(sel.value || '') : '';
+      if (targetFolderId === currentParentId) { closeModal(); return; }
+      saveBtn.disabled = true;
+      saveBtn.textContent = '移动中...';
+      try {
+        const res = await API.manageLibrary(tid, 'move', { id: item.id, targetFolderId });
+        if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        closeModal();
+        renderLibraryView(container, ctx);
+        const destLabel = targetFolderId ? (getLibraryFolderPathLabel(state.studioData.libraryDocs || [], targetFolderId) || '目标文件夹') : '根目录';
+        showToast(`已移动到「${destLabel}」`);
+      } catch (err) {
+        showToast((err && err.message) || '移动失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '确认移动';
+      }
+    });
+  }
+
   function renderLibraryView(container, ctx) {
     const { state, API, escapeHtml, showToast } = ctx;
-    const docs = state.studioData.libraryDocs || [];
+    const allDocs = state.studioData.libraryDocs || [];
+    const folderMap = getLibraryFolderMap(allDocs);
     const tid = ctx.getActiveTenantId();
     const catFilter = state.svcLibraryCategory || '';
     const kw = (state.svcLibrarySearch || '').trim().toLowerCase();
+    let currentFolderId = String(state.svcLibraryFolderId || '');
+    if (currentFolderId && !folderMap.has(currentFolderId)) {
+      currentFolderId = '';
+      state.svcLibraryFolderId = '';
+    }
+    const isFiltering = !!(kw || catFilter);
     const usage = resolveStudioStorageUsage(state);
     const usageBarColor = usage.usagePercent >= 95 ? '#dc2626' : (usage.usagePercent >= 80 ? '#d97706' : '#8d6238');
+    const breadcrumb = getLibraryFolderTrail(allDocs, currentFolderId);
 
-    const filtered = docs.filter(d => {
+    const currentFolders = allDocs
+      .filter(d => d && d.nodeType === 'folder' && String(d.parentId || '') === currentFolderId)
+      .filter(f => !kw || String(f.title || '').toLowerCase().includes(kw))
+      .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
+
+    const allFiles = allDocs.filter(d => d && d.nodeType !== 'folder');
+    const filteredFiles = allFiles.filter(d => {
+      const fId = String(d.folderId || '');
+      const validFolderId = fId && folderMap.has(fId) ? fId : '';
+      if (!isFiltering && validFolderId !== currentFolderId) return false;
       if (catFilter && d.category !== catFilter) return false;
       if (kw && !`${d.title} ${d.fileName || ''} ${d.summary || ''} ${d.category || ''}`.toLowerCase().includes(kw)) return false;
       return true;
     });
+
+    const canDelete = ctx.canManageCurrentStudio();
 
     container.innerHTML = `
       <div class="card" style="margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="font-size:16px;">工作室公共资料库</h3>
-            <div style="font-size:12px;color:#7a6f64;">支持文档与图片（≤50MB）及 MP4 / MP3 / M4A 音视频（≤200MB）云存储直传，可用于课程节点引用或设为「小程序公开」让访客在线打开/播放。</div>
+            <div style="font-size:12px;color:#7a6f64;">支持文档与图片（≤50MB）及 MP4 / MP3 / M4A 音视频（≤200MB）云存储直传，支持文件夹分类整理、改名、移动及课程引用。</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnLibUploadNew">+ 上传课件/音视频</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="padding:5px 11px;border-radius:8px;border:1px solid #e7dfd2;background:#faf7f1;font-size:12px;font-weight:600;color:#4a3f35;">${formatFileSize(usage.usedBytes)} / ${formatFileSize(usage.quotaBytes)}</span>
+            <button type="button" class="btn btn-outline btn-sm" id="btnLibNewFolder">📁 新建文件夹</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnLibUploadNew">+ 上传课件/音视频</button>
+          </div>
         </div>
         <div style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;padding:10px 14px;margin-bottom:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#4a3f35;margin-bottom:6px;">
@@ -3463,26 +3701,72 @@
           </div>
         </div>
         <div class="filter-bar" style="margin-bottom:0;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="libSearchInp" class="form-control" style="width:210px;padding:6px 10px;font-size:13px;" placeholder="搜索标题 / 文件名 / 摘要..." value="${escapeHtml(state.svcLibrarySearch || '')}" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="libSearchInp" class="form-control" style="width:220px;padding:6px 10px;font-size:13px;" placeholder="搜索标题 / 文件名 / 摘要..." value="${escapeHtml(state.svcLibrarySearch || '')}" />
             <select id="libCatSel" class="form-control" style="width:auto;padding:6px 10px;font-size:13px;">
               <option value="">分类：全部</option>
               ${LIBRARY_CATEGORIES.map(c => `<option value="${c}" ${catFilter === c ? 'selected' : ''}>${c}</option>`).join('')}
             </select>
             <button type="button" class="btn btn-outline btn-sm" id="btnLibClear">清空</button>
           </div>
-          <div style="font-size:12px;color:#7a6f64;">共 ${filtered.length} 份文档（公开 ${filtered.filter(x => x.isPublic).length} 份）</div>
+          <div style="font-size:12px;color:#7a6f64;">${isFiltering ? `全局筛选结果：${filteredFiles.length} 份文件` : `当前目录：${currentFolders.length} 个文件夹 · ${filteredFiles.length} 份文件`}（公开 ${filteredFiles.filter(x => x.isPublic).length} 份）</div>
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:${currentFolders.length > 0 ? '12px' : '0'};">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;">
+            <button type="button" class="btn btn-outline btn-sm js-lib-crumb" data-folder="" style="padding:3px 9px;${!currentFolderId ? 'background:#241e1a;color:#fff;border-color:#241e1a;' : ''}">全部资料</button>
+            ${breadcrumb.map((f, idx) => `
+              <span style="color:#b0a396;">/</span>
+              <button type="button" class="btn btn-outline btn-sm js-lib-crumb" data-folder="${escapeHtml(f.id)}" style="padding:3px 9px;${idx === breadcrumb.length - 1 ? 'background:#241e1a;color:#fff;border-color:#241e1a;' : ''}">📁 ${escapeHtml(f.title)}</button>
+            `).join('')}
+          </div>
+          ${currentFolderId ? `<button type="button" class="btn btn-outline btn-sm" id="btnLibParentDir" style="padding:3px 10px;">← 返回上一级</button>` : '<span style="font-size:12px;color:#9a8f84;">点击文件夹进入，支持多层分类</span>'}
+        </div>
+
+        ${currentFolders.length > 0 ? `
+          <div style="font-size:12px;color:#7a6f64;margin-bottom:8px;font-weight:600;">文件夹（${currentFolders.length}）</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;">
+            ${currentFolders.map(f => {
+              const cnt = countLibraryFolderItems(allDocs, f.id);
+              const metaText = cnt.total === 0 ? '空文件夹' : `${cnt.files} 份文件${cnt.subFolders > 0 ? ` · ${cnt.subFolders} 个子文件夹` : ''}`;
+              return `
+                <div class="js-lib-folder-card" data-id="${escapeHtml(f.id)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #e7dfd2;border-radius:10px;background:#fcfaf6;cursor:pointer;transition:border-color .15s;">
+                  <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                    <div style="width:34px;height:34px;border-radius:8px;background:#f3eadc;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">📁</div>
+                    <div style="min-width:0;flex:1;">
+                      <div style="font-size:13.5px;font-weight:700;color:#241e1a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(f.title)}">${escapeHtml(f.title)}</div>
+                      <div style="font-size:11.5px;color:#8c7f72;margin-top:2px;">${metaText}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                    <button type="button" class="btn btn-outline btn-sm js-lib-folder-rename" data-id="${escapeHtml(f.id)}" style="padding:2px 6px;font-size:11px;" title="重命名文件夹">改名</button>
+                    <button type="button" class="btn btn-outline btn-sm js-lib-folder-move" data-id="${escapeHtml(f.id)}" style="padding:2px 6px;font-size:11px;" title="移动文件夹">移动</button>
+                    ${canDelete ? `<button type="button" class="btn btn-danger btn-sm js-lib-folder-del" data-id="${escapeHtml(f.id)}" style="padding:2px 6px;font-size:11px;" title="删除文件夹">删除</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </div>
+
       <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;color:#241e1a;">${isFiltering ? '匹配的文件' : (currentFolderId ? `「${escapeHtml(breadcrumb[breadcrumb.length - 1].title)}」中的文件` : '根目录文件')}</div>
+          <div style="font-size:12px;color:#8c7f72;">支持改名、移动到任意文件夹、编辑属性与删除</div>
+        </div>
         <table class="data-table">
           <thead><tr><th>资料标题 / 原文件名</th><th>格式</th><th>分类</th><th>大小 / 上传人</th><th>小程序公开展示</th><th>操作</th></tr></thead>
           <tbody>
-            ${filtered.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;padding:34px;">暂无文档，点击右上角「+ 上传文档到资料库」上传 PDF / PPT / Word / Excel</td></tr>' : filtered.map(d => `
+            ${filteredFiles.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:#999;padding:34px;">${isFiltering ? '未找到匹配的文件，请尝试更换搜索条件' : '当前目录暂无文件，点击右上角「+ 上传课件/音视频」上传，或将其他目录的文件移动到此处'}</td></tr>` : filteredFiles.map(d => {
+              const pathLabel = isFiltering ? getLibraryFolderPathLabel(allDocs, d.folderId) : '';
+              return `
               <tr>
                 <td>
                   <strong>${escapeHtml(d.title)}</strong>
+                  ${pathLabel ? `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;background:#f3eadc;color:#6f5133;font-size:11px;">📁 ${escapeHtml(pathLabel)}</span>` : ''}
                   <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">${escapeHtml(d.fileName || '')}${d.summary ? ` · ${escapeHtml(d.summary)}` : ''}</div>
                 </td>
                 <td><span class="badge badge-gold">${escapeHtml(fileExtBadge(d.fileName || d.fileUrl))}</span></td>
@@ -3497,17 +3781,21 @@
                 </td>
                 <td style="white-space:nowrap;">
                   <button type="button" class="btn btn-outline btn-sm js-lib-open" data-id="${escapeHtml(d.id)}">打开/下载</button>
+                  <button type="button" class="btn btn-outline btn-sm js-lib-rename" data-id="${escapeHtml(d.id)}">改名</button>
+                  <button type="button" class="btn btn-outline btn-sm js-lib-move" data-id="${escapeHtml(d.id)}">移动</button>
                   <button type="button" class="btn btn-outline btn-sm js-lib-edit" data-id="${escapeHtml(d.id)}">编辑</button>
-                  ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-lib-del" data-id="${escapeHtml(d.id)}">删除</button>` : ''}
+                  ${canDelete ? `<button type="button" class="btn btn-danger btn-sm js-lib-del" data-id="${escapeHtml(d.id)}">删除</button>` : ''}
                 </td>
               </tr>
-            `).join('')}
+            `;
+            }).join('')}
           </tbody>
         </table>
       </div>
     `;
 
-    document.getElementById('btnLibUploadNew').addEventListener('click', () => openLibraryUploadModal(null, ctx));
+    document.getElementById('btnLibNewFolder').addEventListener('click', () => openLibraryCreateFolderModal(currentFolderId, container, ctx));
+    document.getElementById('btnLibUploadNew').addEventListener('click', () => openLibraryUploadModal(null, ctx, currentFolderId));
     document.getElementById('libSearchInp').addEventListener('input', e => {
       state.svcLibrarySearch = e.target.value;
       renderLibraryView(container, ctx);
@@ -3521,6 +3809,59 @@
       state.svcLibraryCategory = '';
       renderLibraryView(container, ctx);
     });
+    container.querySelectorAll('.js-lib-crumb').forEach(b => b.addEventListener('click', () => {
+      state.svcLibraryFolderId = b.dataset.folder || '';
+      renderLibraryView(container, ctx);
+    }));
+    const backParentBtn = document.getElementById('btnLibParentDir');
+    if (backParentBtn) {
+      backParentBtn.addEventListener('click', () => {
+        const curFolder = folderMap.get(currentFolderId);
+        state.svcLibraryFolderId = curFolder ? String(curFolder.parentId || '') : '';
+        renderLibraryView(container, ctx);
+      });
+    }
+    container.querySelectorAll('.js-lib-folder-card').forEach(card => card.addEventListener('click', e => {
+      if (e.target && e.target.closest('button')) return;
+      state.svcLibraryFolderId = card.dataset.id || '';
+      state.svcLibrarySearch = '';
+      renderLibraryView(container, ctx);
+    }));
+    container.querySelectorAll('.js-lib-folder-rename').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryRenameModal(hit, container, ctx);
+    }));
+    container.querySelectorAll('.js-lib-folder-move').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryMoveModal(hit, container, ctx);
+    }));
+    container.querySelectorAll('.js-lib-folder-del').forEach(b => b.addEventListener('click', async e => {
+      e.stopPropagation();
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (!hit) return;
+      const cnt = countLibraryFolderItems(allDocs, hit.id);
+      const tip = cnt.total > 0
+        ? `确认删除文件夹「${hit.title}」吗？\n其中的 ${cnt.files} 份文件和 ${cnt.subFolders} 个子文件夹会自动移回上一级目录，不会丢失。`
+        : `确认删除空文件夹「${hit.title}」吗？`;
+      if (!confirm(tip)) return;
+      try {
+        const delRes = await API.manageLibrary(tid, 'delete', { id: hit.id });
+        const fallbackId = (delRes && delRes.fallbackFolderId !== undefined) ? String(delRes.fallbackFolderId || '') : String(hit.parentId || '');
+        state.studioData.libraryDocs = (state.studioData.libraryDocs || [])
+          .filter(x => x.id !== hit.id)
+          .map(x => {
+            if (x && x.nodeType === 'folder' && String(x.parentId || '') === hit.id) return { ...x, parentId: fallbackId };
+            if (x && x.nodeType !== 'folder' && String(x.folderId || '') === hit.id) return { ...x, folderId: fallbackId };
+            return x;
+          });
+        if (state.svcLibraryFolderId === hit.id) state.svcLibraryFolderId = fallbackId;
+        renderLibraryView(container, ctx);
+        showToast(cnt.total > 0 ? '文件夹已删除，原目录内文件已移回上一级' : '文件夹已删除');
+      } catch (err) { showToast(err.message); }
+    }));
+
     container.querySelectorAll('.js-lib-public').forEach(inp => inp.addEventListener('change', async () => {
       try {
         const res = await API.manageLibrary(tid, 'togglePublic', { id: inp.dataset.id });
@@ -3530,15 +3871,23 @@
       } catch (err) { showToast(err.message); }
     }));
     container.querySelectorAll('.js-lib-open').forEach(b => b.addEventListener('click', () => {
-      const hit = docs.find(x => x.id === b.dataset.id);
+      const hit = allDocs.find(x => x.id === b.dataset.id);
       if (hit) openPcAttachmentFile(hit, ctx);
     }));
+    container.querySelectorAll('.js-lib-rename').forEach(b => b.addEventListener('click', () => {
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryRenameModal(hit, container, ctx);
+    }));
+    container.querySelectorAll('.js-lib-move').forEach(b => b.addEventListener('click', () => {
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryMoveModal(hit, container, ctx);
+    }));
     container.querySelectorAll('.js-lib-edit').forEach(b => b.addEventListener('click', () => {
-      const hit = docs.find(x => x.id === b.dataset.id);
-      if (hit) openLibraryUploadModal(hit, ctx);
+      const hit = allDocs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryUploadModal(hit, ctx, hit.folderId || '');
     }));
     container.querySelectorAll('.js-lib-del').forEach(b => b.addEventListener('click', async () => {
-      const hit = docs.find(x => x.id === b.dataset.id);
+      const hit = allDocs.find(x => x.id === b.dataset.id);
       if (!hit || !confirm(`确认删除资料「${hit.title}」吗？`)) return;
       try {
         const delRes = await API.manageLibrary(tid, 'delete', { id: hit.id });
@@ -3550,10 +3899,13 @@
     }));
   }
 
-  function openLibraryUploadModal(existing, ctx) {
+  function openLibraryUploadModal(existing, ctx, defaultFolderId = '') {
     const isEdit = !!existing;
     const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
     const tid = ctx.getActiveTenantId();
+    const allDocs = state.studioData.libraryDocs || [];
+    const folderOptions = buildLibraryFolderOptions(allDocs);
+    const initialFolderId = isEdit ? String(existing.folderId || '') : String(defaultFolderId || state.svcLibraryFolderId || '');
     let uploadedFile = existing ? {
       fileName: existing.fileName || '',
       fileSize: existing.fileSize || 0,
@@ -3578,6 +3930,12 @@
               ${LIBRARY_CATEGORIES.map(c => `<option value="${c}" ${isEdit && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}
             </select>
           </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">保存目录（文件夹）</label>
+          <select id="libFolderSel" class="form-control">
+            ${folderOptions.map(opt => `<option value="${escapeHtml(opt.id)}" ${opt.id === initialFolderId ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+          </select>
         </div>
         <div class="form-group"><label class="form-label">简介说明（选填）</label><textarea id="libSumInp" class="form-control" style="min-height:66px;">${escapeHtml(isEdit ? (existing.summary || '') : '')}</textarea></div>
         <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
@@ -3632,8 +3990,10 @@
         if (!uploadedFile || (!uploadedFile.fileId && !uploadedFile.fileUrl && !isEdit)) {
           throw new Error('请先选择要上传的文档文件');
         }
+        const folderSel = document.getElementById('libFolderSel');
         const res = await API.manageLibrary(tid, 'save', {
           id: isEdit ? existing.id : '',
+          folderId: folderSel ? String(folderSel.value || '') : '',
           title: titleInp.value.trim(),
           category: document.getElementById('libCatModal').value,
           summary: document.getElementById('libSumInp').value.trim(),

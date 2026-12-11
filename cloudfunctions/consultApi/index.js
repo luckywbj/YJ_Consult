@@ -609,7 +609,7 @@ function sanitizePublicCircle(ci) {
   };
 }
 
-const DEFAULT_STORAGE_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
+const DEFAULT_STORAGE_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 const MAX_DOC_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
 const MEDIA_FILE_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'mp3', 'm4a', 'wav', 'aac']);
@@ -667,7 +667,7 @@ function summarizeTenantStorage(tenant, libraryDocs, products, projects) {
   };
 
   (Array.isArray(libraryDocs) ? libraryDocs : []).forEach((d, idx) => {
-    if (!d) return;
+    if (!d || d.nodeType === 'folder') return;
     trackItem(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library');
   });
 
@@ -745,7 +745,7 @@ async function isFileIdReferencedByTenant(tenantId, fileId, excludeLibId = '') {
 }
 
 function sanitizePublicLibraryDoc(doc) {
-  if (!doc || doc.isPublic !== true) return null;
+  if (!doc || doc.nodeType === 'folder' || doc.isPublic !== true) return null;
   return {
     id: doc.id,
     tenantId: doc.tenantId,
@@ -4468,6 +4468,119 @@ async function handlePcManageLibrary(payload, auth) {
   const tenantId = gate.tenantId;
   const op = String((payload && payload.op) || 'save').trim();
 
+  const normalizeFolderId = async (rawFolderId) => {
+    const fid = String(rawFolderId || '').trim();
+    if (!fid) return { ok: true, folderId: '' };
+    const folderDoc = await getDoc(COL_LIBRARY, fid);
+    if (!folderDoc || folderDoc.tenantId !== tenantId || folderDoc.nodeType !== 'folder') {
+      return { ok: false, statusCode: 400, msg: '目标文件夹不存在或无权访问' };
+    }
+    return { ok: true, folderId: fid, folderDoc };
+  };
+
+  if (op === 'createFolder') {
+    const title = String((payload && payload.title) || '').trim().slice(0, 60);
+    if (!title) return { ok: false, statusCode: 400, msg: '请填写文件夹名称' };
+    const parentCheck = await normalizeFolderId(payload && payload.parentId);
+    if (!parentCheck.ok) return parentCheck;
+    const parentId = parentCheck.folderId;
+    const allDocs = await listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []);
+    const dup = allDocs.some(d => d && d.nodeType === 'folder' && String(d.parentId || '') === parentId && String(d.title || '').trim() === title);
+    if (dup) return { ok: false, statusCode: 400, msg: '当前目录下已存在同名文件夹' };
+    const id = makeShortId('FLD');
+    const nowStr = formatNow();
+    const folderDoc = {
+      id,
+      tenantId,
+      nodeType: 'folder',
+      title,
+      parentId,
+      folderId: '',
+      isPublic: false,
+      fileName: '',
+      fileExt: '',
+      fileSize: 0,
+      fileId: '',
+      fileUrl: '',
+      category: '',
+      summary: '',
+      uploadBy: String(auth.name || auth.username || '导师').trim().slice(0, 40),
+      createTime: nowStr,
+      updateTime: nowStr
+    };
+    await setDoc(COL_LIBRARY, id, folderDoc);
+    return { ok: true, doc: folderDoc };
+  }
+
+  if (op === 'rename') {
+    const id = String((payload && payload.id) || '').trim();
+    const title = String((payload && payload.title) || '').trim().slice(0, 120);
+    if (!id) return { ok: false, statusCode: 400, msg: '缺少目标 ID' };
+    if (!title) return { ok: false, statusCode: 400, msg: '名称不能为空' };
+    const existing = await getDoc(COL_LIBRARY, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '目标不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室资料' };
+    if (existing.nodeType === 'folder') {
+      const allDocs = await listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []);
+      const parentId = String(existing.parentId || '');
+      const dup = allDocs.some(d => d && d.id !== id && d.nodeType === 'folder' && String(d.parentId || '') === parentId && String(d.title || '').trim() === title);
+      if (dup) return { ok: false, statusCode: 400, msg: '当前目录下已存在同名文件夹' };
+      existing.title = title.slice(0, 60);
+    } else {
+      const oldExt = existing.fileExt || extractFileExt(existing.fileName || existing.fileUrl);
+      existing.title = title;
+      if (oldExt) {
+        const hasSameExt = title.toLowerCase().endsWith(`.${oldExt.toLowerCase()}`);
+        existing.fileName = (hasSameExt ? title : `${title}.${oldExt}`).slice(0, 140);
+      } else {
+        existing.fileName = title.slice(0, 140);
+      }
+    }
+    existing.updateTime = formatNow();
+    delete existing._id;
+    await setDoc(COL_LIBRARY, id, existing);
+    const hydrated = await hydrateLibraryDocUrls([cleanDocId(existing)]);
+    return { ok: true, doc: hydrated[0] };
+  }
+
+  if (op === 'move') {
+    const id = String((payload && payload.id) || '').trim();
+    if (!id) return { ok: false, statusCode: 400, msg: '缺少移动目标 ID' };
+    const existing = await getDoc(COL_LIBRARY, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '目标不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止移动其他工作室资料' };
+    const targetCheck = await normalizeFolderId(payload && payload.targetFolderId);
+    if (!targetCheck.ok) return targetCheck;
+    const targetFolderId = targetCheck.folderId;
+
+    if (existing.nodeType === 'folder') {
+      if (targetFolderId === id) {
+        return { ok: false, statusCode: 400, msg: '不能将文件夹移动到自身目录下' };
+      }
+      const allDocs = await listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []);
+      const folderMap = new Map();
+      allDocs.forEach(d => { if (d && d.nodeType === 'folder') folderMap.set(d.id, d); });
+      let cursor = targetFolderId;
+      let guard = 0;
+      while (cursor && guard < 30) {
+        if (cursor === id) return { ok: false, statusCode: 400, msg: '不能将文件夹移动到其子文件夹下' };
+        const f = folderMap.get(cursor);
+        cursor = f ? String(f.parentId || '') : '';
+        guard += 1;
+      }
+      const dup = allDocs.some(d => d && d.id !== id && d.nodeType === 'folder' && String(d.parentId || '') === targetFolderId && String(d.title || '').trim() === String(existing.title || '').trim());
+      if (dup) return { ok: false, statusCode: 400, msg: '目标目录下已存在同名文件夹' };
+      existing.parentId = targetFolderId;
+    } else {
+      existing.folderId = targetFolderId;
+    }
+    existing.updateTime = formatNow();
+    delete existing._id;
+    await setDoc(COL_LIBRARY, id, existing);
+    const hydrated = await hydrateLibraryDocUrls([cleanDocId(existing)]);
+    return { ok: true, doc: hydrated[0] };
+  }
+
   if (op === 'delete') {
     if (!canDeleteTenantResource(auth)) {
       return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除资料' };
@@ -4477,6 +4590,26 @@ async function handlePcManageLibrary(payload, auth) {
     if (!existing) return { ok: false, statusCode: 404, msg: '资料不存在' };
     if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室资料' };
     await ensureCollection(COL_LIBRARY);
+    if (existing.nodeType === 'folder') {
+      const fallbackFolderId = String(existing.parentId || '');
+      const allDocs = await listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => []);
+      const nowStr = formatNow();
+      const movedChildIds = [];
+      for (const child of allDocs) {
+        if (!child || child.id === id) continue;
+        if (child.nodeType === 'folder' && String(child.parentId || '') === id) {
+          const updated = { ...cleanDocId(child), parentId: fallbackFolderId, updateTime: nowStr };
+          await setDoc(COL_LIBRARY, child.id, updated);
+          movedChildIds.push(child.id);
+        } else if (child.nodeType !== 'folder' && String(child.folderId || '') === id) {
+          const updated = { ...cleanDocId(child), folderId: fallbackFolderId, updateTime: nowStr };
+          await setDoc(COL_LIBRARY, child.id, updated);
+          movedChildIds.push(child.id);
+        }
+      }
+      await db.collection(COL_LIBRARY).doc(id).remove();
+      return { ok: true, deletedId: id, deletedFolder: true, fallbackFolderId, movedChildIds };
+    }
     await db.collection(COL_LIBRARY).doc(id).remove();
     const fid = String(existing.fileId || '').trim();
     if (fid && fid.startsWith('cloud://') && fid.includes(`/deliverables/${tenantId}/`) && typeof cloud.deleteFile === 'function') {
@@ -4494,8 +4627,10 @@ async function handlePcManageLibrary(payload, auth) {
     const existing = await getDoc(COL_LIBRARY, id);
     if (!existing) return { ok: false, statusCode: 404, msg: '资料不存在' };
     if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室资料' };
+    if (existing.nodeType === 'folder') return { ok: false, statusCode: 400, msg: '文件夹不支持单独设为公开' };
     existing.isPublic = !existing.isPublic;
     existing.updateTime = formatNow();
+    delete existing._id;
     await setDoc(COL_LIBRARY, id, existing);
     const hydrated = await hydrateLibraryDocUrls([cleanDocId(existing)]);
     return { ok: true, doc: hydrated[0] };
@@ -4506,6 +4641,9 @@ async function handlePcManageLibrary(payload, auth) {
   if (existing && existing.tenantId !== tenantId) {
     return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室资料' };
   }
+  const rawFolderId = payload.folderId !== undefined ? payload.folderId : ((existing && existing.folderId) || '');
+  const folderCheck = await normalizeFolderId(rawFolderId);
+  if (!folderCheck.ok) return folderCheck;
   const fileName = String(payload.fileName !== undefined ? payload.fileName : ((existing && existing.fileName) || '')).trim();
   const title = String(payload.title !== undefined ? payload.title : ((existing && existing.title) || fileName.replace(/\.[^.]+$/, ''))).trim();
   if (!title) {
@@ -4521,6 +4659,8 @@ async function handlePcManageLibrary(payload, auth) {
     ...(existing || {}),
     id,
     tenantId,
+    nodeType: 'file',
+    folderId: folderCheck.folderId,
     title: title.slice(0, 120),
     category: String(payload.category !== undefined ? payload.category : ((existing && existing.category) || '课件资料')).trim().slice(0, 40),
     fileName: (fileName || title).slice(0, 140),

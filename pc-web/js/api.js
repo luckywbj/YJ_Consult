@@ -2491,10 +2491,113 @@
     const tid = resolveEffectiveDemoTenantId(targetTenantId);
     const db = getDemoDb();
     const list = Array.isArray(db.libraryDocs) ? db.libraryDocs : (db.libraryDocs = []);
+    const sess = getSession();
+    const ensureValidFolder = (rawFid) => {
+      const fid = String(rawFid || '').trim();
+      if (!fid) return '';
+      const hit = list.find(x => x && x.id === fid && x.tenantId === tid && x.nodeType === 'folder');
+      if (!hit) throw new Error('目标文件夹不存在');
+      return fid;
+    };
+    if (op === 'createFolder') {
+      const title = String(payload.title || '').trim().slice(0, 60);
+      if (!title) throw new Error('请填写文件夹名称');
+      const parentId = ensureValidFolder(payload.parentId);
+      if (list.some(x => x && x.tenantId === tid && x.nodeType === 'folder' && String(x.parentId || '') === parentId && String(x.title || '').trim() === title)) {
+        throw new Error('当前目录下已存在同名文件夹');
+      }
+      const doc = {
+        id: 'FLD-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4),
+        tenantId: tid,
+        nodeType: 'folder',
+        title,
+        parentId,
+        folderId: '',
+        isPublic: false,
+        fileName: '',
+        fileExt: '',
+        fileSize: 0,
+        fileId: '',
+        fileUrl: '',
+        category: '',
+        summary: '',
+        uploadBy: (sess && sess.user && sess.user.name) || '导师',
+        createTime: nowStr(),
+        updateTime: nowStr()
+      };
+      list.unshift(doc);
+      saveDemoDb(db);
+      return { ok: true, doc };
+    }
+    if (op === 'rename') {
+      const it = list.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!it) throw new Error('目标不存在');
+      const title = String(payload.title || '').trim().slice(0, 120);
+      if (!title) throw new Error('名称不能为空');
+      if (it.nodeType === 'folder') {
+        const pid = String(it.parentId || '');
+        if (list.some(x => x && x.id !== it.id && x.tenantId === tid && x.nodeType === 'folder' && String(x.parentId || '') === pid && String(x.title || '').trim() === title)) {
+          throw new Error('当前目录下已存在同名文件夹');
+        }
+        it.title = title.slice(0, 60);
+      } else {
+        const ext = it.fileExt || ((it.fileName || '').match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+        it.title = title;
+        it.fileName = ext && !title.toLowerCase().endsWith('.' + ext.toLowerCase()) ? `${title}.${ext}` : title;
+      }
+      it.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, doc: it };
+    }
+    if (op === 'move') {
+      const it = list.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!it) throw new Error('目标不存在');
+      const targetFolderId = ensureValidFolder(payload.targetFolderId);
+      if (it.nodeType === 'folder') {
+        if (targetFolderId === it.id) throw new Error('不能将文件夹移动到自身目录下');
+        let cur = targetFolderId;
+        let guard = 0;
+        while (cur && guard < 30) {
+          if (cur === it.id) throw new Error('不能将文件夹移动到其子文件夹下');
+          const f = list.find(x => x && x.tenantId === tid && x.nodeType === 'folder' && x.id === cur);
+          cur = f ? String(f.parentId || '') : '';
+          guard += 1;
+        }
+        if (list.some(x => x && x.id !== it.id && x.tenantId === tid && x.nodeType === 'folder' && String(x.parentId || '') === targetFolderId && String(x.title || '').trim() === String(it.title || '').trim())) {
+          throw new Error('目标目录下已存在同名文件夹');
+        }
+        it.parentId = targetFolderId;
+      } else {
+        it.folderId = targetFolderId;
+      }
+      it.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, doc: it };
+    }
     if (op === 'delete') {
       if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除资料');
       const idx = list.findIndex(x => x.id === payload.id && x.tenantId === tid);
       if (idx < 0) throw new Error('资料不存在');
+      const target = list[idx];
+      if (target && target.nodeType === 'folder') {
+        const fallbackFolderId = String(target.parentId || '');
+        const movedChildIds = [];
+        list.forEach(ch => {
+          if (!ch || ch.tenantId !== tid || ch.id === target.id) return;
+          if (ch.nodeType === 'folder' && String(ch.parentId || '') === target.id) {
+            ch.parentId = fallbackFolderId;
+            ch.updateTime = nowStr();
+            movedChildIds.push(ch.id);
+          } else if (ch.nodeType !== 'folder' && String(ch.folderId || '') === target.id) {
+            ch.folderId = fallbackFolderId;
+            ch.updateTime = nowStr();
+            movedChildIds.push(ch.id);
+          }
+        });
+        list.splice(idx, 1);
+        saveDemoDb(db);
+        return { ok: true, deletedId: payload.id, deletedFolder: true, fallbackFolderId, movedChildIds };
+      }
       list.splice(idx, 1);
       saveDemoDb(db);
       return { ok: true, deletedId: payload.id, storageUsage: computeDemoStorageUsage(db, tid) };
@@ -2502,6 +2605,7 @@
     if (op === 'togglePublic') {
       const it = list.find(x => x.id === payload.id && x.tenantId === tid);
       if (!it) throw new Error('资料不存在');
+      if (it.nodeType === 'folder') throw new Error('文件夹不支持单独设为公开');
       it.isPublic = !it.isPublic;
       it.updateTime = nowStr();
       saveDemoDb(db);
@@ -2510,15 +2614,17 @@
     const id = payload.id || ('LIB-' + Date.now().toString(36));
     const idx = list.findIndex(x => x.id === id && x.tenantId === tid);
     const existing = idx >= 0 ? list[idx] : null;
+    const folderId = ensureValidFolder(payload.folderId !== undefined ? payload.folderId : ((existing && existing.folderId) || ''));
     const fileName = String(payload.fileName !== undefined ? payload.fileName : ((existing && existing.fileName) || '')).trim();
     const title = String(payload.title !== undefined ? payload.title : ((existing && existing.title) || fileName.replace(/\.[^.]+$/, ''))).trim();
     if (!title) throw new Error('请填写资料标题');
     const extMatch = (fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-    const sess = getSession();
     const doc = {
       ...(existing || {}),
       id,
       tenantId: tid,
+      nodeType: 'file',
+      folderId,
       title,
       category: String(payload.category !== undefined ? payload.category : ((existing && existing.category) || '课件资料')).trim(),
       fileName: fileName || title,
@@ -2597,7 +2703,7 @@
     });
   }
 
-  const DEFAULT_DEMO_STORAGE_QUOTA = 2 * 1024 * 1024 * 1024;
+  const DEFAULT_DEMO_STORAGE_QUOTA = 10 * 1024 * 1024 * 1024;
   const MAX_DOC_UPLOAD_BYTES = 50 * 1024 * 1024;
   const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
   const MAX_FALLBACK_CHUNK_BYTES = 15 * 1024 * 1024;
@@ -2632,7 +2738,7 @@
       else if (kind === 'deliverable') deliverableCount += 1;
     };
     (Array.isArray(db && db.libraryDocs) ? db.libraryDocs : []).forEach((d, idx) => {
-      if (d && d.tenantId === tid) track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library');
+      if (d && d.tenantId === tid && d.nodeType !== 'folder') track(d.fileId, d.fileSize, `lib_${d.id || idx}`, 'library');
     });
     (Array.isArray(db && db.products) ? db.products : []).forEach((p, pidx) => {
       if (!p || p.tenantId !== tid || !Array.isArray(p.stages)) return;
