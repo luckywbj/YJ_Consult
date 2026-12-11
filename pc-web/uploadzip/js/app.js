@@ -239,6 +239,10 @@
     if (sbTitle) sbTitle.textContent = '';
     const sbSub = document.getElementById('sbBrandSub');
     if (sbSub) sbSub.textContent = '';
+    const ud = document.getElementById('topbarUserDropdown');
+    if (ud) ud.classList.add('hidden');
+    const umWrap = document.getElementById('topbarUserMenuWrap');
+    if (umWrap) umWrap.classList.remove('open');
     const qPhone = new URLSearchParams(window.location.search).get('phone');
     const userInput = document.getElementById('loginUsername');
     if (qPhone && userInput && !userInput.value) {
@@ -341,7 +345,28 @@
     const platformMode = isPlatformConsoleActive();
     const tenant = state.studioData.tenant || {};
 
-    document.getElementById('topbarUserChip').textContent = user.name ? `${user.name} · ${user.title || ''}` : '未登录';
+    const userNameEl = document.getElementById('topbarUserName');
+    const userAvatarEl = document.getElementById('topbarUserAvatar');
+    const billingMenuEl = document.getElementById('udItemBilling');
+    const siteCfg = (state.studioData && state.studioData.siteConfig) || {};
+    const brandCfg = (state.studioData && state.studioData.brandConfig) || {};
+    const displayUserName = user.name || (!platformMode && tenant.mentorName) || '未登录';
+    const avatarUrl = !platformMode ? (siteCfg.mentorAvatar || brandCfg.avatarUrl || tenant.avatar || '') : '';
+    if (userNameEl) {
+      userNameEl.textContent = displayUserName;
+    } else {
+      const chipEl = document.getElementById('topbarUserChip');
+      if (chipEl) chipEl.textContent = user.name ? `${user.name} · ${user.title || ''}` : '未登录';
+    }
+    if (userAvatarEl) {
+      const initial = String(displayUserName).trim().slice(0, 1) || '导';
+      userAvatarEl.innerHTML = avatarUrl
+        ? `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(displayUserName)}" />`
+        : escapeHtml(initial);
+    }
+    if (billingMenuEl) {
+      billingMenuEl.classList.toggle('hidden', platformMode);
+    }
     document.getElementById('sbBrandTitle').textContent = platformMode ? '果 石 空 间' : (tenant.studioName || '导师工作室');
     document.getElementById('sbBrandSub').textContent = platformMode ? 'SaaS 平台总控中心' : '一导师一独立交付后台';
 
@@ -4086,8 +4111,8 @@
     const daysLeft = Number.isNaN(expDate.getTime()) ? 0 : Math.ceil((expDate - today) / 86400000);
 
     // 始终在导师工作台顶部状态栏同步展示当前套餐与到期日（正式版/体验版均可见）
-    const userChip = document.getElementById('topbarUserChip');
-    if (userChip && userChip.parentNode) {
+    const anchorEl = document.getElementById('btnRefreshData') || document.getElementById('topbarUserMenuWrap') || document.getElementById('topbarUserChip');
+    if (anchorEl && anchorEl.parentNode) {
       const chip = existingChip || document.createElement('button');
       chip.id = 'topbarStudioExpire';
       chip.type = 'button';
@@ -4109,7 +4134,7 @@
         ? `🎁 体验期 · 到期 ${tenant.expireTime || '-'}`
         : `💎 ${tenant.plan || '正式版'} · 到期 ${tenant.expireTime || '-'}`;
       chip.onclick = () => openUpgradeOfficialModal(tenant);
-      if (!existingChip) userChip.parentNode.insertBefore(chip, userChip);
+      if (!existingChip) anchorEl.parentNode.insertBefore(chip, anchorEl);
     }
 
     const isExpiringSoon = !isTrial && daysLeft <= 7;
@@ -5351,8 +5376,352 @@
       state.view = 'platform_overview';
       refreshCurrentPortal(true);
     });
-    document.getElementById('btnRefreshData').addEventListener('click', () => refreshCurrentPortal(false));
-    document.getElementById('btnLogout').addEventListener('click', () => { API.logout(); enterLoginScreen(); });
+    document.getElementById('btnRefreshData').addEventListener('click', async () => {
+      const btn = document.getElementById('btnRefreshData');
+      if (btn) btn.classList.add('spinning');
+      try {
+        await refreshCurrentPortal(false);
+      } finally {
+        if (btn) setTimeout(() => btn.classList.remove('spinning'), 320);
+      }
+    });
+
+    // 顶栏用户下拉菜单：个人中心 / 服务续费 / 帮助中心 / 网络测速 / 清除缓存 / 退出登录
+    const userMenuWrap = document.getElementById('topbarUserMenuWrap');
+    const userChipBtn = document.getElementById('topbarUserChip');
+    const userDropdown = document.getElementById('topbarUserDropdown');
+    const closeUserMenu = () => {
+      if (userDropdown) userDropdown.classList.add('hidden');
+      if (userMenuWrap) userMenuWrap.classList.remove('open');
+      if (userChipBtn) userChipBtn.setAttribute('aria-expanded', 'false');
+    };
+    if (userChipBtn && userDropdown) {
+      userChipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = !userDropdown.classList.contains('hidden');
+        if (isOpen) {
+          closeUserMenu();
+        } else {
+          userDropdown.classList.remove('hidden');
+          if (userMenuWrap) userMenuWrap.classList.add('open');
+          userChipBtn.setAttribute('aria-expanded', 'true');
+        }
+      });
+      userDropdown.addEventListener('click', (e) => {
+        const item = e.target.closest('.ud-item[data-action]');
+        if (!item) return;
+        const action = item.dataset.action;
+        closeUserMenu();
+        if (action === 'profile') openPersonalCenterModal();
+        else if (action === 'billing') {
+          if (isPlatformConsoleActive()) {
+            openBillingConfigModal();
+          } else {
+            state.studioModule = 'config';
+            state.view = 'billing';
+            renderShell();
+          }
+        } else if (action === 'help') openHelpCenterModal();
+        else if (action === 'speedtest') openSpeedTestModal();
+        else if (action === 'clear_cache') openClearCacheModal();
+        else if (action === 'logout') {
+          API.logout();
+          enterLoginScreen();
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (userMenuWrap && !userMenuWrap.contains(e.target)) closeUserMenu();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeUserMenu();
+      });
+    }
+  }
+
+  function openPersonalCenterModal() {
+    const sess = API.getSession() || {};
+    const user = sess.user || {};
+    const platformMode = isPlatformConsoleActive();
+    const tenant = (state.studioData && state.studioData.tenant) || {};
+    const siteCfg = (state.studioData && state.studioData.siteConfig) || {};
+    const brandCfg = (state.studioData && state.studioData.brandConfig) || {};
+    const avatarUrl = !platformMode ? (siteCfg.mentorAvatar || brandCfg.avatarUrl || tenant.avatar || '') : '';
+    const displayName = user.name || tenant.mentorName || '未命名用户';
+    const initial = String(displayName).trim().slice(0, 1) || '导';
+    const roleLabel = user.title || (user.role === 'platform' ? '平台超级管理员' : (user.role === 'assistant' ? '工作室助教' : '工作室主理人'));
+    const modeLabel = API.getMode() === 'cloud'
+      ? (API.isUsingLocalProxy() ? '微信云开发（官方代理）' : '微信云开发（直连）')
+      : '本地多租户演示模式';
+
+    const formatBytesShort = (b) => {
+      const n = Number(b) || 0;
+      if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+      if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
+      return `${n} B`;
+    };
+    const usedBytes = (state.studioData && state.studioData.storageUsedBytes) || 0;
+    const quotaBytes = Number(tenant.storageQuotaBytes) || (10 * 1024 * 1024 * 1024);
+
+    const bodyHtml = `
+      <div style="display:flex;align-items:center;gap:14px;padding:14px;border-radius:12px;background:#faf7f3;border:1px solid #ece3d7;margin-bottom:14px;">
+        <div style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#c79a63,#8f5f32);color:#fff;font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+          ${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" style="width:100%;height:100%;object-fit:cover;" />` : escapeHtml(initial)}
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:16px;font-weight:700;color:#1f1a16;">${escapeHtml(displayName)}</div>
+          <div style="font-size:12.5px;color:#7b7066;margin-top:2px;">${escapeHtml(roleLabel)}${user.phone || user.username ? ` · ${escapeHtml(user.phone || user.username)}` : ''}</div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;font-size:13px;">
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-size:11.5px;color:#8c8176;">所属工作室</div>
+          <div style="font-weight:600;color:#221d19;margin-top:3px;">${escapeHtml(platformMode ? '果石空间 · 平台总控' : (tenant.studioName || '未设置'))}</div>
+        </div>
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-size:11.5px;color:#8c8176;">当前套餐与有效期</div>
+          <div style="font-weight:600;color:#221d19;margin-top:3px;">${platformMode ? '平台超管权限' : `${escapeHtml(tenant.plan || '体验版')} · 至 ${escapeHtml(tenant.expireTime || '-')}`}</div>
+        </div>
+        ${!platformMode ? `
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-size:11.5px;color:#8c8176;">存储空间用量</div>
+          <div style="font-weight:600;color:#221d19;margin-top:3px;">${formatBytesShort(usedBytes)} / ${formatBytesShort(quotaBytes)}</div>
+        </div>` : ''}
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-size:11.5px;color:#8c8176;">当前运行模式</div>
+          <div style="font-weight:600;color:#221d19;margin-top:3px;">${escapeHtml(modeLabel)}</div>
+        </div>
+      </div>
+      ${!platformMode ? `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" id="pcJumpAccounts">前往助教与账号管理</button>
+        <button type="button" class="btn btn-outline btn-sm" id="pcJumpSite">编辑官网品牌与头像</button>
+        <button type="button" class="btn btn-outline btn-sm" id="pcJumpBilling">查看服务续费</button>
+        ${tenant.tenantId ? `<button type="button" class="btn btn-outline btn-sm" id="pcCopyTenantId">复制工作室 ID</button>` : ''}
+      </div>` : ''}
+    `;
+
+    openModal('个人中心', bodyHtml, '<button type="button" class="btn btn-primary btn-sm" id="pcCloseBtn">关闭</button>');
+    const closeBtn = document.getElementById('pcCloseBtn');
+    if (closeBtn) closeBtn.onclick = closeModal;
+    const accBtn = document.getElementById('pcJumpAccounts');
+    if (accBtn) accBtn.onclick = () => { closeModal(); state.studioModule = 'config'; state.view = 'accounts'; renderShell(); };
+    const siteBtn = document.getElementById('pcJumpSite');
+    if (siteBtn) siteBtn.onclick = () => { closeModal(); state.studioModule = 'acquisition'; state.view = 'acq_site'; renderShell(); };
+    const billBtn = document.getElementById('pcJumpBilling');
+    if (billBtn) billBtn.onclick = () => { closeModal(); state.studioModule = 'config'; state.view = 'billing'; renderShell(); };
+    const copyIdBtn = document.getElementById('pcCopyTenantId');
+    if (copyIdBtn && tenant.tenantId) copyIdBtn.onclick = () => copyText(tenant.tenantId, `已复制工作室 ID：${tenant.tenantId}`);
+  }
+
+  async function openHelpCenterModal() {
+    const bodyHtml = `
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+        <div style="padding:12px 14px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-weight:700;font-size:13.5px;color:#1f1a16;margin-bottom:4px;">1. 新工作室快速上手 3 步</div>
+          <div style="font-size:12.5px;color:#665d55;line-height:1.65;">先在「获客 › 品牌官网」配置头像与简介，再在「服务 › 课程产品」上架陪跑/课程，最后通过「获客 › 太阳码分发」分享给学员即可开始收单与交付。</div>
+        </div>
+        <div style="padding:12px 14px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-weight:700;font-size:13.5px;color:#1f1a16;margin-bottom:4px;">2. 资料库与大文件上传</div>
+          <div style="font-size:12.5px;color:#665d55;line-height:1.65;">每个工作室默认享有 10GB 独立存储空间，支持新建文件夹分类、文件改名与移动；视频类素材建议优先压制为 MP4 (H.264) 以提升学员播放流畅度。</div>
+        </div>
+        <div style="padding:12px 14px;border-radius:10px;border:1px solid #ede6dc;background:#fff;">
+          <div style="font-weight:700;font-size:13.5px;color:#1f1a16;margin-bottom:4px;">3. 经营看板与订单实收口径</div>
+          <div style="font-size:12.5px;color:#665d55;line-height:1.65;">看板累计实收与「订单管理」页保持严格一致，按订单净实收（实收 − 退款）统计，并实时预警待收尾款、掉队学员及即将结营续费窗口。</div>
+        </div>
+      </div>
+      <div id="helpAdvisorCard" style="padding:12px 14px;border-radius:10px;background:#faf5ed;border:1px solid #e7d6be;font-size:12.5px;color:#5c4529;">
+        正在加载专属平台顾问联系方式...
+      </div>
+    `;
+    openModal('帮助中心', bodyHtml, '<button type="button" class="btn btn-primary btn-sm" id="helpCloseBtn">我知道了</button>');
+    const closeBtn = document.getElementById('helpCloseBtn');
+    if (closeBtn) closeBtn.onclick = closeModal;
+
+    try {
+      const bRes = await API.getBillingConfig();
+      const cfg = (bRes && bRes.config) || {};
+      const advEl = document.getElementById('helpAdvisorCard');
+      if (!advEl) return;
+      if (cfg.advisorWechat || cfg.advisorPhone) {
+        advEl.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:700;color:#3d2a14;margin-bottom:2px;">需要人工协助或定制支持？</div>
+              <div>
+                ${cfg.advisorWechat ? `顾问微信：<strong>${escapeHtml(cfg.advisorWechat)}</strong>` : ''}
+                ${cfg.advisorPhone ? ` · 电话：<strong>${escapeHtml(cfg.advisorPhone)}</strong>` : ''}
+              </div>
+            </div>
+            ${cfg.advisorWechat ? '<button type="button" class="btn btn-outline btn-sm" id="helpCopyWechat">复制微信号</button>' : ''}
+          </div>
+        `;
+        const copyBtn = document.getElementById('helpCopyWechat');
+        if (copyBtn) copyBtn.onclick = () => copyText(cfg.advisorWechat, `已复制顾问微信号：${cfg.advisorWechat}`);
+      } else {
+        advEl.textContent = '如需进一步技术支持或扩容咨询，请联系果石空间专属服务顾问。';
+      }
+    } catch (_) {
+      const advEl = document.getElementById('helpAdvisorCard');
+      if (advEl) advEl.textContent = '如需进一步技术支持，请联系果石空间专属服务顾问。';
+    }
+  }
+
+  function openSpeedTestModal() {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const netType = conn ? `${conn.effectiveType || '未知'}${conn.downlink ? ` · 下行约 ${conn.downlink} Mbps` : ''}` : (navigator.onLine ? '在线（浏览器未暴露带宽估算）' : '离线');
+    const modeDesc = API.getMode() === 'cloud'
+      ? (API.isUsingLocalProxy() ? '微信云开发 · 官方代理 (/api/cloud)' : `微信云开发 · 直连 (${API.getEffectiveCloudUrl() || '默认网关'})`)
+      : '本地演示模式（无需公网请求）';
+
+    const bodyHtml = `
+      <div style="padding:14px;border-radius:12px;background:#faf7f3;border:1px solid #ece3d7;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:12.5px;color:#7b7066;">连接通道</span>
+          <span style="font-size:12.5px;font-weight:600;color:#221d19;">${escapeHtml(modeDesc)}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12.5px;color:#7b7066;">本机网络状态</span>
+          <span style="font-size:12.5px;font-weight:600;color:#221d19;">${escapeHtml(netType)}</span>
+        </div>
+      </div>
+      <div id="speedTestResultBox" style="padding:18px;border-radius:12px;border:1px solid #ede6dc;background:#fff;text-align:center;">
+        <div style="font-size:14px;color:#6e6359;">正在执行 3 轮云端接口往返延迟测速...</div>
+      </div>
+    `;
+    openModal(
+      '网络测速与连接诊断',
+      bodyHtml,
+      '<button type="button" class="btn btn-outline btn-sm" id="btnRetestSpeed">重新测速</button><button type="button" class="btn btn-primary btn-sm" id="btnCloseSpeed">关闭</button>'
+    );
+
+    const runTest = async () => {
+      const box = document.getElementById('speedTestResultBox');
+      const retestBtn = document.getElementById('btnRetestSpeed');
+      if (!box) return;
+      if (retestBtn) retestBtn.disabled = true;
+      box.innerHTML = '<div style="font-size:13.5px;color:#6e6359;">测速中，请稍候（第 1 / 3 轮）...</div>';
+
+      if (API.getMode() !== 'cloud') {
+        box.innerHTML = `
+          <div style="font-size:26px;font-weight:700;color:#2e6b29;margin-bottom:4px;">&lt; 5 ms</div>
+          <div style="font-size:12.5px;color:#2e6b29;font-weight:600;">本地演示模式 · 响应极速</div>
+          <div style="font-size:12px;color:#8c8176;margin-top:6px;">当前数据直接读写本机浏览器，未发起云端网络请求。</div>
+        `;
+        if (retestBtn) retestBtn.disabled = false;
+        return;
+      }
+
+      const samples = [];
+      let lastErr = '';
+      for (let i = 0; i < 3; i++) {
+        if (!document.getElementById('speedTestResultBox')) return;
+        box.innerHTML = `<div style="font-size:13.5px;color:#6e6359;">测速中，请稍候（第 ${i + 1} / 3 轮）...</div>`;
+        const t0 = performance.now();
+        try {
+          const r = await API.testCloudHealth();
+          const dt = Math.round(performance.now() - t0);
+          if (r && r.ok) samples.push(dt);
+          else lastErr = (r && r.msg) || '接口返回异常';
+        } catch (err) {
+          lastErr = (err && err.message) || '网络连接超时';
+        }
+      }
+
+      if (!document.getElementById('speedTestResultBox')) return;
+      if (samples.length === 0) {
+        box.innerHTML = `
+          <div style="font-size:22px;font-weight:700;color:#b83227;margin-bottom:6px;">连接异常</div>
+          <div style="font-size:12.5px;color:#8c8176;">${escapeHtml(lastErr || '无法连接云端接口，请检查网络或代理配置')}</div>
+        `;
+      } else {
+        const avg = Math.round(samples.reduce((s, x) => s + x, 0) / samples.length);
+        const min = Math.min(...samples);
+        const max = Math.max(...samples);
+        let badge = '极速流畅', color = '#2e6b29';
+        if (avg >= 1000) { badge = '延迟较高，建议检查网络'; color = '#b83227'; }
+        else if (avg >= 400) { badge = '网络一般'; color = '#b06d1a'; }
+        else if (avg >= 180) { badge = '连接良好'; color = '#2e6b29'; }
+        box.innerHTML = `
+          <div style="font-size:30px;font-weight:700;color:${color};line-height:1.1;">${avg} <span style="font-size:14px;font-weight:500;">ms</span></div>
+          <div style="font-size:13px;font-weight:600;color:${color};margin-top:6px;">${badge}</div>
+          <div style="font-size:12px;color:#8c8176;margin-top:8px;">
+            3 轮采样：${samples.map(v => `${v}ms`).join(' / ')}（最低 ${min}ms · 最高 ${max}ms）
+          </div>
+        `;
+      }
+      if (retestBtn) retestBtn.disabled = false;
+    };
+
+    const closeBtn = document.getElementById('btnCloseSpeed');
+    if (closeBtn) closeBtn.onclick = closeModal;
+    const retestBtn = document.getElementById('btnRetestSpeed');
+    if (retestBtn) retestBtn.onclick = runTest;
+    runTest();
+  }
+
+  function openClearCacheModal() {
+    let lsBytes = 0;
+    let lsCount = 0;
+    try {
+      lsCount = localStorage.length;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        const v = localStorage.getItem(k) || '';
+        lsBytes += (k.length + v.length) * 2;
+      }
+    } catch (_) {}
+    const kbText = lsBytes >= 1024 ? `${(lsBytes / 1024).toFixed(1)} KB` : `${lsBytes} B`;
+
+    const bodyHtml = `
+      <div style="font-size:13.5px;color:#3a342e;line-height:1.7;margin-bottom:12px;">
+        当前浏览器本地缓存共 <strong>${lsCount}</strong> 项（约 <strong>${kbText}</strong>）。如遇页面数据未及时更新或显示异常，可按需清理缓存：
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:#6b625a;background:#faf7f3;border:1px solid #ece3d7;border-radius:10px;padding:12px;">
+        <div>• <strong>仅清页面缓存（保持登录）</strong>：保留当前登录态与云端连接配置，清理临时缓存并立即重新拉取云端最新数据。</div>
+        <div>• <strong>清空全部缓存并刷新</strong>：清空所有本地存储（含本地登录态与演示数据）并重新加载页面。</div>
+      </div>
+    `;
+    openModal(
+      '清除本地缓存',
+      bodyHtml,
+      '<button type="button" class="btn btn-outline btn-sm" id="btnCacheCancel">取消</button>'
+      + '<button type="button" class="btn btn-outline btn-sm" id="btnCacheSoft">仅清页面缓存</button>'
+      + '<button type="button" class="btn btn-danger btn-sm" id="btnCacheHard">清空全部并刷新</button>'
+    );
+
+    const cancelBtn = document.getElementById('btnCacheCancel');
+    if (cancelBtn) cancelBtn.onclick = closeModal;
+    const softBtn = document.getElementById('btnCacheSoft');
+    if (softBtn) {
+      softBtn.onclick = async () => {
+        try {
+          sessionStorage.clear();
+          const keepKeys = new Set(['yz_saas_session_v1', 'yz_saas_cloud_url_v1', 'yz_saas_force_demo_v1', 'yz_saas_public_base_v1']);
+          const toRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && !keepKeys.has(k)) toRemove.push(k);
+          }
+          toRemove.forEach(k => localStorage.removeItem(k));
+        } catch (_) {}
+        closeModal();
+        showToast('已清除页面缓存，正在重新同步数据...');
+        await refreshCurrentPortal(false);
+      };
+    }
+    const hardBtn = document.getElementById('btnCacheHard');
+    if (hardBtn) {
+      hardBtn.onclick = () => {
+        try {
+          sessionStorage.clear();
+          localStorage.clear();
+        } catch (_) {}
+        closeModal();
+        showToast('已清空全部本地缓存，正在刷新页面...');
+        setTimeout(() => window.location.reload(), 350);
+      };
+    }
   }
 
   async function init() {
