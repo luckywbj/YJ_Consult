@@ -222,6 +222,23 @@
     state.inspectTenantId = '';
     document.getElementById('loginView').classList.remove('hidden');
     document.getElementById('appShell').classList.add('hidden');
+    // 清空上一登录态残留的壳层与主内容，避免切换账号登录时闪现旧角色页面
+    const navEl = document.getElementById('sidebarNav');
+    if (navEl) navEl.innerHTML = '';
+    const mainEl = document.getElementById('mainAppContent');
+    if (mainEl) mainEl.innerHTML = '';
+    const railEl = document.getElementById('primaryRail');
+    if (railEl) { railEl.innerHTML = ''; railEl.classList.add('hidden'); }
+    const inspectEl = document.getElementById('inspectBanner');
+    if (inspectEl) inspectEl.classList.add('hidden');
+    const sidebarEl = document.querySelector('.sidebar');
+    if (sidebarEl) sidebarEl.classList.remove('studio-sub-sidebar');
+    const titleEl = document.getElementById('topbarTitle');
+    if (titleEl) titleEl.textContent = '';
+    const sbTitle = document.getElementById('sbBrandTitle');
+    if (sbTitle) sbTitle.textContent = '';
+    const sbSub = document.getElementById('sbBrandSub');
+    if (sbSub) sbSub.textContent = '';
     const qPhone = new URLSearchParams(window.location.search).get('phone');
     const userInput = document.getElementById('loginUsername');
     if (qPhone && userInput && !userInput.value) {
@@ -271,9 +288,7 @@
   const SVC_VIEWS = ['studio_dashboard', 'svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'];
   const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
 
-  function enterMainApp() {
-    document.getElementById('loginView').classList.add('hidden');
-    document.getElementById('appShell').classList.remove('hidden');
+  async function enterMainApp() {
     syncModeBadges();
     const sess = API.getSession();
     if (sess && sess.user && sess.user.role === 'platform' && !state.inspectTenantId) {
@@ -282,7 +297,11 @@
       state.studioModule = 'service';
       state.view = 'svc_management';
     }
-    refreshCurrentPortal(true);
+    const ok = await refreshCurrentPortal(true);
+    if (ok) {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+    }
   }
 
   async function refreshCurrentPortal(silent) {
@@ -304,13 +323,15 @@
       }
       renderShell();
       if (!silent) showToast('云端与当前视图数据已同步');
+      return true;
     } catch (err) {
       if (err && err.code === 401) {
         enterLoginScreen();
         showToast(err.msg || '请重新登录');
-        return;
+        return false;
       }
       showToast(err.message || '加载失败');
+      return false;
     }
   }
 
@@ -5303,12 +5324,26 @@
     });
 
     document.getElementById('btnLoginSubmit').addEventListener('click', async () => {
-      const u = document.getElementById('loginUsername').value;
-      const p = document.getElementById('loginPassword').value;
-      const res = await API.login(state.loginType, u, p);
-      if (!res.ok) { showToast(res.msg); return; }
-      state.inspectTenantId = '';
-      enterMainApp();
+      const btn = document.getElementById('btnLoginSubmit');
+      if (btn && btn.disabled) return;
+      const origText = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '登录中...';
+      }
+      try {
+        const u = document.getElementById('loginUsername').value;
+        const p = document.getElementById('loginPassword').value;
+        const res = await API.login(state.loginType, u, p);
+        if (!res.ok) { showToast(res.msg); return; }
+        state.inspectTenantId = '';
+        await enterMainApp();
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = origText || '进入工作台';
+        }
+      }
     });
 
     document.getElementById('btnExitInspect').addEventListener('click', () => {
