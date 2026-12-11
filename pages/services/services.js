@@ -10,6 +10,29 @@ function stripHtmlText(html) {
     .trim();
 }
 
+function formatBytesLabel(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return '';
+  if (b < 1024) return `${b}B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)}KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)}MB`;
+}
+
+function normalizeAttachmentItem(att) {
+  const rawName = String((att && (att.fileName || att.title)) || '课件文档').trim();
+  const m = (rawName + ' ' + String((att && att.fileUrl) || '')).toLowerCase().match(/\.([a-z0-9]+)(?:\?|#|$|\s)/);
+  const ext = (att && att.fileExt ? String(att.fileExt) : (m ? m[1] : '')).toUpperCase() || 'FILE';
+  return {
+    id: (att && att.id) || ('ATT-' + rawName),
+    fileName: rawName,
+    extLabel: ext === 'XLSX' || ext === 'XLS' ? 'EXCEL' : (ext === 'DOCX' || ext === 'DOC' ? 'WORD' : (ext === 'PPTX' || ext === 'PPT' ? 'PPT' : ext)),
+    sizeLabel: formatBytesLabel(att && att.fileSize),
+    fileId: String((att && att.fileId) || '').trim(),
+    fileUrl: String((att && att.fileUrl) || '').trim(),
+    summary: String((att && att.summary) || '').trim()
+  };
+}
+
 function mapProductForLearnView(p, hasCourseAccess = false) {
   const priceNum = Math.max(0, Number(p.price) || 0);
   const name = String(p.name || '商业咨询产品').trim();
@@ -32,6 +55,8 @@ function mapProductForLearnView(p, hasCourseAccess = false) {
       globalNodeIdx += 1;
       const canStudy = !!(hasCourseAccess || priceNum <= 0 || inTrialWindow);
       const isTrialBadge = !!(!hasCourseAccess && priceNum > 0 && inTrialWindow);
+      const rawAtts = Array.isArray(nd && nd.attachments) ? nd.attachments : [];
+      const attachments = rawAtts.map(normalizeAttachmentItem);
       return {
         ...nd,
         type: (nd && nd.type) || '图文SOP',
@@ -39,6 +64,8 @@ function mapProductForLearnView(p, hasCourseAccess = false) {
         content: String((nd && nd.content) || ''),
         homeworkPrompt: String((nd && nd.homeworkPrompt) || ''),
         attachmentHint: String((nd && nd.attachmentHint) || ''),
+        attachments,
+        attachmentCount: attachments.length,
         canStudy,
         isTrialBadge
       };
@@ -101,6 +128,7 @@ Page({
     filteredRecProducts: [],
     ownedProjects: [],
     studioCircles: [],
+    studioLibraryDocs: [],
     joinedCircles: [],
     activeProduct: null,
     activeProductCircle: null,
@@ -210,6 +238,13 @@ Page({
       posts: Array.isArray(c.posts) ? c.posts : []
     }));
     const joinedCircles = studioCircles.filter(c => c.joined);
+    const rawLibDocs = typeof consultStore.getStudioLibraryDocs === 'function' ? consultStore.getStudioLibraryDocs() : [];
+    const studioLibraryDocs = rawLibDocs.map(d => ({
+      ...normalizeAttachmentItem(d),
+      id: d.id,
+      title: d.title || d.fileName || '未命名资料',
+      category: d.category || '课件资料'
+    }));
 
     this.setData({
       brand,
@@ -224,6 +259,7 @@ Page({
       studioProducts,
       ownedProjects,
       studioCircles,
+      studioLibraryDocs,
       joinedCircles
     }, () => {
       this.filterRecProducts();
@@ -358,6 +394,93 @@ Page({
 
   closeCourseNode() {
     this.setData({ activeNode: null, nodeHomeworks: [], homeworkInput: '' });
+  },
+
+  openDocumentAttachment(item) {
+    if (!item) return;
+    const rawName = String(item.fileName || item.fileUrl || '').toLowerCase();
+    const extMatch = rawName.match(/\.([a-z0-9]+)(?:\?|#|$)/);
+    const ext = extMatch ? extMatch[1] : String(item.fileExt || '').toLowerCase();
+    const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+    const supportedDocTypes = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf'];
+
+    const openLocalFile = localPath => {
+      if (isImage) {
+        wx.previewImage({ current: localPath, urls: [localPath] });
+        return;
+      }
+      const openOpts = {
+        filePath: localPath,
+        showMenu: true,
+        fail: () => {
+          wx.showModal({
+            title: item.title || item.fileName || '文档查看',
+            content: `当前格式暂不支持小程序内直接打开，请联系顾问获取。\n\n${item.summary || ''}`,
+            showCancel: false,
+            confirmColor: '#8D6238'
+          });
+        }
+      };
+      if (supportedDocTypes.includes(ext)) openOpts.fileType = ext;
+      if (typeof wx.openDocument === 'function') wx.openDocument(openOpts);
+    };
+
+    if (item.fileId && item.fileId.startsWith('cloud://')) {
+      if (!wx.cloud || typeof wx.cloud.downloadFile !== 'function') {
+        wx.showToast({ title: '当前环境不支持云文件下载', icon: 'none' });
+        return;
+      }
+      wx.showLoading({ title: '正在加载文档...' });
+      wx.cloud.downloadFile({
+        fileID: item.fileId,
+        success: res => {
+          wx.hideLoading();
+          if (res && res.tempFilePath) openLocalFile(res.tempFilePath);
+          else wx.showToast({ title: '下载文档失败', icon: 'none' });
+        },
+        fail: () => {
+          wx.hideLoading();
+          wx.showToast({ title: '云存储文档加载失败', icon: 'none' });
+        }
+      });
+      return;
+    }
+
+    if (item.fileUrl && /^https?:\/\//i.test(item.fileUrl)) {
+      wx.showLoading({ title: '正在打开文档...' });
+      wx.downloadFile({
+        url: item.fileUrl,
+        success: res => {
+          wx.hideLoading();
+          if (res && res.statusCode === 200 && res.tempFilePath) openLocalFile(res.tempFilePath);
+          else wx.showToast({ title: '加载在线文档失败', icon: 'none' });
+        },
+        fail: () => {
+          wx.hideLoading();
+          wx.showToast({ title: '网络下载文档失败', icon: 'none' });
+        }
+      });
+      return;
+    }
+
+    wx.showModal({
+      title: item.title || item.fileName || '课件资料说明',
+      content: `${item.summary || '该资料当前仅展示目录提示，导师上传真实文件后即可在此直接在线打开阅读。'}`,
+      showCancel: false,
+      confirmColor: '#8D6238'
+    });
+  },
+
+  openNodeAttachment(e) {
+    const idx = Number(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.idx);
+    const list = (this.data.activeNode && this.data.activeNode.attachments) || [];
+    if (list[idx]) this.openDocumentAttachment(list[idx]);
+  },
+
+  openLibraryDoc(e) {
+    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id;
+    const hit = (this.data.studioLibraryDocs || []).find(d => d.id === id);
+    if (hit) this.openDocumentAttachment(hit);
   },
 
   onHomeworkInput(e) {

@@ -149,6 +149,24 @@
         <text>{{learnConfig.study.hallBtnText || '进入产品大厅'}} ›</text>
       </view>
 
+      <!-- 工作室公开资料库（支持直接在线打开 PDF / Word / PPT / Excel） -->
+      <view class="lib-sec-wrap" wx:if="{{studioLibraryDocs.length > 0}}">
+        <view class="rec-header">
+          <text class="rec-title">📂 工作室公开资料库</text>
+          <text class="lib-sec-sub">点击可直接在线阅读与转发</text>
+        </view>
+        <view class="lib-doc-list">
+          <view class="lib-doc-card luxury-card" wx:for="{{studioLibraryDocs}}" wx:key="id" bindtap="openLibraryDoc" data-id="{{item.id}}">
+            <view class="lib-doc-ext">{{item.extLabel}}</view>
+            <view class="lib-doc-meta">
+              <text class="lib-doc-title">{{item.title}}</text>
+              <text class="lib-doc-sub">{{item.category}}{{item.sizeLabel ? (' · ' + item.sizeLabel) : ''}}</text>
+            </view>
+            <view class="lib-doc-btn">打开 ›</view>
+          </view>
+        </view>
+      </view>
+
       <!-- 快捷展开在线预约立项入口 -->
       <view class="studio-order-toggle luxury-card" bindtap="toggleBookingForm">
         <view>
@@ -510,6 +528,17 @@
           <text class="ld-dir-title">课程内容 / 交付 SOP</text>
           <text class="ld-detail-text">{{activeNode.content || '导师已为您配置本节实战框架，建议结合企业现状梳理要点并在下方提交作业打卡。'}}</text>
           <text class="ld-node-attach" wx:if="{{activeNode.attachmentHint}}">📎 配套材料提示：{{activeNode.attachmentHint}}</text>
+        </view>
+        <view class="ld-attach-box" wx:if="{{activeNode.attachments && activeNode.attachments.length > 0}}">
+          <text class="ld-dir-title">📂 本节配套课件与文档 ({{activeNode.attachments.length}})</text>
+          <view class="ld-attach-row" wx:for="{{activeNode.attachments}}" wx:key="id" bindtap="openNodeAttachment" data-idx="{{index}}">
+            <view class="ld-attach-ext">{{item.extLabel}}</view>
+            <view class="ld-attach-meta">
+              <text class="ld-attach-name">{{item.fileName}}</text>
+              <text class="ld-attach-size" wx:if="{{item.sizeLabel}}">{{item.sizeLabel}}</text>
+            </view>
+            <text class="ld-attach-open">在线打开 ›</text>
+          </view>
         </view>
         <view class="ld-homework-box">
           <text class="ld-dir-title">📝 本节实战作业 / 打卡</text>

@@ -16,6 +16,7 @@ const SITE_KEY_PREFIX = 'yj_saas_site_';
 const STUDIO_CASES_KEY = 'yj_saas_studio_cases_v1';
 const STUDIO_PRODUCTS_KEY = 'yj_saas_studio_products_v1';
 const STUDIO_CIRCLES_KEY = 'yj_saas_studio_circles_v1';
+const STUDIO_LIBRARY_KEY = 'yj_saas_studio_library_v1';
 const JOINED_CIRCLES_KEY = 'yj_saas_joined_circles_v1';
 const PLATFORM_SETTINGS_KEY = 'yj_saas_platform_settings_v1';
 const DEFAULT_TENANT_ID = 'tenant_yanjie';
@@ -220,6 +221,7 @@ function syncFromCloud() {
       cases: cloudCases,
       products: cloudProducts,
       circles: cloudCircles,
+      libraryDocs: cloudLibraryDocs,
       joinedCircleIds: cloudJoinedCircleIds,
       platformSettings: cloudPlatformSettings
     } = res.data;
@@ -278,6 +280,9 @@ function syncFromCloud() {
     }
     if (Array.isArray(cloudCircles)) {
       safeSetStorageSync(STUDIO_CIRCLES_KEY, cloudCircles);
+    }
+    if (Array.isArray(cloudLibraryDocs)) {
+      safeSetStorageSync(STUDIO_LIBRARY_KEY, cloudLibraryDocs);
     }
     if (Array.isArray(cloudJoinedCircleIds) && cloudJoinedCircleIds.length > 0 && Array.isArray(cloudCircles)) {
       const rawJoined = wx.getStorageSync(JOINED_CIRCLES_KEY);
@@ -1157,6 +1162,13 @@ function getStudioCircles(tenantId) {
   if (!id) return [];
   const all = wx.getStorageSync(STUDIO_CIRCLES_KEY);
   return (Array.isArray(all) ? all : []).filter(c => c && c.tenantId === id && c.status === 'active');
+}
+
+function getStudioLibraryDocs(tenantId) {
+  const id = tenantId !== undefined ? tenantId : getCurrentTenantId();
+  if (!id) return [];
+  const all = wx.getStorageSync(STUDIO_LIBRARY_KEY);
+  return (Array.isArray(all) ? all : []).filter(d => d && d.tenantId === id && d.isPublic !== false);
 }
 
 function getStudioCaseTags(tenantId) {
@@ -3251,6 +3263,7 @@ module.exports = {
   getStudioCases,
   getStudioProducts,
   getStudioCircles,
+  getStudioLibraryDocs,
   getStudioCaseTags,
   getJoinedCircleIds,
   joinStudioCircle,

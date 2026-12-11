@@ -428,6 +428,7 @@
       dispatchLinks: buildSeedDispatchLinks(),
       homeworks: buildSeedHomeworks(),
       leadSubmissions: buildSeedLeadSubmissions(),
+      libraryDocs: buildSeedLibraryDocs(),
       cases: buildSeedCases(),
       orders: buildSeedOrders()
     };
@@ -716,6 +717,43 @@
     ];
   }
 
+  function buildSeedLibraryDocs() {
+    return [
+      {
+        id: 'LIB-SEED-01',
+        tenantId: 'tenant_yanjie',
+        title: '高客单三阶黑卡报价模板',
+        category: '表格工具',
+        fileName: '高客单三阶黑卡报价模板.xlsx',
+        fileExt: 'xlsx',
+        fileSize: 48200,
+        fileId: '',
+        fileUrl: '',
+        isPublic: true,
+        summary: '可直接套用的入门-主力-黑卡三阶产品价格与权益拆解表。',
+        uploadBy: '岩姐',
+        createTime: '2026-12-08 10:00',
+        updateTime: '2026-12-08 10:00'
+      },
+      {
+        id: 'LIB-SEED-02',
+        tenantId: 'tenant_yanjie',
+        title: '奢侈品思维高客单成交SOP手册',
+        category: '全案模板',
+        fileName: '奢侈品思维高客单成交SOP手册.pdf',
+        fileExt: 'pdf',
+        fileSize: 312400,
+        fileId: '',
+        fileUrl: '',
+        isPublic: true,
+        summary: '含 1V1 深度探需 5 问、不打折价值锚定话术及沙龙逼单流程。',
+        uploadBy: '岩姐',
+        createTime: '2026-12-09 15:20',
+        updateTime: '2026-12-09 15:20'
+      }
+    ];
+  }
+
   function buildSeedHomeworks() {
     return [
       {
@@ -989,6 +1027,7 @@
     if (!Array.isArray(db.dispatchLinks)) { db.dispatchLinks = buildSeedDispatchLinks(); dirty = true; }
     if (!Array.isArray(db.homeworks)) { db.homeworks = buildSeedHomeworks(); dirty = true; }
     if (!Array.isArray(db.leadSubmissions)) { db.leadSubmissions = buildSeedLeadSubmissions(); dirty = true; }
+    if (!Array.isArray(db.libraryDocs)) { db.libraryDocs = buildSeedLibraryDocs(); dirty = true; }
     if (!Array.isArray(db.cases)) { db.cases = buildSeedCases(); dirty = true; }
     if (!Array.isArray(db.orders)) { db.orders = buildSeedOrders(); dirty = true; }
     (db.tenants || []).forEach(t => {
@@ -1483,6 +1522,7 @@
     db.dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId !== tenantId);
     db.homeworks = (db.homeworks || []).filter(x => x.tenantId !== tenantId);
     db.leadSubmissions = (db.leadSubmissions || []).filter(x => x.tenantId !== tenantId);
+    db.libraryDocs = (db.libraryDocs || []).filter(x => x.tenantId !== tenantId);
     db.cases = (db.cases || []).filter(x => x.tenantId !== tenantId);
     db.upgradeOrders = (db.upgradeOrders || []).filter(x => x.tenantId !== tenantId);
     saveDemoDb(db);
@@ -1524,6 +1564,7 @@
     const dispatchLinks = (db.dispatchLinks || []).filter(x => x.tenantId === tid);
     const homeworks = (db.homeworks || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
     const leadSubmissions = (db.leadSubmissions || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
+    const libraryDocs = (db.libraryDocs || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.updateTime || b.createTime || '').localeCompare(String(a.updateTime || a.createTime || '')));
     const cases = (db.cases || []).filter(x => x.tenantId === tid);
     const orders = (db.orders || []).filter(x => x.tenantId === tid).slice().sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')));
     const defaultSite = buildDefaultSiteConfig(tenant);
@@ -1552,6 +1593,7 @@
       dispatchLinks,
       homeworks,
       leadSubmissions,
+      libraryDocs,
       cases,
       orders
     };
@@ -2437,6 +2479,60 @@
     return { ok: true, submissions: list };
   }
 
+  async function manageLibrary(targetTenantId, op = 'save', payload = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcManageLibrary', { targetTenantId, op, ...payload });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    const list = Array.isArray(db.libraryDocs) ? db.libraryDocs : (db.libraryDocs = []);
+    if (op === 'delete') {
+      if (!canDeleteDemoResource()) throw new Error('仅工作室主理人或平台超管可删除资料');
+      const idx = list.findIndex(x => x.id === payload.id && x.tenantId === tid);
+      if (idx < 0) throw new Error('资料不存在');
+      list.splice(idx, 1);
+      saveDemoDb(db);
+      return { ok: true, deletedId: payload.id };
+    }
+    if (op === 'togglePublic') {
+      const it = list.find(x => x.id === payload.id && x.tenantId === tid);
+      if (!it) throw new Error('资料不存在');
+      it.isPublic = !it.isPublic;
+      it.updateTime = nowStr();
+      saveDemoDb(db);
+      return { ok: true, doc: it };
+    }
+    const id = payload.id || ('LIB-' + Date.now().toString(36));
+    const idx = list.findIndex(x => x.id === id && x.tenantId === tid);
+    const existing = idx >= 0 ? list[idx] : null;
+    const fileName = String(payload.fileName !== undefined ? payload.fileName : ((existing && existing.fileName) || '')).trim();
+    const title = String(payload.title !== undefined ? payload.title : ((existing && existing.title) || fileName.replace(/\.[^.]+$/, ''))).trim();
+    if (!title) throw new Error('请填写资料标题');
+    const extMatch = (fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    const sess = getSession();
+    const doc = {
+      ...(existing || {}),
+      id,
+      tenantId: tid,
+      title,
+      category: String(payload.category !== undefined ? payload.category : ((existing && existing.category) || '课件资料')).trim(),
+      fileName: fileName || title,
+      fileExt: (extMatch && extMatch[1]) || (existing && existing.fileExt) || '',
+      fileSize: Math.max(0, Number(payload.fileSize !== undefined ? payload.fileSize : (existing ? existing.fileSize : 0)) || 0),
+      fileId: String(payload.fileId !== undefined ? payload.fileId : ((existing && existing.fileId) || '')).trim(),
+      fileUrl: String(payload.fileUrl !== undefined ? payload.fileUrl : ((existing && existing.fileUrl) || '')).trim(),
+      isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+      summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim(),
+      uploadBy: (existing && existing.uploadBy) || (sess && sess.user && sess.user.name) || '导师',
+      createTime: (existing && existing.createTime) || nowStr(),
+      updateTime: nowStr()
+    };
+    if (idx >= 0) list[idx] = doc;
+    else list.unshift(doc);
+    saveDemoDb(db);
+    return { ok: true, doc };
+  }
+
   async function manageStudioStaff(targetTenantId, op, payload = {}) {
     if (getMode() === 'cloud') return await callCloudHttp('pcManageStudioStaff', { targetTenantId, op, ...payload });
     const tid = resolveEffectiveDemoTenantId(targetTenantId);
@@ -2474,7 +2570,29 @@
     throw new Error('不支持的操作');
   }
 
-  async function uploadDeliverableFile(targetTenantId, projectId, fileObj) {
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    const sliceLen = 0x8000;
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += sliceLen) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + sliceLen)));
+    }
+    return root.btoa(chunks.join(''));
+  }
+
+  function readFileAsArrayBuffer(fileObj) {
+    if (fileObj && typeof fileObj.arrayBuffer === 'function') {
+      return fileObj.arrayBuffer();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('读取本地文件失败'));
+      reader.readAsArrayBuffer(fileObj);
+    });
+  }
+
+  async function uploadDeliverableFile(targetTenantId, projectId, fileObj, onProgress) {
     if (!fileObj) throw new Error('请选择要上传的文件');
     const sess = getSession();
     if (!sess || !sess.user) throw new Error('请先登录');
@@ -2482,8 +2600,78 @@
 
     const isCloud = getMode() === 'cloud';
     const isDirectCloudHttp = isCloud && !isUsingLocalProxy();
-    if (isDirectCloudHttp && fileObj.size > 4.5 * 1024 * 1024) {
-      throw new Error('微信云开发直连模式单文件限制 4.5MB 以内，请压缩后上传或填写外部下载链接');
+    if (fileObj.size > 15 * 1024 * 1024) {
+      throw new Error('单文件不能超过 15MB，请压缩后重新上传');
+    }
+
+    if (isDirectCloudHttp) {
+      const CHUNK_RAW_BYTES = 280 * 1024; // 280KB -> ~373KB base64, safely below CloudBase HTTP 1MB cap
+      if (fileObj.size <= CHUNK_RAW_BYTES) {
+        if (typeof onProgress === 'function') onProgress(30);
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('读取本地文件失败'));
+          reader.readAsDataURL(fileObj);
+        });
+        const res = await callCloudHttp('pcUploadDeliverable', {
+          targetTenantId: tid,
+          projectId,
+          fileName: fileObj.name || 'deliverable.pdf',
+          contentType: fileObj.type || 'application/octet-stream',
+          base64
+        });
+        if (typeof onProgress === 'function') onProgress(100);
+        return res;
+      }
+
+      const arrBuf = await readFileAsArrayBuffer(fileObj);
+      const totalBytes = arrBuf.byteLength;
+      const totalChunks = Math.ceil(totalBytes / CHUNK_RAW_BYTES);
+      const uploadId = 'UP' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const chunkFileIds = new Array(totalChunks);
+      let completedChunks = 0;
+      let nextIdx = 0;
+
+      const worker = async () => {
+        while (nextIdx < totalChunks) {
+          const idx = nextIdx++;
+          const start = idx * CHUNK_RAW_BYTES;
+          const end = Math.min(totalBytes, start + CHUNK_RAW_BYTES);
+          const chunkB64 = arrayBufferToBase64(arrBuf.slice(start, end));
+          const partRes = await callCloudHttp('pcUploadDeliverableChunk', {
+            targetTenantId: tid,
+            uploadId,
+            chunkIndex: idx,
+            totalChunks,
+            base64: chunkB64
+          });
+          if (!partRes || !partRes.ok || !partRes.chunkFileId) {
+            throw new Error((partRes && partRes.msg) || `第 ${idx + 1}/${totalChunks} 分片上传失败`);
+          }
+          chunkFileIds[idx] = partRes.chunkFileId;
+          completedChunks += 1;
+          if (typeof onProgress === 'function') {
+            onProgress(Math.min(92, Math.round((completedChunks / totalChunks) * 90)));
+          }
+        }
+      };
+
+      const concurrency = Math.min(2, totalChunks);
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+      if (typeof onProgress === 'function') onProgress(95);
+      const finalRes = await callCloudHttp('pcFinishDeliverableChunkUpload', {
+        targetTenantId: tid,
+        projectId,
+        uploadId,
+        fileName: fileObj.name || 'deliverable.pdf',
+        contentType: fileObj.type || 'application/octet-stream',
+        totalChunks,
+        chunkFileIds
+      });
+      if (typeof onProgress === 'function') onProgress(100);
+      return finalRes;
     }
 
     const base64 = await new Promise((resolve, reject) => {
@@ -2492,16 +2680,6 @@
       reader.onerror = () => reject(new Error('读取本地文件失败'));
       reader.readAsDataURL(fileObj);
     });
-
-    if (isDirectCloudHttp) {
-      return await callCloudHttp('pcUploadDeliverable', {
-        targetTenantId: tid,
-        projectId,
-        fileName: fileObj.name || 'deliverable.pdf',
-        contentType: fileObj.type || 'application/octet-stream',
-        base64
-      });
-    }
 
     const headers = { 'Content-Type': 'application/json' };
     if (isCloud && sess.token) headers.Authorization = `Bearer ${sess.token}`;
@@ -2522,6 +2700,7 @@
     if (!resp.ok || !json || !json.ok) {
       throw new Error((json && json.msg) || `文件上传失败 (${resp.status})`);
     }
+    if (typeof onProgress === 'function') onProgress(100);
     return json;
   }
 
@@ -2899,7 +3078,7 @@
     uploadDeliverableFile, getFileTempUrl, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     buildMiniProgramDispatchPath, buildLeadMagnetMpPath,
-    reviewHomework, listLeadSubmissions,
+    reviewHomework, listLeadSubmissions, manageLibrary,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
     saveSiteConfig, manageProduct, manageOrder, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
   };

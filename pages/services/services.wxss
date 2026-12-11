@@ -1339,3 +1339,86 @@
   color: #9A8F84;
   margin-top: 6rpx;
 }
+
+.lib-sec-wrap {
+  margin-top: 28rpx;
+}
+.lib-sec-sub {
+  font-size: 22rpx;
+  color: #8C8278;
+}
+.lib-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+.lib-doc-card {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #EAE0D1;
+  border-radius: 16rpx;
+  padding: 20rpx 22rpx;
+}
+.lib-doc-ext,
+.ld-attach-ext {
+  min-width: 78rpx;
+  height: 52rpx;
+  padding: 0 10rpx;
+  border-radius: 10rpx;
+  background: var(--skin-soft-bg, #F4EFE8);
+  color: var(--skin-primary, #8D6238);
+  font-size: 20rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.lib-doc-meta,
+.ld-attach-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.lib-doc-title,
+.ld-attach-name {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #241E1A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-doc-sub,
+.ld-attach-size {
+  font-size: 21rpx;
+  color: #8C8278;
+}
+.lib-doc-btn,
+.ld-attach-open {
+  flex-shrink: 0;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: var(--skin-primary, #8D6238);
+}
+.ld-attach-box {
+  margin-top: 20rpx;
+  padding: 18rpx 20rpx;
+  background: #FAF8F5;
+  border: 1rpx solid #EAE0D1;
+  border-radius: 14rpx;
+}
+.ld-attach-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #EFE7DB;
+  border-radius: 12rpx;
+  padding: 14rpx 16rpx;
+  margin-top: 12rpx;
+}

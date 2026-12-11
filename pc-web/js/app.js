@@ -16,7 +16,7 @@
       user: null, tenant: null, brandConfig: {}, brochureConfig: null, siteConfig: null, caseTags: [],
       projects: [], staffUsers: [], clientPasswords: {},
       visitorStats: { totalVisitors: 0, totalViews: 0, totalShares: 0, totalLeads: 0 }, visitors: [],
-      products: [], circles: [], leadMagnets: [], dispatchLinks: [], homeworks: [], leadSubmissions: [], cases: [], orders: []
+      products: [], circles: [], leadMagnets: [], dispatchLinks: [], homeworks: [], leadSubmissions: [], libraryDocs: [], cases: [], orders: []
     },
     boardStepFilter: 0,
     boardSearch: '',
@@ -268,7 +268,7 @@
   }
 
   const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
-  const SVC_VIEWS = ['svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_circles', 'board'];
+  const SVC_VIEWS = ['svc_management', 'svc_orders', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'];
   const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
 
   function enterMainApp() {
@@ -413,6 +413,7 @@
       const projects = state.studioData.projects || [];
       const activeSvcCount = projects.filter(p => (p.serviceStatus || (Number(p.currentStep) === 5 ? 'completed' : 'active')) !== 'completed').length;
       const onlineProdCount = (state.studioData.products || []).filter(p => p.status === 'online').length;
+      const libraryCount = (state.studioData.libraryDocs || []).length;
       const activeCircleCount = (state.studioData.circles || []).filter(c => c.status === 'active').length;
       const pendingCaseCount = (state.studioData.cases || []).filter(c => c.status === 'pending').length;
       const pendingOrderCount = (state.studioData.orders || []).filter(o => o.status === 'pending' || o.status === 'partial').length;
@@ -470,6 +471,9 @@
           <div class="nav-item ${(state.view === 'svc_products' || state.view === 'svc_product_design') ? 'active' : ''}" data-view="svc_products">
             <span>📦 产品管理</span><span class="nav-count">${onlineProdCount}</span>
           </div>
+          <div class="nav-item ${state.view === 'svc_library' ? 'active' : ''}" data-view="svc_library">
+            <span>📂 公共资料库</span><span class="nav-count">${libraryCount}</span>
+          </div>
           <div class="nav-group-label">运营服务</div>
           <div class="nav-item ${state.view === 'svc_circles' ? 'active' : ''}" data-view="svc_circles">
             <span>🌐 圈子运营</span><span class="nav-count">${activeCircleCount}</span>
@@ -499,6 +503,7 @@
         scripts: '服务 › 业务处理 › 话术与 SOP 库',
         svc_products: '服务 › 服务内容 › 产品管理',
         svc_product_design: '服务 › 服务内容 › 产品设计器',
+        svc_library: '服务 › 服务内容 › 公共资料库',
         svc_circles: '服务 › 运营服务 › 圈子运营',
         acq_site: '获客 › 展示 › 官网',
         acq_surveys: '获客 › 引流品 › 问卷',
@@ -529,6 +534,10 @@
         primaryBtn.classList.remove('hidden');
         primaryBtn.textContent = '+ 新建产品';
         primaryBtn.onclick = () => window.YZService.openProductModal(null, moduleCtx());
+      } else if (state.view === 'svc_library' && window.YZService) {
+        primaryBtn.classList.remove('hidden');
+        primaryBtn.textContent = '+ 上传文档到资料库';
+        primaryBtn.onclick = () => window.YZService.openLibraryUploadModal(null, moduleCtx());
       } else if (state.view === 'svc_circles' && window.YZService) {
         primaryBtn.classList.remove('hidden');
         primaryBtn.textContent = '+ 新建圈子';
@@ -576,7 +585,7 @@
         renderAccountsView(container);
       }
     }
-    else if (window.YZService && ['svc_management', 'svc_orders', 'svc_products', 'svc_product_design', 'svc_circles', 'board'].includes(state.view)) {
+    else if (window.YZService && ['svc_management', 'svc_orders', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'].includes(state.view)) {
       window.YZService.render(state.view === 'board' ? 'svc_management' : state.view, container, moduleCtx());
     } else if (window.YZAcquisition && ACQ_VIEWS.includes(state.view)) {
       window.YZAcquisition.render(state.view, container, moduleCtx());
@@ -4078,7 +4087,10 @@
       saveBtn.disabled = true;
       statusEl.textContent = '上传中...';
       try {
-        const upRes = await API.uploadDeliverableFile(getActiveTenantId(), proj.id, f);
+        const upRes = await API.uploadDeliverableFile(getActiveTenantId(), proj.id, f, (p) => {
+          const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
+          statusEl.textContent = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+        });
         uploadedMeta = {
           fileName: upRes.fileName || f.name,
           fileId: upRes.fileId || '',

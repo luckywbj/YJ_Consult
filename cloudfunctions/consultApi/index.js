@@ -29,6 +29,7 @@ const COL_UPGRADE_ORDERS = 'zy_upgrade_orders';
 const COL_ORDERS = 'zy_orders';
 const COL_HOMEWORKS = 'zy_homeworks';
 const COL_LEAD_SUBMISSIONS = 'zy_lead_submissions';
+const COL_LIBRARY = 'zy_studio_library';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -608,6 +609,55 @@ function sanitizePublicCircle(ci) {
   };
 }
 
+function extractFileExt(fileName) {
+  const s = String(fileName || '').trim().toLowerCase();
+  const m = s.match(/\.([a-z0-9]+)(?:\?|#|$)/);
+  return m ? m[1] : '';
+}
+
+function sanitizePublicLibraryDoc(doc) {
+  if (!doc || doc.isPublic !== true) return null;
+  return {
+    id: doc.id,
+    tenantId: doc.tenantId,
+    title: doc.title || doc.fileName || '未命名资料',
+    category: doc.category || '课件资料',
+    fileName: doc.fileName || '',
+    fileExt: doc.fileExt || extractFileExt(doc.fileName || doc.fileUrl),
+    fileSize: Math.max(0, Number(doc.fileSize) || 0),
+    fileId: String(doc.fileId || '').trim(),
+    fileUrl: String(doc.fileUrl || '').trim(),
+    summary: String(doc.summary || '').trim(),
+    uploadBy: String(doc.uploadBy || '').trim(),
+    isPublic: true,
+    createTime: doc.createTime || '',
+    updateTime: doc.updateTime || ''
+  };
+}
+
+async function hydrateLibraryDocUrls(docs) {
+  const list = Array.isArray(docs) ? docs : [];
+  const fileIds = [];
+  list.forEach(d => {
+    if (d && typeof d.fileId === 'string' && d.fileId.startsWith('cloud://') && !fileIds.includes(d.fileId)) {
+      fileIds.push(d.fileId);
+    }
+  });
+  if (fileIds.length === 0 || typeof cloud.getTempFileURL !== 'function') return list;
+  try {
+    const urlMap = {};
+    for (let i = 0; i < fileIds.length; i += 50) {
+      const res = await cloud.getTempFileURL({ fileList: fileIds.slice(i, i + 50) });
+      ((res && res.fileList) || []).forEach(it => {
+        if (it && it.fileID && it.tempFileURL) urlMap[it.fileID] = it.tempFileURL;
+      });
+    }
+    return list.map(d => (d && d.fileId && urlMap[d.fileId]) ? { ...d, fileUrl: urlMap[d.fileId] } : d);
+  } catch (e) {
+    return list;
+  }
+}
+
 function sanitizeStaff(s) {
   if (!s) return null;
   const copy = { ...s };
@@ -851,10 +901,11 @@ async function handleMpSyncAll(payload, openid) {
     scopedProjects = projects.filter(p => p.tenantId === mpAuth.tenantId && p.phone === mpAuth.clientPhone).map(cleanDocId);
   }
 
-  const [allCases, allProducts, allCircles, billingCfg] = await Promise.all([
+  const [allCases, allProducts, allCircles, allLibraryDocs, billingCfg] = await Promise.all([
     listAllDocs(COL_CASES).catch(() => []),
     listAllDocs(COL_PRODUCTS).catch(() => []),
     listAllDocs(COL_CIRCLES).catch(() => []),
+    listAllDocs(COL_LIBRARY).catch(() => []),
     getPlatformBillingConfig().catch(() => DEFAULT_PLATFORM_BILLING)
   ]);
 
@@ -862,6 +913,9 @@ async function handleMpSyncAll(payload, openid) {
     allProducts.map(sanitizePublicProduct).filter(Boolean)
   );
   const publicCircles = allCircles.map(sanitizePublicCircle).filter(Boolean);
+  const publicLibraryDocs = await hydrateLibraryDocUrls(
+    allLibraryDocs.map(sanitizePublicLibraryDoc).filter(Boolean)
+  );
   const joinedCircleIds = openid
     ? allCircles
       .filter(c => c && c.status === 'active' && Array.isArray(c.memberOpenIds) && c.memberOpenIds.includes(openid))
@@ -878,6 +932,7 @@ async function handleMpSyncAll(payload, openid) {
       cases: allCases.map(sanitizePublicCase).filter(Boolean),
       products: publicProducts,
       circles: publicCircles,
+      libraryDocs: publicLibraryDocs,
       joinedCircleIds,
       platformSettings: {
         reviewSilentMode: !!billingCfg.reviewSilentMode,
@@ -2592,7 +2647,8 @@ async function handlePcPurgeTenant(payload, auth) {
     deleteDocsByTenant(COL_CASES, tenantId),
     deleteDocsByTenant(COL_UPGRADE_ORDERS, tenantId),
     deleteDocsByTenant(COL_HOMEWORKS, tenantId),
-    deleteDocsByTenant(COL_LEAD_SUBMISSIONS, tenantId)
+    deleteDocsByTenant(COL_LEAD_SUBMISSIONS, tenantId),
+    deleteDocsByTenant(COL_LIBRARY, tenantId)
   ]);
   await deleteDoc(COL_TENANTS, tenantId);
   return { ok: true, purgedTenantId: tenantId };
@@ -2846,7 +2902,7 @@ async function handlePcStudioDashboard(payload, auth) {
     return { ok: false, statusCode: 400, msg: '请指定要访问的工作室 tenantId' };
   }
 
-  const [tenant, projects, orders, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases, homeworks, leadSubmissions] = await Promise.all([
+  const [tenant, projects, orders, staffList, passDocs, visits, products, circles, leadMagnets, dispatchLinks, cases, homeworks, leadSubmissions, libraryDocs] = await Promise.all([
     getDoc(COL_TENANTS, tenantId),
     listWhereDocs(COL_PROJECTS, { tenantId }),
     listWhereDocs(COL_ORDERS, { tenantId }).catch(() => []),
@@ -2859,7 +2915,8 @@ async function handlePcStudioDashboard(payload, auth) {
     listWhereDocs(COL_DISPATCH_LINKS, { tenantId }),
     listWhereDocs(COL_CASES, { tenantId }),
     listWhereDocs(COL_HOMEWORKS, { tenantId }).catch(() => []),
-    listWhereDocs(COL_LEAD_SUBMISSIONS, { tenantId }).catch(() => [])
+    listWhereDocs(COL_LEAD_SUBMISSIONS, { tenantId }).catch(() => []),
+    listWhereDocs(COL_LIBRARY, { tenantId }).catch(() => [])
   ]);
 
   if (!tenant) {
@@ -2900,6 +2957,7 @@ async function handlePcStudioDashboard(payload, auth) {
   const siteConfig = await hydrateSiteSkinLogoUrl(rawSiteConfig);
 
   const hydratedProducts = await hydrateProductImageUrls(stripIdList(products));
+  const hydratedLibraryDocs = await hydrateLibraryDocUrls(stripIdList(libraryDocs));
   return {
     ok: true,
     user: auth,
@@ -2925,7 +2983,8 @@ async function handlePcStudioDashboard(payload, auth) {
     cases: stripIdList(cases),
     orders: stripIdList(orders).sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || ''))),
     homeworks: stripIdList(homeworks).map(h => { const c = { ...h }; delete c.openid; return c; }),
-    leadSubmissions: stripIdList(leadSubmissions).map(s => { const c = { ...s }; delete c.openid; return c; })
+    leadSubmissions: stripIdList(leadSubmissions).map(s => { const c = { ...s }; delete c.openid; return c; }),
+    libraryDocs: hydratedLibraryDocs
   };
 }
 
@@ -2938,6 +2997,21 @@ async function hydrateProductImageUrls(products) {
         fileIds.push(p[k]);
       }
     });
+    if (p && Array.isArray(p.stages)) {
+      p.stages.forEach(st => {
+        if (st && Array.isArray(st.nodes)) {
+          st.nodes.forEach(nd => {
+            if (nd && Array.isArray(nd.attachments)) {
+              nd.attachments.forEach(att => {
+                if (att && typeof att.fileId === 'string' && att.fileId.startsWith('cloud://') && !fileIds.includes(att.fileId)) {
+                  fileIds.push(att.fileId);
+                }
+              });
+            }
+          });
+        }
+      });
+    }
   });
   if (fileIds.length === 0 || typeof cloud.getTempFileURL !== 'function') return list;
   try {
@@ -2953,6 +3027,25 @@ async function hydrateProductImageUrls(products) {
       if (p.coverFileId && urlMap[p.coverFileId]) next.coverUrl = urlMap[p.coverFileId];
       if (p.postPayQrFileId && urlMap[p.postPayQrFileId]) next.postPayQrUrl = urlMap[p.postPayQrFileId];
       if (p.sharePosterFileId && urlMap[p.sharePosterFileId]) next.sharePosterUrl = urlMap[p.sharePosterFileId];
+      if (Array.isArray(p.stages)) {
+        next.stages = p.stages.map(st => {
+          if (!st || !Array.isArray(st.nodes)) return st;
+          return {
+            ...st,
+            nodes: st.nodes.map(nd => {
+              if (!nd || !Array.isArray(nd.attachments)) return nd;
+              return {
+                ...nd,
+                attachments: nd.attachments.map(att => (
+                  att && att.fileId && urlMap[att.fileId]
+                    ? { ...att, fileUrl: urlMap[att.fileId] }
+                    : att
+                ))
+              };
+            })
+          };
+        });
+      }
       return next;
     });
   } catch (e) {
@@ -4238,6 +4331,76 @@ async function handlePcManageCase(payload, auth) {
   return { ok: true, caseItem: doc };
 }
 
+async function handlePcManageLibrary(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const op = String((payload && payload.op) || 'save').trim();
+
+  if (op === 'delete') {
+    if (!canDeleteTenantResource(auth)) {
+      return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可删除资料' };
+    }
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_LIBRARY, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '资料不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止删除其他工作室资料' };
+    await ensureCollection(COL_LIBRARY);
+    await db.collection(COL_LIBRARY).doc(id).remove();
+    return { ok: true, deletedId: id };
+  }
+
+  if (op === 'togglePublic') {
+    const id = String(payload.id || '').trim();
+    const existing = await getDoc(COL_LIBRARY, id);
+    if (!existing) return { ok: false, statusCode: 404, msg: '资料不存在' };
+    if (existing.tenantId !== tenantId) return { ok: false, statusCode: 403, msg: '越权拦截：禁止操作其他工作室资料' };
+    existing.isPublic = !existing.isPublic;
+    existing.updateTime = formatNow();
+    await setDoc(COL_LIBRARY, id, existing);
+    const hydrated = await hydrateLibraryDocUrls([cleanDocId(existing)]);
+    return { ok: true, doc: hydrated[0] };
+  }
+
+  const id = String(payload.id || '').trim() || makeShortId('LIB');
+  const existing = payload.id ? await getDoc(COL_LIBRARY, id) : null;
+  if (existing && existing.tenantId !== tenantId) {
+    return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室资料' };
+  }
+  const fileName = String(payload.fileName !== undefined ? payload.fileName : ((existing && existing.fileName) || '')).trim();
+  const title = String(payload.title !== undefined ? payload.title : ((existing && existing.title) || fileName.replace(/\.[^.]+$/, ''))).trim();
+  if (!title) {
+    return { ok: false, statusCode: 400, msg: '请填写资料标题或上传文档' };
+  }
+  const fileId = String(payload.fileId !== undefined ? payload.fileId : ((existing && existing.fileId) || '')).trim();
+  const fileUrl = String(payload.fileUrl !== undefined ? payload.fileUrl : ((existing && existing.fileUrl) || '')).trim();
+  if (!fileId && !fileUrl) {
+    return { ok: false, statusCode: 400, msg: '请先上传文档文件' };
+  }
+  const nowStr = formatNow();
+  const doc = {
+    ...(existing || {}),
+    id,
+    tenantId,
+    title: title.slice(0, 120),
+    category: String(payload.category !== undefined ? payload.category : ((existing && existing.category) || '课件资料')).trim().slice(0, 40),
+    fileName: (fileName || title).slice(0, 140),
+    fileExt: extractFileExt(fileName || fileUrl || ((existing && existing.fileExt) || '')),
+    fileSize: Math.max(0, Number(payload.fileSize !== undefined ? payload.fileSize : (existing ? existing.fileSize : 0)) || 0),
+    fileId,
+    fileUrl,
+    isPublic: payload.isPublic !== undefined ? !!payload.isPublic : (existing ? !!existing.isPublic : true),
+    summary: String(payload.summary !== undefined ? payload.summary : ((existing && existing.summary) || '')).trim().slice(0, 400),
+    uploadBy: String((existing && existing.uploadBy) || auth.name || auth.username || '导师').trim().slice(0, 40),
+    createTime: (existing && existing.createTime) || nowStr,
+    updateTime: nowStr
+  };
+  delete doc._id;
+  await setDoc(COL_LIBRARY, id, doc);
+  const hydrated = await hydrateLibraryDocUrls([doc]);
+  return { ok: true, doc: hydrated[0] };
+}
+
 async function handlePcManageStudioStaff(payload, auth) {
   if (auth.role !== 'platform' && auth.role !== 'tenant_owner') {
     return { ok: false, statusCode: 403, msg: '仅工作室主理人或平台超管可管理助教账号与客户密码' };
@@ -4776,6 +4939,131 @@ async function handlePcUploadDeliverable(payload, auth) {
   };
 }
 
+async function handlePcUploadDeliverableChunk(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+
+  const uploadId = String((payload && payload.uploadId) || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  const chunkIndex = Number(payload && payload.chunkIndex);
+  const totalChunks = Number(payload && payload.totalChunks);
+  if (!uploadId) {
+    return { ok: false, statusCode: 400, msg: '缺少分片 uploadId' };
+  }
+  if (!Number.isInteger(chunkIndex) || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 60 || chunkIndex < 0 || chunkIndex >= totalChunks) {
+    return { ok: false, statusCode: 400, msg: '无效的分片索引参数' };
+  }
+
+  const rawBase64 = String((payload && payload.base64) || '').trim();
+  const pureBase64 = rawBase64.includes(',') ? rawBase64.split(',').pop() : rawBase64;
+  if (!pureBase64) {
+    return { ok: false, statusCode: 400, msg: '分片内容为空' };
+  }
+  const chunkBuffer = Buffer.from(pureBase64, 'base64');
+  if (!chunkBuffer || chunkBuffer.length === 0 || chunkBuffer.length > 512 * 1024) {
+    return { ok: false, statusCode: 400, msg: '单分片体积超出允许范围（最大 512KB）' };
+  }
+
+  const safeTid = String(tenantId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const partStr = String(chunkIndex).padStart(4, '0');
+  const cloudPath = `upload_chunks/${safeTid}/${uploadId}/part_${partStr}.bin`;
+  const upRes = await cloud.uploadFile({ cloudPath, fileContent: chunkBuffer });
+  const chunkFileId = (upRes && upRes.fileID) || '';
+  if (!chunkFileId) {
+    return { ok: false, statusCode: 500, msg: '分片上传微信云存储失败' };
+  }
+  return {
+    ok: true,
+    chunkIndex,
+    chunkFileId,
+    chunkSize: chunkBuffer.length
+  };
+}
+
+async function handlePcFinishDeliverableChunkUpload(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const safeTid = String(tenantId).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  const chunkFileIds = Array.isArray(payload && payload.chunkFileIds)
+    ? payload.chunkFileIds.map(x => String(x || '').trim()).filter(Boolean)
+    : [];
+  if (chunkFileIds.length === 0 || chunkFileIds.length > 60) {
+    return { ok: false, statusCode: 400, msg: '无效的分片文件列表' };
+  }
+  const tenantChunkMarker = `upload_chunks/${safeTid}/`;
+  for (const cid of chunkFileIds) {
+    if (!cid.includes(tenantChunkMarker)) {
+      return { ok: false, statusCode: 403, msg: '越权拦截：分片归属校验失败' };
+    }
+  }
+  if (typeof cloud.downloadFile !== 'function') {
+    return { ok: false, statusCode: 500, msg: '当前运行环境不支持云端分片合并' };
+  }
+
+  const chunkBuffers = new Array(chunkFileIds.length);
+  for (let i = 0; i < chunkFileIds.length; i += 5) {
+    const batch = chunkFileIds.slice(i, i + 5);
+    await Promise.all(batch.map(async (fid, offset) => {
+      const dl = await cloud.downloadFile({ fileID: fid });
+      const buf = (dl && (dl.fileContent || dl.buffer)) || null;
+      if (!buf || !Buffer.isBuffer(buf)) {
+        throw new Error(`读取分片失败 (${i + offset + 1})`);
+      }
+      chunkBuffers[i + offset] = buf;
+    }));
+  }
+
+  const finalBuffer = Buffer.concat(chunkBuffers);
+  if (!finalBuffer.length) {
+    return { ok: false, statusCode: 400, msg: '合并后文件内容为空' };
+  }
+  if (finalBuffer.length > 15 * 1024 * 1024) {
+    return { ok: false, statusCode: 400, msg: '单文件大小不能超过 15MB' };
+  }
+
+  const safePid = String((payload && payload.projectId) || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const rawName = String((payload && payload.fileName) || 'deliverable.pdf').trim();
+  const safeName = rawName.replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/^\.+/, '') || 'deliverable.pdf';
+  const cloudPath = `deliverables/${safeTid}/${safePid}/${Date.now()}_${safeName}`;
+
+  const upRes = await cloud.uploadFile({
+    cloudPath,
+    fileContent: finalBuffer
+  });
+  const fileId = (upRes && upRes.fileID) || '';
+  if (!fileId) {
+    return { ok: false, statusCode: 500, msg: '保存合并文档到云存储失败' };
+  }
+
+  let fileUrl = '';
+  if (typeof cloud.getTempFileURL === 'function') {
+    try {
+      const tmp = await cloud.getTempFileURL({ fileList: [fileId] });
+      const item = tmp && Array.isArray(tmp.fileList) ? tmp.fileList[0] : null;
+      if (item && item.tempFileURL) fileUrl = item.tempFileURL;
+    } catch (e) {}
+  }
+
+  if (typeof cloud.deleteFile === 'function') {
+    try {
+      for (let i = 0; i < chunkFileIds.length; i += 50) {
+        await cloud.deleteFile({ fileList: chunkFileIds.slice(i, i + 50) });
+      }
+    } catch (e) {}
+  }
+
+  return {
+    ok: true,
+    mode: 'cloud',
+    fileId,
+    fileName: safeName,
+    fileSize: finalBuffer.length,
+    fileUrl
+  };
+}
+
 exports.main = async (event, context) => {
   const { isHttp, method, payload } = parseIncomingEvent(event);
 
@@ -4892,6 +5180,8 @@ exports.main = async (event, context) => {
       else if (action === 'pcManageStudioStaff') res = await handlePcManageStudioStaff(payload, auth);
       else if (action === 'pcGetFileTempUrl') res = await handlePcGetFileTempUrl(payload, auth);
       else if (action === 'pcUploadDeliverable') res = await handlePcUploadDeliverable(payload, auth);
+      else if (action === 'pcUploadDeliverableChunk') res = await handlePcUploadDeliverableChunk(payload, auth);
+      else if (action === 'pcFinishDeliverableChunkUpload') res = await handlePcFinishDeliverableChunkUpload(payload, auth);
       else if (action === 'pcUploadImage') res = await handlePcUploadImage(payload, auth);
       else if (action === 'pcGenerateWxacode') res = await handlePcGenerateWxacode(payload, auth);
       else if (action === 'pcListInvites') res = await handlePcListInvites(auth);
@@ -4901,6 +5191,7 @@ exports.main = async (event, context) => {
       else if (action === 'pcResetVisitorIdentity') res = await handlePcResetVisitorIdentity(payload, auth);
       else if (action === 'pcReviewHomework') res = await handlePcReviewHomework(payload, auth);
       else if (action === 'pcListLeadSubmissions') res = await handlePcListLeadSubmissions(payload, auth);
+      else if (action === 'pcManageLibrary') res = await handlePcManageLibrary(payload, auth);
       else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
 
       return wrapResponse(isHttp, res, res.statusCode || 200);

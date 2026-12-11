@@ -35,6 +35,52 @@
     state.studioData.orders = list;
   }
 
+  function replaceLibraryDocInState(state, doc) {
+    const list = state.studioData.libraryDocs || [];
+    const idx = list.findIndex(x => x.id === doc.id);
+    if (idx !== -1) list[idx] = doc;
+    else list.unshift(doc);
+    state.studioData.libraryDocs = list;
+  }
+
+  function formatFileSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b <= 0) return '-';
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function fileExtBadge(fileName) {
+    const s = String(fileName || '').toLowerCase();
+    const m = s.match(/\.([a-z0-9]+)(?:\?|#|$)/);
+    const ext = m ? m[1] : '';
+    if (ext === 'pdf') return 'PDF';
+    if (ext === 'doc' || ext === 'docx') return 'WORD';
+    if (ext === 'ppt' || ext === 'pptx') return 'PPT';
+    if (ext === 'xls' || ext === 'xlsx') return 'EXCEL';
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'IMG';
+    return ext ? ext.toUpperCase() : 'FILE';
+  }
+
+  async function openPcAttachmentFile(att, ctx) {
+    const { API, showToast } = ctx;
+    if (att && att.fileId && att.fileId.startsWith('cloud://') && typeof API.getFileTempUrl === 'function') {
+      try {
+        const res = await API.getFileTempUrl(att.fileId);
+        if (res && res.ok && res.url) {
+          window.open(res.url, '_blank');
+          return;
+        }
+      } catch (e) {}
+    }
+    if (att && att.fileUrl) {
+      window.open(att.fileUrl, '_blank');
+      return;
+    }
+    showToast('当前为本地演示附件，切回云开发模式上传真实文件后即可在线打开');
+  }
+
   function removeOrderFromState(state, orderId) {
     state.studioData.orders = (state.studioData.orders || []).filter(x => x.id !== orderId);
   }
@@ -1422,7 +1468,7 @@
                   <div class="node-item ${nd.id === state.designNodeId ? 'active' : ''} js-select-node" data-sid="${escapeHtml(st.id)}" data-nid="${escapeHtml(nd.id)}">
                     <div style="flex:1;min-width:0;">
                       <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(nd.title)}</div>
-                      <div style="font-size:11px;color:#9a8f84;">${escapeHtml(nd.type || '图文SOP')} · ${escapeHtml(nd.duration || '30分钟')}</div>
+                      <div style="font-size:11px;color:#9a8f84;">${escapeHtml(nd.type || '图文SOP')} · ${escapeHtml(nd.duration || '30分钟')}${(nd.attachments && nd.attachments.length) ? ` · 📎 ${nd.attachments.length}` : ''}</div>
                     </div>
                     <div style="display:flex;gap:2px;flex-shrink:0;">
                       <button type="button" class="mini-icon-btn js-nd-up" data-sidx="${sIdx}" data-nidx="${nIdx}" title="上移">↑</button>
@@ -1465,7 +1511,41 @@
                 </select>
               </div>
               <div class="form-group"><label class="form-label">建议耗时 / 课时</label><input id="ndDuration" class="form-control" value="${escapeHtml(curPair.node.duration || '')}" placeholder="如：30分钟 / 1课时" /></div>
-              <div class="form-group"><label class="form-label">配套资料 / 模板文件名</label><input id="ndAtt" class="form-control" value="${escapeHtml(curPair.node.attachmentHint || '')}" placeholder="如：高客单报价表.xlsx" /></div>
+              <div class="form-group"><label class="form-label">配套资料名称提示（选填）</label><input id="ndAtt" class="form-control" value="${escapeHtml(curPair.node.attachmentHint || '')}" placeholder="如：高客单报价表.xlsx" /></div>
+            </div>
+            <div class="form-group" style="background:#faf7f1;border:1px solid #e7dfd2;border-radius:10px;padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div>
+                  <strong style="font-size:13px;color:#241e1a;">📎 本节课件 / 模板文档附件 (${(curPair.node.attachments || []).length})</strong>
+                  <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">支持 PDF / Word / PPT / Excel / TXT / 图片（≤15MB，自动分片上传），学员可在小程序学习页在线打开</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnNdPickLibrary">📂 从资料库挑选</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnNdUploadAtt">📤 上传文档</button>
+                  <input type="file" id="ndAttFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg" style="display:none;" />
+                </div>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#5c5249;margin-bottom:8px;cursor:pointer;">
+                <input type="checkbox" id="ndAttSyncLib" checked />
+                <span>上传同时存入本工作室「公共资料库」方便后续复用</span>
+              </label>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                ${!(curPair.node.attachments && curPair.node.attachments.length)
+                  ? '<div style="font-size:12px;color:#9a8f84;padding:8px 0;">暂未上传课件附件，点击右上方「上传文档」或「从资料库挑选」</div>'
+                  : curPair.node.attachments.map((att, aIdx) => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;border:1px solid #efe7db;border-radius:8px;padding:7px 10px;">
+                      <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                        <span class="badge badge-gold" style="font-size:10.5px;">${escapeHtml(fileExtBadge(att.fileName || att.fileUrl))}</span>
+                        <span style="font-size:12.5px;font-weight:600;color:#241e1a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(att.fileName || '未命名文档')}</span>
+                        <span style="font-size:11px;color:#8c8278;flex-shrink:0;">${formatFileSize(att.fileSize)}</span>
+                      </div>
+                      <div style="display:flex;gap:5px;flex-shrink:0;">
+                        <button type="button" class="btn btn-outline btn-sm js-nd-att-open" data-aidx="${aIdx}" style="padding:3px 8px;font-size:11px;">查看</button>
+                        <button type="button" class="mini-icon-btn js-nd-att-del" data-aidx="${aIdx}" title="移除">✕</button>
+                      </div>
+                    </div>
+                  `).join('')}
+              </div>
             </div>
             <div class="form-group"><label class="form-label">本节交付正文与讲义要点</label><textarea id="ndContent" class="form-control" style="min-height:150px;">${escapeHtml(curPair.node.content || '')}</textarea></div>
             <div class="form-group"><label class="form-label">课后作业 / 通关要求（闯关模式下学员需完成）</label><textarea id="ndHw" class="form-control" style="min-height:86px;">${escapeHtml(curPair.node.homeworkPrompt || '')}</textarea></div>
@@ -1550,6 +1630,117 @@
       document.getElementById('ndAtt').addEventListener('input', e => { nd.attachmentHint = e.target.value; });
       document.getElementById('ndContent').addEventListener('input', e => { nd.content = e.target.value; });
       document.getElementById('ndHw').addEventListener('input', e => { nd.homeworkPrompt = e.target.value; });
+      const attFileInp = document.getElementById('ndAttFileInp');
+      const uploadAttBtn = document.getElementById('btnNdUploadAtt');
+      if (uploadAttBtn && attFileInp) {
+        uploadAttBtn.addEventListener('click', () => attFileInp.click());
+        attFileInp.addEventListener('change', async () => {
+          const f = attFileInp.files && attFileInp.files[0];
+          if (!f) return;
+          if (f.size > 15 * 1024 * 1024) {
+            showToast('单文件不能超过 15MB');
+            return;
+          }
+          uploadAttBtn.disabled = true;
+          uploadAttBtn.textContent = '上传中...';
+          try {
+            const tid = ctx.getActiveTenantId();
+            const up = await API.uploadDeliverableFile(tid, 'course_' + draft.id, f, (p) => {
+              const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
+              uploadAttBtn.textContent = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+            });
+            if (!up || !up.ok) throw new Error((up && up.msg) || '上传失败');
+            if (!Array.isArray(nd.attachments)) nd.attachments = [];
+            const attItem = {
+              id: 'ATT-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+              fileName: up.fileName || f.name,
+              fileExt: fileExtBadge(up.fileName || f.name),
+              fileSize: Number(up.fileSize) || f.size || 0,
+              fileId: up.fileId || '',
+              fileUrl: up.fileUrl || '',
+              uploadTime: new Date().toISOString().slice(0, 16).replace('T', ' ')
+            };
+            nd.attachments.push(attItem);
+            if (!nd.attachmentHint) nd.attachmentHint = attItem.fileName;
+            const syncChk = document.getElementById('ndAttSyncLib');
+            if (syncChk && syncChk.checked && typeof API.manageLibrary === 'function') {
+              try {
+                const libRes = await API.manageLibrary(tid, 'save', {
+                  title: attItem.fileName.replace(/\.[^.]+$/, ''),
+                  category: '课件资料',
+                  fileName: attItem.fileName,
+                  fileSize: attItem.fileSize,
+                  fileId: attItem.fileId,
+                  fileUrl: attItem.fileUrl,
+                  isPublic: false,
+                  summary: `来自课程《${draft.name}》节点「${nd.title}」`
+                });
+                if (libRes && libRes.doc) replaceLibraryDocInState(state, libRes.doc);
+              } catch (e) {}
+            }
+            showToast('课件附件已上传，点击右上角「保存」同步到小程序');
+            renderProductDesigner(container, ctx);
+          } catch (err) {
+            showToast((err && err.message) || '上传失败');
+            uploadAttBtn.disabled = false;
+            uploadAttBtn.textContent = '📤 上传文档';
+          }
+        });
+      }
+      const pickLibBtn = document.getElementById('btnNdPickLibrary');
+      if (pickLibBtn) {
+        pickLibBtn.addEventListener('click', () => {
+          const docs = state.studioData.libraryDocs || [];
+          openModal(
+            '从工作室公共资料库引用课件',
+            docs.length === 0
+              ? '<div style="text-align:center;color:#7a6f64;padding:24px;">资料库暂无文档，请先在「公共资料库」或当前节点直接上传。</div>'
+              : `<div style="max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+                  ${docs.map(d => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid #e7dfd2;border-radius:9px;background:#faf7f1;">
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-size:13px;font-weight:700;color:#241e1a;">${escapeHtml(d.title)} <span class="badge badge-gold" style="margin-left:4px;font-size:10px;">${escapeHtml(fileExtBadge(d.fileName || d.fileUrl))}</span></div>
+                        <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">${escapeHtml(d.fileName || '')} · ${formatFileSize(d.fileSize)} · ${escapeHtml(d.category || '课件资料')}</div>
+                      </div>
+                      <button type="button" class="btn btn-primary btn-sm js-pick-lib-doc" data-id="${escapeHtml(d.id)}">引用到本节点</button>
+                    </div>
+                  `).join('')}
+                </div>`,
+            '<button type="button" class="btn btn-outline" id="mCancel">关闭</button>'
+          );
+          document.getElementById('mCancel').addEventListener('click', closeModal);
+          document.querySelectorAll('.js-pick-lib-doc').forEach(b => b.addEventListener('click', () => {
+            const doc = docs.find(x => x.id === b.dataset.id);
+            if (!doc) return;
+            if (!Array.isArray(nd.attachments)) nd.attachments = [];
+            const exists = nd.attachments.some(a => (a.fileId && doc.fileId && a.fileId === doc.fileId) || a.fileName === doc.fileName);
+            if (!exists) {
+              nd.attachments.push({
+                id: 'ATT-' + Date.now().toString(36),
+                fileName: doc.fileName || doc.title,
+                fileExt: doc.fileExt || fileExtBadge(doc.fileName || doc.fileUrl),
+                fileSize: Number(doc.fileSize) || 0,
+                fileId: doc.fileId || '',
+                fileUrl: doc.fileUrl || '',
+                uploadTime: doc.updateTime || doc.createTime || ''
+              });
+              if (!nd.attachmentHint) nd.attachmentHint = doc.fileName || doc.title;
+            }
+            closeModal();
+            renderProductDesigner(container, ctx);
+            showToast('已引用到本节课件附件，请记得点击右上角「保存」');
+          }));
+        });
+      }
+      container.querySelectorAll('.js-nd-att-open').forEach(b => b.addEventListener('click', () => {
+        const att = (nd.attachments || [])[Number(b.dataset.aidx)];
+        if (att) openPcAttachmentFile(att, ctx);
+      }));
+      container.querySelectorAll('.js-nd-att-del').forEach(b => b.addEventListener('click', () => {
+        if (!Array.isArray(nd.attachments)) return;
+        nd.attachments.splice(Number(b.dataset.aidx), 1);
+        renderProductDesigner(container, ctx);
+      }));
       document.getElementById('btnPrevNode').addEventListener('click', () => {
         if (curIndex > 0) {
           state.designStageId = flatNodes[curIndex - 1].stage.id;
@@ -3172,13 +3363,230 @@
     });
   }
 
+  // ==================== 5. 服务内容：工作室公共资料库 ====================
+  const LIBRARY_CATEGORIES = ['全案模板', '成交话术', '运营SOP', '表格工具', '案例PPT', '课件资料'];
+
+  function renderLibraryView(container, ctx) {
+    const { state, API, escapeHtml, showToast } = ctx;
+    const docs = state.studioData.libraryDocs || [];
+    const tid = ctx.getActiveTenantId();
+    const catFilter = state.svcLibraryCategory || '';
+    const kw = (state.svcLibrarySearch || '').trim().toLowerCase();
+
+    const filtered = docs.filter(d => {
+      if (catFilter && d.category !== catFilter) return false;
+      if (kw && !`${d.title} ${d.fileName || ''} ${d.summary || ''} ${d.category || ''}`.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:16px;">工作室公共资料库</h3>
+            <div style="font-size:12px;color:#7a6f64;">支持上传 PDF / Word / PPT / Excel / TXT / 图片（≤15MB，自动分片上传），可用于课程节点一键引用，或设为「小程序公开」让访客在线打开查阅。</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnLibUploadNew">+ 上传文档到资料库</button>
+        </div>
+        <div class="filter-bar" style="margin-bottom:0;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="libSearchInp" class="form-control" style="width:210px;padding:6px 10px;font-size:13px;" placeholder="搜索标题 / 文件名 / 摘要..." value="${escapeHtml(state.svcLibrarySearch || '')}" />
+            <select id="libCatSel" class="form-control" style="width:auto;padding:6px 10px;font-size:13px;">
+              <option value="">分类：全部</option>
+              ${LIBRARY_CATEGORIES.map(c => `<option value="${c}" ${catFilter === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" id="btnLibClear">清空</button>
+          </div>
+          <div style="font-size:12px;color:#7a6f64;">共 ${filtered.length} 份文档（公开 ${filtered.filter(x => x.isPublic).length} 份）</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table class="data-table">
+          <thead><tr><th>资料标题 / 原文件名</th><th>格式</th><th>分类</th><th>大小 / 上传人</th><th>小程序公开展示</th><th>操作</th></tr></thead>
+          <tbody>
+            ${filtered.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#999;padding:34px;">暂无文档，点击右上角「+ 上传文档到资料库」上传 PDF / PPT / Word / Excel</td></tr>' : filtered.map(d => `
+              <tr>
+                <td>
+                  <strong>${escapeHtml(d.title)}</strong>
+                  <div style="font-size:11.5px;color:#7a6f64;margin-top:2px;">${escapeHtml(d.fileName || '')}${d.summary ? ` · ${escapeHtml(d.summary)}` : ''}</div>
+                </td>
+                <td><span class="badge badge-gold">${escapeHtml(fileExtBadge(d.fileName || d.fileUrl))}</span></td>
+                <td>${escapeHtml(d.category || '课件资料')}</td>
+                <td style="font-size:12px;">${formatFileSize(d.fileSize)}<div style="color:#9a8f84;">${escapeHtml(d.uploadBy || '导师')}</div></td>
+                <td>
+                  <label class="switch-toggle">
+                    <input type="checkbox" class="js-lib-public" data-id="${escapeHtml(d.id)}" ${d.isPublic ? 'checked' : ''} />
+                    <span class="switch-track"></span>
+                    <span>${d.isPublic ? '公开' : '仅内部'}</span>
+                  </label>
+                </td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-outline btn-sm js-lib-open" data-id="${escapeHtml(d.id)}">打开/下载</button>
+                  <button type="button" class="btn btn-outline btn-sm js-lib-edit" data-id="${escapeHtml(d.id)}">编辑</button>
+                  ${ctx.canManageCurrentStudio() ? `<button type="button" class="btn btn-danger btn-sm js-lib-del" data-id="${escapeHtml(d.id)}">删除</button>` : ''}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('btnLibUploadNew').addEventListener('click', () => openLibraryUploadModal(null, ctx));
+    document.getElementById('libSearchInp').addEventListener('input', e => {
+      state.svcLibrarySearch = e.target.value;
+      renderLibraryView(container, ctx);
+    });
+    document.getElementById('libCatSel').addEventListener('change', e => {
+      state.svcLibraryCategory = e.target.value;
+      renderLibraryView(container, ctx);
+    });
+    document.getElementById('btnLibClear').addEventListener('click', () => {
+      state.svcLibrarySearch = '';
+      state.svcLibraryCategory = '';
+      renderLibraryView(container, ctx);
+    });
+    container.querySelectorAll('.js-lib-public').forEach(inp => inp.addEventListener('change', async () => {
+      try {
+        const res = await API.manageLibrary(tid, 'togglePublic', { id: inp.dataset.id });
+        if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        renderLibraryView(container, ctx);
+        showToast(res.doc.isPublic ? '已设为小程序公开查阅' : '已设为仅课程引用/内部');
+      } catch (err) { showToast(err.message); }
+    }));
+    container.querySelectorAll('.js-lib-open').forEach(b => b.addEventListener('click', () => {
+      const hit = docs.find(x => x.id === b.dataset.id);
+      if (hit) openPcAttachmentFile(hit, ctx);
+    }));
+    container.querySelectorAll('.js-lib-edit').forEach(b => b.addEventListener('click', () => {
+      const hit = docs.find(x => x.id === b.dataset.id);
+      if (hit) openLibraryUploadModal(hit, ctx);
+    }));
+    container.querySelectorAll('.js-lib-del').forEach(b => b.addEventListener('click', async () => {
+      const hit = docs.find(x => x.id === b.dataset.id);
+      if (!hit || !confirm(`确认删除资料「${hit.title}」吗？`)) return;
+      try {
+        await API.manageLibrary(tid, 'delete', { id: hit.id });
+        state.studioData.libraryDocs = (state.studioData.libraryDocs || []).filter(x => x.id !== hit.id);
+        ctx.renderShell();
+        showToast('资料已删除');
+      } catch (err) { showToast(err.message); }
+    }));
+  }
+
+  function openLibraryUploadModal(existing, ctx) {
+    const isEdit = !!existing;
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    let uploadedFile = existing ? {
+      fileName: existing.fileName || '',
+      fileSize: existing.fileSize || 0,
+      fileId: existing.fileId || '',
+      fileUrl: existing.fileUrl || ''
+    } : null;
+
+    openModal(
+      isEdit ? `编辑资料 · ${existing.title}` : '上传文档到公共资料库',
+      `
+        <div class="form-group" style="background:#faf7f1;border:1px dashed #d8cbb8;border-radius:10px;padding:12px;">
+          <label class="form-label">选择本地文档（PDF / Word / PPT / Excel / TXT / 图片，≤15MB，自动分片上传）*</label>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <input type="file" id="libFileInp" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg" style="flex:1;font-size:12px;" />
+            <span id="libFileStatus" style="font-size:12px;color:#8d6238;font-weight:600;">${uploadedFile && uploadedFile.fileName ? `当前：${escapeHtml(uploadedFile.fileName)}` : '尚未选择文件'}</span>
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group"><label class="form-label">文档标题 *</label><input id="libTitleInp" class="form-control" value="${escapeHtml(isEdit ? existing.title : '')}" placeholder="自动填充文件名，可自定义" /></div>
+          <div class="form-group"><label class="form-label">资料分类</label>
+            <select id="libCatModal" class="form-control">
+              ${LIBRARY_CATEGORIES.map(c => `<option value="${c}" ${isEdit && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-group"><label class="form-label">简介说明（选填）</label><textarea id="libSumInp" class="form-control" style="min-height:66px;">${escapeHtml(isEdit ? (existing.summary || '') : '')}</textarea></div>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="libPubChk" ${(!isEdit || existing.isPublic) ? 'checked' : ''} />
+          <span>在小程序「学习 → 工作室公开资料库」中展示供访客直接打开查阅</span>
+        </label>
+      `,
+      `<button type="button" class="btn btn-outline" id="mCancel">取消</button><button type="button" class="btn btn-primary" id="mSaveLibDoc">保存文档</button>`
+    );
+
+    const fileInp = document.getElementById('libFileInp');
+    const fileSt = document.getElementById('libFileStatus');
+    const titleInp = document.getElementById('libTitleInp');
+    const saveBtn = document.getElementById('mSaveLibDoc');
+
+    fileInp.addEventListener('change', () => {
+      const f = fileInp.files && fileInp.files[0];
+      if (!f) return;
+      if (f.size > 15 * 1024 * 1024) {
+        showToast('单文件不能超过 15MB');
+        fileInp.value = '';
+        return;
+      }
+      fileSt.textContent = `已选：${f.name} (${formatFileSize(f.size)})`;
+      if (!titleInp.value.trim()) {
+        titleInp.value = f.name.replace(/\.[^.]+$/, '');
+      }
+    });
+
+    document.getElementById('mCancel').addEventListener('click', closeModal);
+    saveBtn.addEventListener('click', async () => {
+      try {
+        const f = fileInp.files && fileInp.files[0];
+        if (f) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = '上传文件中...';
+          const up = await API.uploadDeliverableFile(tid, 'library', f, (p) => {
+            const pct = typeof p === 'number' ? p : Number((p && (p.pct != null ? p.pct : p.percent)) || 0);
+            const txt = pct >= 100 ? '合并保存中...' : `上传中 ${pct}%`;
+            saveBtn.textContent = txt;
+            fileSt.textContent = txt;
+          });
+          if (!up || !up.ok) throw new Error((up && up.msg) || '文件上传失败');
+          uploadedFile = {
+            fileName: up.fileName || f.name,
+            fileSize: Number(up.fileSize) || f.size || 0,
+            fileId: up.fileId || '',
+            fileUrl: up.fileUrl || ''
+          };
+        }
+        if (!uploadedFile || (!uploadedFile.fileId && !uploadedFile.fileUrl && !isEdit)) {
+          throw new Error('请先选择要上传的文档文件');
+        }
+        const res = await API.manageLibrary(tid, 'save', {
+          id: isEdit ? existing.id : '',
+          title: titleInp.value.trim(),
+          category: document.getElementById('libCatModal').value,
+          summary: document.getElementById('libSumInp').value.trim(),
+          isPublic: document.getElementById('libPubChk').checked,
+          fileName: (uploadedFile && uploadedFile.fileName) || '',
+          fileSize: (uploadedFile && uploadedFile.fileSize) || 0,
+          fileId: (uploadedFile && uploadedFile.fileId) || '',
+          fileUrl: (uploadedFile && uploadedFile.fileUrl) || ''
+        });
+        if (res && res.doc) replaceLibraryDocInState(state, res.doc);
+        closeModal();
+        ctx.renderShell();
+        showToast('资料已保存到工作室资料库');
+      } catch (err) {
+        showToast((err && err.message) || '保存失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存文档';
+      }
+    });
+  }
+
   function render(view, container, ctx) {
     if (view === 'svc_management') renderServiceManagement(container, ctx);
     else if (view === 'svc_orders') renderOrdersView(container, ctx);
     else if (view === 'svc_products') renderProductsView(container, ctx);
     else if (view === 'svc_product_design') renderProductDesigner(container, ctx);
+    else if (view === 'svc_library') renderLibraryView(container, ctx);
     else if (view === 'svc_circles') renderCirclesView(container, ctx);
   }
 
-  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal, openStageReportModal };
+  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal, openStageReportModal, openLibraryUploadModal };
 })(typeof window !== 'undefined' ? window : this);
