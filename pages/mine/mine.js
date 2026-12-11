@@ -7,7 +7,10 @@ Page({
     siteConfig: {},
     mineConfig: {},
     themeClass: 'theme-gold_luxury',
+    hasCustomSkin: false,
+    skinStyle: '',
     auth: { role: 'guest' },
+    showTestTools: false,
     visitorProfile: { name: '', phone: '', wechat: '' },
     appointments: [],
     demoClients: [],
@@ -77,6 +80,9 @@ Page({
     const siteConfig = consultStore.getSiteConfig();
     const mineConfig = (siteConfig && siteConfig.mineConfig) || {};
     const auth = consultStore.getAuthSession();
+    const settings = typeof consultStore.getPlatformSettings === 'function'
+      ? consultStore.getPlatformSettings()
+      : { showTestTools: false };
     const visitorProfile = typeof consultStore.getVisitorProfile === 'function'
       ? consultStore.getVisitorProfile()
       : { name: '', phone: '', wechat: '' };
@@ -104,12 +110,17 @@ Page({
       open: Object.prototype.hasOwnProperty.call(prevOpenMap, it.q) ? prevOpenMap[it.q] : !!it.open
     }));
 
+    const skinStyle = typeof consultStore.buildSkinCssVars === 'function' ? consultStore.buildSkinCssVars(siteConfig) : '';
+    const hasCustomSkin = !!skinStyle;
     this.setData({
       brand,
       siteConfig,
       mineConfig,
       themeClass: `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`,
+      hasCustomSkin,
+      skinStyle,
       auth,
+      showTestTools: !!settings.showTestTools,
       visitorProfile,
       appointments: visibleList,
       demoClients,

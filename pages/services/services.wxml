@@ -1,5 +1,5 @@
 <!-- pages/services/services.wxml -->
-<view class="container services-container {{themeClass}}">
+<view class="container services-container {{themeClass}} {{hasCustomSkin ? 'has-custom-skin' : ''}}" style="{{skinStyle}}">
   <!-- ==================== 平台中性态：核心服务矩阵与 5 步交付 ==================== -->
   <block wx:if="{{brand.isPlatformDefault}}">
     <view class="page-header">
@@ -361,9 +361,30 @@
         </view>
         <view class="ld-dir-block" wx:if="{{activeProduct.catalogPublic}}">
           <text class="ld-dir-title">课程目录 ({{activeProduct.stageCount}} 阶段)</text>
-          <view class="ld-stage-item" wx:for="{{activeProduct.stages}}" wx:key="id">
-            <text class="ld-stage-name">{{index + 1}}. {{item.title}}</text>
-            <text class="ld-stage-nodes">共 {{item.nodes ? item.nodes.length : 0}} 个交付节点</text>
+          <view class="ld-stage-block" wx:for="{{activeProduct.stages}}" wx:for-item="stage" wx:for-index="sidx" wx:key="id">
+            <view class="ld-stage-item">
+              <text class="ld-stage-name">{{sidx + 1}}. {{stage.title}}</text>
+              <text class="ld-stage-nodes">共 {{stage.nodes ? stage.nodes.length : 0}} 个交付节点</text>
+            </view>
+            <view class="ld-node-list" wx:if="{{stage.nodes && stage.nodes.length > 0}}">
+              <view
+                class="ld-node-row {{node.canStudy ? 'unlocked' : 'locked'}}"
+                wx:for="{{stage.nodes}}"
+                wx:for-item="node"
+                wx:for-index="nidx"
+                wx:key="id"
+                bindtap="openCourseNode"
+                data-sidx="{{sidx}}"
+                data-nidx="{{nidx}}">
+                <view class="ld-node-main">
+                  <text class="ld-node-type">{{node.type}}</text>
+                  <text class="ld-node-title">{{node.title}}</text>
+                </view>
+                <text class="ld-node-status trial" wx:if="{{node.isTrialBadge}}">试看</text>
+                <text class="ld-node-status study" wx:elif="{{node.canStudy}}">学习 ›</text>
+                <text class="ld-node-status lock" wx:else>🔒 解锁</text>
+              </view>
+            </view>
           </view>
           <text class="ld-empty-nodes" wx:if="{{activeProduct.stageCount === 0}}">购买或联系导师后解锁全套交付内容</text>
         </view>
@@ -462,9 +483,61 @@
         </view>
         <view class="rec-empty-tip" wx:else>圈子暂未发布动态，加入后接收更新</view>
       </scroll-view>
+      <view class="ld-circle-composer" wx:if="{{activeCircle.joined}}">
+        <input class="ld-composer-input" placeholder="发布学习心得或交流提问..." value="{{circlePostInput}}" bindinput="onCirclePostInput" confirm-type="send" bindconfirm="submitCirclePost" />
+        <view class="ld-composer-send" bindtap="submitCirclePost">{{circlePostSubmitting ? '发送中' : '发布'}}</view>
+      </view>
       <view class="ld-footer">
         <view class="ld-full-btn primary" wx:if="{{!activeCircle.joined}}" bindtap="joinCircleAction" data-id="{{activeCircle.id}}">加入该圈子</view>
-        <view class="ld-full-btn outline" wx:else bindtap="closeCircleDetail">已加入圈子</view>
+        <view class="ld-full-btn outline" wx:else bindtap="closeCircleDetail">已加入圈子 · 收起</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 抽屉：课程节点学习与作业打卡 ==================== -->
+  <view class="learn-drawer-mask" wx:if="{{activeNode}}" bindtap="closeCourseNode">
+    <view class="learn-drawer" catchtap="preventBubble">
+      <view class="ld-head">
+        <text class="ld-title">{{activeNode.stageTitle}}</text>
+        <text class="ld-close" bindtap="closeCourseNode">×</text>
+      </view>
+      <scroll-view class="ld-scroll" scroll-y="true">
+        <view class="ld-node-hero">
+          <text class="ld-node-hero-badge">{{activeNode.type}} · {{activeNode.duration}}</text>
+          <text class="ld-node-hero-title">{{activeNode.title}}</text>
+        </view>
+        <view class="ld-node-content-box">
+          <text class="ld-dir-title">课程内容 / 交付 SOP</text>
+          <text class="ld-detail-text">{{activeNode.content || '导师已为您配置本节实战框架，建议结合企业现状梳理要点并在下方提交作业打卡。'}}</text>
+          <text class="ld-node-attach" wx:if="{{activeNode.attachmentHint}}">📎 配套材料提示：{{activeNode.attachmentHint}}</text>
+        </view>
+        <view class="ld-homework-box">
+          <text class="ld-dir-title">📝 本节实战作业 / 打卡</text>
+          <text class="ld-homework-prompt" wx:if="{{activeNode.homeworkPrompt}}">{{activeNode.homeworkPrompt}}</text>
+          <textarea class="ld-homework-textarea" placeholder="请输入您的实操思考、数据或执行结果，提交后导师将在后台审阅..." value="{{homeworkInput}}" bindinput="onHomeworkInput"></textarea>
+          <view class="ld-full-btn primary" bindtap="submitNodeHomework">{{homeworkSubmitting ? '正在提交...' : '提交作业打卡'}}</view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗：付款后专属顾问二维码引导 ==================== -->
+  <view class="learn-drawer-mask postpay-mask" wx:if="{{postPayModal.visible}}" bindtap="closePostPayModal">
+    <view class="postpay-box" catchtap="preventBubble">
+      <text class="postpay-title">🎉 立项建档成功</text>
+      <text class="postpay-sub">{{postPayModal.productName}} · 单号 {{postPayModal.orderId}}</text>
+      <view class="postpay-cred">
+        <text class="postpay-cred-line">登录账号：{{postPayModal.phone}}</text>
+        <text class="postpay-cred-line">初始密码：{{postPayModal.password}}</text>
+      </view>
+      <view class="postpay-qr-wrap" wx:if="{{postPayModal.qrSrc}}">
+        <image class="postpay-qr-img" src="{{postPayModal.qrSrc}}" mode="aspectFit" bindtap="previewPostPayQr" show-menu-by-longpress="true"></image>
+        <text class="postpay-guide">{{postPayModal.guideText}}</text>
+        <text class="postpay-qr-tip">点击放大或长按识别上方二维码</text>
+      </view>
+      <view class="ld-footer">
+        <view class="ld-kefu-btn" bindtap="copyPostPayCredentials">复制账密</view>
+        <view class="ld-cta-btn" bindtap="enterProjectFromPostPay">进入交付空间</view>
       </view>
     </view>
   </view>

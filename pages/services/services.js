@@ -10,11 +10,44 @@ function stripHtmlText(html) {
     .trim();
 }
 
-function mapProductForLearnView(p) {
+function mapProductForLearnView(p, hasCourseAccess = false) {
   const priceNum = Math.max(0, Number(p.price) || 0);
   const name = String(p.name || '商业咨询产品').trim();
   const cat = String(p.category || p.tier || '课程').trim();
-  const stages = Array.isArray(p.stages) ? p.stages : [];
+  const allowTrial = !!p.allowTrial;
+  const trialStageId = String(p.trialStageId || '').trim();
+  const trialCount = Math.max(1, Number(p.trialCount) || 1);
+  const rawStages = Array.isArray(p.stages) ? p.stages : [];
+  let globalNodeIdx = 0;
+  const stages = rawStages.map(st => {
+    const rawNodes = Array.isArray(st && st.nodes) ? st.nodes : [];
+    let stageNodeIdx = 0;
+    const nodes = rawNodes.map(nd => {
+      const inTrialWindow = allowTrial && (
+        trialStageId
+          ? (st.id === trialStageId && stageNodeIdx < trialCount)
+          : (globalNodeIdx < trialCount)
+      );
+      stageNodeIdx += 1;
+      globalNodeIdx += 1;
+      const canStudy = !!(hasCourseAccess || priceNum <= 0 || inTrialWindow);
+      const isTrialBadge = !!(!hasCourseAccess && priceNum > 0 && inTrialWindow);
+      return {
+        ...nd,
+        type: (nd && nd.type) || '图文SOP',
+        duration: (nd && nd.duration) || '15分钟',
+        content: String((nd && nd.content) || ''),
+        homeworkPrompt: String((nd && nd.homeworkPrompt) || ''),
+        attachmentHint: String((nd && nd.attachmentHint) || ''),
+        canStudy,
+        isTrialBadge
+      };
+    });
+    return {
+      ...st,
+      nodes
+    };
+  });
   const isHttpUrl = u => typeof u === 'string' && /^https?:\/\//i.test(u.trim());
   const coverUrl = String(p.coverUrl || '').trim();
   const coverFileId = String(p.coverFileId || '').trim();
@@ -35,6 +68,10 @@ function mapProductForLearnView(p) {
     priceLabel: priceNum > 0 ? `￥${priceNum.toLocaleString()}` : '免费',
     summary: p.summary || p.target || '体系化陪跑与交付产品',
     catalogPublic: p.catalogPublic !== false,
+    allowTrial,
+    trialStageId,
+    trialCount,
+    hasCourseAccess: !!hasCourseAccess,
     showDetailInIntro: !!p.showDetailInIntro,
     detailPlainText: stripHtmlText(p.detailContent),
     postPayQrSrc,
@@ -55,6 +92,8 @@ Page({
       circle: { moduleTitle: '我的圈子', recommendTitle: '为你推荐', centerBtnText: '前往圈子中心' }
     },
     themeClass: 'theme-gold_luxury',
+    hasCustomSkin: false,
+    skinStyle: '',
     auth: { role: 'guest' },
     learnSubTab: 'study', // 'study' | 'circle'
     priceFilter: 'all', // 'all' | 'free' | 'paid'
@@ -65,9 +104,25 @@ Page({
     joinedCircles: [],
     activeProduct: null,
     activeProductCircle: null,
+    activeNode: null,
+    homeworkInput: '',
+    homeworkSubmitting: false,
     hallVisible: false,
     circleCenterVisible: false,
     activeCircle: null,
+    circlePostInput: '',
+    circlePostSubmitting: false,
+    selectedProductForOrder: null,
+    postPayModal: {
+      visible: false,
+      orderId: '',
+      productName: '',
+      phone: '',
+      password: '',
+      qrSrc: '',
+      guideText: '',
+      isPaid: false
+    },
     showBookingForm: false,
     currentPlan: 0,
     typeIndex: 0,
@@ -115,6 +170,8 @@ Page({
     const siteConfig = consultStore.getSiteConfig();
     const learnConfig = (siteConfig && siteConfig.learnConfig) || this.data.learnConfig;
     const themeClass = `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`;
+    const skinStyle = typeof consultStore.buildSkinCssVars === 'function' ? consultStore.buildSkinCssVars(siteConfig) : '';
+    const hasCustomSkin = !!skinStyle;
     const auth = consultStore.getAuthSession();
     const servicesList = brand.services || consultStore.SERVICES_CATALOG;
 
@@ -127,9 +184,12 @@ Page({
     }
     consultStore.applySiteThemeChrome(siteConfig, true);
 
+    const ownedProjects = (auth && auth.role !== 'guest') ? consultStore.getVisibleProjects() : [];
+    const isStaffViewer = !!(auth && (auth.role === 'admin' || auth.role === 'platform'));
+    const hasAccessToProd = p => isStaffViewer || ownedProjects.some(proj => proj && (proj.productId === p.id || proj.type === p.name));
     const cloudProducts = consultStore.getStudioProducts();
     const studioProducts = cloudProducts.length > 0
-      ? cloudProducts.map(mapProductForLearnView)
+      ? cloudProducts.map(p => mapProductForLearnView(p, hasAccessToProd(p)))
       : servicesList.map(s => mapProductForLearnView({
           id: s.id,
           name: s.name,
@@ -137,9 +197,8 @@ Page({
           category: '全案陪跑',
           summary: s.target,
           stages: []
-        }));
+        }, isStaffViewer));
 
-    const ownedProjects = (auth && auth.role !== 'guest') ? consultStore.getVisibleProjects() : [];
     const joinedIds = consultStore.getJoinedCircleIds();
     const rawCircles = consultStore.getStudioCircles();
     const studioCircles = rawCircles.map((c, idx) => ({
@@ -156,6 +215,8 @@ Page({
       siteConfig,
       learnConfig,
       themeClass,
+      hasCustomSkin,
+      skinStyle,
       auth,
       servicesList,
       typeOptions: servicesList.map(s => s.name),
@@ -235,7 +296,83 @@ Page({
   },
 
   closeProductDetail() {
-    this.setData({ activeProduct: null, activeProductCircle: null });
+    this.setData({ activeProduct: null, activeProductCircle: null, activeNode: null, homeworkInput: '' });
+  },
+
+  openCourseNode(e) {
+    const prod = this.data.activeProduct;
+    if (!prod) return;
+    const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const stageIdx = Number(ds.sidx);
+    const nodeIdx = Number(ds.nidx);
+    const st = (prod.stages || [])[stageIdx];
+    const nd = st && Array.isArray(st.nodes) ? st.nodes[nodeIdx] : null;
+    if (!nd) return;
+    if (!nd.canStudy) {
+      wx.showModal({
+        title: '报名解锁完整课程',
+        content: `「${nd.title}」为正式学员专属内容，提交报名并与导师确认后即可解锁全部交付节点。`,
+        confirmText: '立即报名',
+        cancelText: '再逛逛',
+        confirmColor: '#8D6238',
+        success: res => {
+          if (res.confirm) this.bookFromProduct();
+        }
+      });
+      return;
+    }
+    this.setData({
+      activeNode: {
+        ...nd,
+        productId: prod.id,
+        productName: prod.name,
+        stageTitle: st.title || `阶段 ${stageIdx + 1}`
+      },
+      homeworkInput: ''
+    });
+  },
+
+  closeCourseNode() {
+    this.setData({ activeNode: null, homeworkInput: '' });
+  },
+
+  onHomeworkInput(e) {
+    this.setData({ homeworkInput: e.detail.value });
+  },
+
+  submitNodeHomework() {
+    const node = this.data.activeNode;
+    const content = String(this.data.homeworkInput || '').trim();
+    if (!node) return;
+    if (!content) {
+      wx.showToast({ title: '请先填写作业/打卡心得', icon: 'none' });
+      return;
+    }
+    if (this.data.homeworkSubmitting) return;
+    const auth = consultStore.getAuthSession();
+    const profile = typeof consultStore.getVisitorProfile === 'function' ? consultStore.getVisitorProfile() : {};
+    this.setData({ homeworkSubmitting: true });
+    consultStore.submitNodeHomeworkAsync({
+      tenantId: consultStore.getCurrentTenantId(),
+      productId: node.productId,
+      stageTitle: node.stageTitle,
+      nodeId: node.id,
+      nodeTitle: node.title,
+      content,
+      authorName: auth.clientName || auth.staffName || profile.name || '',
+      authorPhone: auth.clientPhone || profile.phone || ''
+    }).then(res => {
+      this.setData({ homeworkSubmitting: false });
+      if (res && res.ok) {
+        this.setData({ homeworkInput: '' });
+        wx.showToast({ title: '作业打卡已提交给导师', icon: 'success' });
+      } else {
+        wx.showToast({ title: (res && res.msg) || '提交失败，请稍后重试', icon: 'none' });
+      }
+    }).catch(() => {
+      this.setData({ homeworkSubmitting: false });
+      wx.showToast({ title: '网络异常，请稍后重试', icon: 'none' });
+    });
   },
 
   jumpToCircleFromProduct() {
@@ -276,19 +413,62 @@ Page({
   },
 
   closeCircleDetail() {
-    this.setData({ activeCircle: null });
+    this.setData({ activeCircle: null, circlePostInput: '' });
   },
 
   joinCircleAction(e) {
     const id = e.currentTarget.dataset.id;
     if (!id) return;
-    consultStore.joinStudioCircle(id);
-    this.syncBrandServices();
-    const updated = (this.data.studioCircles || []).find(c => c.id === id);
-    if (updated && this.data.activeCircle && this.data.activeCircle.id === id) {
-      this.setData({ activeCircle: updated });
+    const tid = consultStore.getCurrentTenantId();
+    const doJoin = typeof consultStore.joinStudioCircleAsync === 'function'
+      ? consultStore.joinStudioCircleAsync(id, tid)
+      : Promise.resolve({ ok: true, local: consultStore.joinStudioCircle(id, tid) });
+    Promise.resolve(doJoin).finally(() => {
+      this.syncBrandServices();
+      const updated = (this.data.studioCircles || []).find(c => c.id === id);
+      if (updated && this.data.activeCircle && this.data.activeCircle.id === id) {
+        this.setData({ activeCircle: updated });
+      }
+      wx.showToast({ title: '已加入圈子', icon: 'success' });
+    });
+  },
+
+  onCirclePostInput(e) {
+    this.setData({ circlePostInput: e.detail.value });
+  },
+
+  submitCirclePost() {
+    const cir = this.data.activeCircle;
+    const content = String(this.data.circlePostInput || '').trim();
+    if (!cir) return;
+    if (!content) {
+      wx.showToast({ title: '请输入分享或打卡内容', icon: 'none' });
+      return;
     }
-    wx.showToast({ title: '已加入圈子', icon: 'success' });
+    if (this.data.circlePostSubmitting) return;
+    const auth = consultStore.getAuthSession();
+    const profile = typeof consultStore.getVisitorProfile === 'function' ? consultStore.getVisitorProfile() : {};
+    const author = auth.clientName || auth.staffName || profile.name || '学员';
+    this.setData({ circlePostSubmitting: true });
+    consultStore.postStudioCircleAsync(cir.id, content, author, consultStore.getCurrentTenantId())
+      .then(res => {
+        this.setData({ circlePostSubmitting: false });
+        if (res && res.ok) {
+          this.setData({ circlePostInput: '' });
+          this.syncBrandServices();
+          const refreshed = (this.data.studioCircles || []).find(c => c.id === cir.id);
+          if (refreshed) {
+            this.setData({ activeCircle: refreshed });
+          }
+          wx.showToast({ title: '动态已发布', icon: 'success' });
+        } else {
+          wx.showToast({ title: (res && res.msg) || '发布失败', icon: 'none' });
+        }
+      })
+      .catch(() => {
+        this.setData({ circlePostSubmitting: false });
+        wx.showToast({ title: '发布失败，请稍后重试', icon: 'none' });
+      });
   },
 
   openOwnedProject(e) {
@@ -309,8 +489,10 @@ Page({
   bookFromProduct() {
     const prod = this.data.activeProduct;
     this.setData({
+      selectedProductForOrder: prod || null,
       activeProduct: null,
       activeProductCircle: null,
+      activeNode: null,
       hallVisible: false,
       showBookingForm: true
     }, () => {
@@ -388,16 +570,20 @@ Page({
       return;
     }
 
-    const currentService = servicesList[typeIndex];
+    const currentService = servicesList[typeIndex] || { name: '咨询服务', price: 0, depositText: '¥0' };
+    const chosenProd = this.data.selectedProductForOrder;
+    const orderTypeName = (chosenProd && chosenProd.name) || typeOptions[typeIndex] || currentService.name;
 
-    // 如果是支付定金或全款模式，唤起模拟微信支付收银台确认
+    // 定金或全款模式：合规建档后引导对接导师扫码/转账核验（非直接调用微信商户直连）
     if (payMode === 'deposit' || payMode === 'full') {
-      const amountText = payMode === 'full' ? `¥${currentService.price.toLocaleString()}` : currentService.depositText;
+      const amountText = (chosenProd && chosenProd.price !== undefined)
+        ? chosenProd.priceLabel
+        : (payMode === 'full' ? `¥${currentService.price.toLocaleString()}` : currentService.depositText);
       wx.showModal({
-        title: '微信支付 · 咨询立项确认',
-        content: `服务方案：${currentService.name}\n立项支付金额：${amountText}\n\n支付后将立即为您开通「专属咨询交付空间」，记录每次咨询过程与交付结果。`,
-        confirmText: '确认支付',
-        cancelText: '暂不支付',
+        title: '咨询立项与收款确认',
+        content: `服务方案：${orderTypeName}\n立项参考金额：${amountText}\n\n提交后将立即为您建立「专属咨询交付档案」，随后展示导师联系/收款二维码以便核验开通。`,
+        confirmText: '提交立项申请',
+        cancelText: '暂不提交',
         confirmColor: '#8D6238',
         success: (res) => {
           if (res.confirm) {
@@ -409,7 +595,8 @@ Page({
               ticketBefore,
               revenueBefore,
               problem,
-              type: typeOptions[typeIndex],
+              type: orderTypeName,
+              productId: (chosenProd && chosenProd.id) || '',
               isPaid: true,
               payType: payMode
             }).then(ret => {
@@ -433,7 +620,8 @@ Page({
         ticketBefore,
         revenueBefore,
         problem,
-        type: typeOptions[typeIndex],
+        type: orderTypeName,
+        productId: (chosenProd && chosenProd.id) || '',
         isPaid: false,
         payType: 'audit'
       }).then(ret => {
@@ -448,15 +636,33 @@ Page({
   },
 
   afterOrderCreated(newOrder, isPaid) {
+    const selectedProd = this.data.selectedProductForOrder;
     this.setData({
-      formData: { name: '', phone: '', industry: '', ticketBefore: '', revenueBefore: '', problem: '' }
+      formData: { name: '', phone: '', industry: '', ticketBefore: '', revenueBefore: '', problem: '' },
+      selectedProductForOrder: null
     });
+
+    if (selectedProd && selectedProd.postPayQrSrc) {
+      this.setData({
+        postPayModal: {
+          visible: true,
+          orderId: newOrder.id,
+          productName: selectedProd.name || newOrder.type || '咨询服务',
+          phone: newOrder.phone || '',
+          password: newOrder.assignedPassword || '',
+          qrSrc: selectedProd.postPayQrSrc,
+          guideText: selectedProd.postPayGuideText || '长按识别二维码联系专属顾问核验并解锁交付内容',
+          isPaid: !!isPaid
+        }
+      });
+      return;
+    }
 
     wx.showModal({
       title: isPaid ? '立项成功 · 交付空间已开启' : '预约申请已建档',
       content: isPaid
         ? `项目编号：${newOrder.id}\n登录账号：${newOrder.phone}\n初始密码：${newOrder.assignedPassword}（可在「我的-修改我的登录密码」修改）\n\n已为您生成 5 步交付空间与首次 1V1 问诊准备清单，是否立即前往查看？`
-        : `项目编号：${newOrder.id}\n登录账号：${newOrder.phone}\n初始密码：${newOrder.assignedPassword}（可在「我的-修改我的登录密码」修改）\n\n您可以前往专属咨询空间查看初审进度或随时在线支付立项。`,
+        : `项目编号：${newOrder.id}\n登录账号：${newOrder.phone}\n初始密码：${newOrder.assignedPassword}（可在「我的-修改我的登录密码」修改）\n\n您可以前往专属咨询空间查看初审进度或联系导师确认开通。`,
       confirmText: '进入交付空间',
       cancelText: '留在本页',
       confirmColor: '#8D6238',
@@ -468,6 +674,34 @@ Page({
         }
       }
     });
+  },
+
+  closePostPayModal() {
+    this.setData({ 'postPayModal.visible': false });
+  },
+
+  previewPostPayQr() {
+    const src = this.data.postPayModal && this.data.postPayModal.qrSrc;
+    if (!src) return;
+    wx.previewImage({ current: src, urls: [src] });
+  },
+
+  copyPostPayCredentials() {
+    const m = this.data.postPayModal || {};
+    wx.setClipboardData({
+      data: `项目编号：${m.orderId || ''}\n登录账号：${m.phone || ''}\n初始密码：${m.password || ''}`,
+      success: () => {
+        wx.showToast({ title: '账号密码已复制', icon: 'success' });
+      }
+    });
+  },
+
+  enterProjectFromPostPay() {
+    const id = this.data.postPayModal && this.data.postPayModal.orderId;
+    this.setData({ 'postPayModal.visible': false });
+    if (id) {
+      wx.navigateTo({ url: `/pages/project/project?id=${id}` });
+    }
   },
 
   makePhoneCall() {

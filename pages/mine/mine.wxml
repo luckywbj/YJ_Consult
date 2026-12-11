@@ -1,5 +1,5 @@
 <!-- pages/mine/mine.wxml -->
-<view class="container mine-container {{themeClass}}">
+<view class="container mine-container {{themeClass}} {{hasCustomSkin ? 'has-custom-skin' : ''}}" style="{{skinStyle}}">
   <!-- 顶部身份与登录状态卡片（始终展示当前权限与「客户手机号登录 / 顾问后台登录」切换按钮） -->
   <view class="auth-status-card luxury-card">
     <!-- 状态 1：未登录访客 -->
@@ -214,9 +214,9 @@
       </view>
     </view>
 
-    <view class="menu-divider" wx:if="{{auth.role === 'admin'}}"></view>
+    <view class="menu-divider" wx:if="{{auth.role === 'admin' && showTestTools}}"></view>
 
-    <view class="menu-row" bindtap="resetDemo" wx:if="{{auth.role === 'admin'}}">
+    <view class="menu-row" bindtap="resetDemo" wx:if="{{auth.role === 'admin' && showTestTools}}">
       <view class="menu-left">
         <text class="menu-icon">🔄</text>
         <text class="menu-label">恢复初始演示项目数据</text>

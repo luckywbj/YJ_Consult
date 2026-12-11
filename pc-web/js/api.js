@@ -1259,7 +1259,7 @@
         mentorName,
         mentorBadge: '严选入驻导师',
         mentorTitle: `${mentorName} · ${studioName}主理人`,
-        wechat: 'zhenyan_advisory',
+        wechat: 'guoshi_space',
         phone: ownerPhone
       },
       brochureConfig: {
@@ -1758,6 +1758,18 @@
       }
     };
 
+    const incSkin = (inc.skinConfig && typeof inc.skinConfig === 'object')
+      ? {
+          customized: inc.skinConfig.customized !== false,
+          presetKey: String(inc.skinConfig.presetKey || 'custom').trim(),
+          logoUrl: String(inc.skinConfig.logoUrl || '').trim(),
+          logoFileId: String(inc.skinConfig.logoFileId || '').trim(),
+          primary: String(inc.skinConfig.primary || '#9A7447').trim().toUpperCase(),
+          secondary: String(inc.skinConfig.secondary || '#735735').trim().toUpperCase(),
+          neutral: String(inc.skinConfig.neutral || '#9C9C9C').trim().toUpperCase()
+        }
+      : ((prevSite.skinConfig && typeof prevSite.skinConfig === 'object' && prevSite.skinConfig.customized) ? prevSite.skinConfig : null);
+
     t.siteConfig = {
       ...defSite,
       ...prevSite,
@@ -1767,7 +1779,8 @@
       mineConfig: { ...defSite.mineConfig, ...(prevSite.mineConfig || {}), ...(inc.mineConfig || {}) },
       casesConfig: mergedCases,
       learnConfig: mergedLearn,
-      tabConfig: { ...defSite.tabConfig, ...(prevSite.tabConfig || {}), ...(inc.tabConfig || {}) }
+      tabConfig: { ...defSite.tabConfig, ...(prevSite.tabConfig || {}), ...(inc.tabConfig || {}) },
+      skinConfig: incSkin
     };
     if (Array.isArray(payload.caseTags)) {
       t.caseTags = Array.from(new Set(payload.caseTags.map(s => String(s || '').trim()).filter(Boolean)));
@@ -2570,7 +2583,7 @@
         mentorName,
         mentorBadge: '严选入驻导师',
         mentorTitle: `${mentorName} · ${studioName}主理人`,
-        wechat: String(payload.wechat || '').trim() || 'zhenyan_advisory',
+        wechat: String(payload.wechat || '').trim() || 'guoshi_space',
         phone
       },
       brochureConfig: {
@@ -2598,10 +2611,12 @@
     wechatQrUrl: '',
     alipayQrUrl: '',
     bankInfo: '',
-    advisorWechat: 'zhenyan_advisory',
+    advisorWechat: 'guoshi_space',
     advisorPhone: '',
     standardPrice: 2980,
     flagshipPrice: 5980,
+    reviewSilentMode: false,
+    showTestTools: false,
     plans: [
       {
         id: 'plan_std_year',

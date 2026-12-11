@@ -19,10 +19,45 @@ App({
         traceUser: true
       });
     }
+    this.setupPrivacyAuthorization();
     consultStore.getTenants();
     consultStore.getProjects();
     this.applyTenantFromOptions(options);
     this.syncCloudAndRefreshTopPage(true);
+  },
+
+  setupPrivacyAuthorization() {
+    if (typeof wx === 'undefined' || typeof wx.onNeedPrivacyAuthorization !== 'function') return;
+    let showingPrivacyModal = false;
+    wx.onNeedPrivacyAuthorization(resolve => {
+      if (showingPrivacyModal) return;
+      showingPrivacyModal = true;
+      wx.showModal({
+        title: '用户隐私保护提示',
+        content: '为了向您提供顾问联系方式绑定、手机号便捷填充及交付档案保存服务，我们将按最小必要原则处理您的授权信息。点击「同意并继续」即表示同意《果石空间小程序隐私保护指引》。',
+        confirmText: '同意并继续',
+        cancelText: '查看隐私指引',
+        confirmColor: '#8D6238',
+        success: res => {
+          showingPrivacyModal = false;
+          if (res && res.confirm) {
+            resolve({ buttonId: 'agree-btn', event: 'agree' });
+            return;
+          }
+          if (typeof wx.openPrivacyContract === 'function') {
+            wx.openPrivacyContract({
+              complete: () => resolve({ event: 'disagree' })
+            });
+          } else {
+            resolve({ event: 'disagree' });
+          }
+        },
+        fail: () => {
+          showingPrivacyModal = false;
+          resolve({ event: 'disagree' });
+        }
+      });
+    });
   },
 
   // 热启动（从分享卡片或太阳码再次进入）时也要切换到对应工作室并拉取最新官网装修

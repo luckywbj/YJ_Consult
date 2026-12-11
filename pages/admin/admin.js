@@ -969,7 +969,7 @@ Page({
     const orderText = `【正式版订购申请】\n工作室：${t.studioName || ''}\n工作室ID：${t.tenantId || ''}\n当前到期：${t.expireTime || ''}\n意向套餐：标准独立品牌版（¥2,980/年）`;
     wx.showModal({
       title: '订购正式版 · 升级工作室',
-      content: `${st.isTrial ? `当前体验期剩余 ${st.daysLeft || 0} 天（${t.expireTime || ''} 到期）。` : `当前到期日 ${t.expireTime || ''}。`}\n\n正式版套餐：\n• 标准独立品牌版：¥2,980/年\n• 旗舰私董交付版：¥5,980/年\n\n升级后永久保留当前装修、宣传单、案例与学员数据。点击下方按钮复制订购信息，添加平台顾问微信 zhenyan_advisory 极速开通。`,
+      content: `${st.isTrial ? `当前体验期剩余 ${st.daysLeft || 0} 天（${t.expireTime || ''} 到期）。` : `当前到期日 ${t.expireTime || ''}。`}\n\n正式版套餐：\n• 标准独立品牌版：¥2,980/年\n• 旗舰私董交付版：¥5,980/年\n\n升级后永久保留当前装修、宣传单、案例与学员数据。点击下方按钮复制订购信息，添加平台顾问微信 guoshi_space 极速开通。`,
       confirmText: '复制订购信息',
       cancelText: '稍后再说',
       confirmColor: '#8D6238',
@@ -978,7 +978,7 @@ Page({
           wx.setClipboardData({
             data: orderText,
             success: () => {
-              wx.showToast({ title: '已复制，请发给顾问微信 zhenyan_advisory', icon: 'none', duration: 2800 });
+              wx.showToast({ title: '已复制，请发给顾问微信 guoshi_space', icon: 'none', duration: 2800 });
             }
           });
         }

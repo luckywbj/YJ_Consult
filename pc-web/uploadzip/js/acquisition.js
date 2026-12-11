@@ -169,7 +169,7 @@
         stat2Tag: b.stat2Tag || '平均客单提升',
         stat3Num: b.stat3Num || '98%',
         stat3Tag: b.stat3Tag || '交付好评率',
-        wechat: b.wechat || 'zhenyan_advisory',
+        wechat: b.wechat || 'guoshi_space',
         phone: b.phone || t.ownerPhone || '400-880-6699',
         mission: b.mission || '',
         vision: b.vision || '',
@@ -193,7 +193,7 @@
           },
           {
             heading: '四、合作与预约方式',
-            content: `点击下方「预约 1V1 深度问诊」或添加微信 ${b.wechat || 'zhenyan_advisory'}，由${mentorName}团队为您安排专属评估。`
+            content: `点击下方「预约 1V1 深度问诊」或添加微信 ${b.wechat || 'guoshi_space'}，由${mentorName}团队为您安排专属评估。`
           }
         ];
         return {
@@ -246,17 +246,279 @@
             centerBtnText: ci.centerBtnText || '前往圈子中心'
           }
         };
+      })(),
+      skinConfig: (() => {
+        const sk = (s.skinConfig && typeof s.skinConfig === 'object') ? s.skinConfig : null;
+        if (sk && sk.primary) {
+          return {
+            customized: sk.customized !== false,
+            presetKey: sk.presetKey || 'champagne_gold',
+            logoUrl: sk.logoUrl || '',
+            logoFileId: sk.logoFileId || '',
+            primary: parseAnyColorToHex(sk.primary) || '#9A7447',
+            secondary: parseAnyColorToHex(sk.secondary) || '#735735',
+            neutral: parseAnyColorToHex(sk.neutral) || '#9C9C9C'
+          };
+        }
+        return {
+          customized: false,
+          presetKey: 'champagne_gold',
+          logoUrl: '',
+          logoFileId: '',
+          primary: '#9A7447',
+          secondary: '#735735',
+          neutral: '#9C9C9C'
+        };
       })()
     };
     return state.acqSiteDraft;
   }
 
-  const SITE_THEMES = [
-    { key: 'gold_luxury', name: '黑金私董（小程序原版）', desc: '暖杏顶栏 #E7D5BF 配象牙白与香槟金，1:1 还原真机视觉', swatches: ['#E7D5BF', '#F8F6F2', '#8D6238'] },
-    { key: 'ivory_minimal', name: '静奢画廊', desc: '纯白画廊级留白与炭黑排版，克制利落的高净值审美', swatches: ['#FFFFFF', '#FAF9F7', '#6E5840'] },
-    { key: 'obsidian_pro', name: '极夜黑钻', desc: '深邃黑曜石界面配鎏金细线，私密黑卡与闭门俱乐部首选', swatches: ['#13110F', '#DFB676', '#332B23'] },
-    { key: 'celadon_atelier', name: '青黛书院', desc: '清雅青瓷底配深黛绿与暖金，财税、法律与东方美学首选', swatches: ['#DCE7E0', '#142B25', '#225447'] }
+  const SKIN_PRESETS = [
+    { key: 'champagne_gold', name: '香槟金', primary: '#9A7447', secondary: '#735735', neutral: '#9C9C9C' },
+    { key: 'tech_blue', name: '科技蓝', primary: '#1145C0', secondary: '#B6CBFC', neutral: '#9C9C9C' },
+    { key: 'warm_pink', name: '温馨粉', primary: '#A8575B', secondary: '#874549', neutral: '#9C9C9C' },
+    { key: 'vibrant_orange', name: '活力橙', primary: '#F1791E', secondary: '#CE610D', neutral: '#9C9C9C' }
   ];
+
+  function clampNum(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function hexToRgb(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+    if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+    return {
+      r: parseInt(full.slice(0, 2), 16),
+      g: parseInt(full.slice(2, 4), 16),
+      b: parseInt(full.slice(4, 6), 16)
+    };
+  }
+
+  function rgbToHex(r, g, b) {
+    const h = n => clampNum(Math.round(n), 0, 255).toString(16).padStart(2, '0').toUpperCase();
+    return `#${h(r)}${h(g)}${h(b)}`;
+  }
+
+  function rgbToHsl(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === rn) h = ((gn - bn) / d) + (gn < bn ? 6 : 0);
+      else if (max === gn) h = ((bn - rn) / d) + 2;
+      else h = ((rn - gn) / d) + 4;
+      h /= 6;
+    }
+    return {
+      h: Math.round(h * 360) % 360,
+      s: Math.round(s * 100),
+      l: Math.round(l * 100)
+    };
+  }
+
+  function hslToHex(h, s, l) {
+    const hn = ((Number(h) % 360) + 360) % 360;
+    const sn = clampNum(Number(s), 0, 100) / 100;
+    const ln = clampNum(Number(l), 0, 100) / 100;
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (hn < 60) { r1 = c; g1 = x; }
+    else if (hn < 120) { r1 = x; g1 = c; }
+    else if (hn < 180) { g1 = c; b1 = x; }
+    else if (hn < 240) { g1 = x; b1 = c; }
+    else if (hn < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return rgbToHex((r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255);
+  }
+
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    const s = max === 0 ? 0 : d / max;
+    const v = max;
+    if (d !== 0) {
+      if (max === rn) h = ((gn - bn) / d) + (gn < bn ? 6 : 0);
+      else if (max === gn) h = ((bn - rn) / d) + 2;
+      else h = ((rn - gn) / d) + 4;
+      h /= 6;
+    }
+    return { h: Math.round(h * 360) % 360, s: s * 100, v: v * 100 };
+  }
+
+  function hsvToHex(h, s, v) {
+    const hn = ((Number(h) % 360) + 360) % 360;
+    const sn = clampNum(Number(s), 0, 100) / 100;
+    const vn = clampNum(Number(v), 0, 100) / 100;
+    const c = vn * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = vn - c;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (hn < 60) { r1 = c; g1 = x; }
+    else if (hn < 120) { r1 = x; g1 = c; }
+    else if (hn < 180) { g1 = c; b1 = x; }
+    else if (hn < 240) { g1 = x; b1 = c; }
+    else if (hn < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return rgbToHex((r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255);
+  }
+
+  function hexToHslText(hex) {
+    const rgb = hexToRgb(hex) || { r: 154, g: 116, b: 71 };
+    const { h, s, l } = rgbToHsl(rgb.r, rgb.g, rgb.b);
+    return `hsl(${h}, ${s}%, ${l}%)`;
+  }
+
+  function parseAnyColorToHex(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s)) {
+      const rgb = hexToRgb(s);
+      return rgb ? rgbToHex(rgb.r, rgb.g, rgb.b) : '';
+    }
+    const hslM = s.match(/^hsl\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i);
+    if (hslM) {
+      return hslToHex(Number(hslM[1]), Number(hslM[2]), Number(hslM[3]));
+    }
+    const rgbM = s.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
+    if (rgbM) {
+      return rgbToHex(Number(rgbM[1]), Number(rgbM[2]), Number(rgbM[3]));
+    }
+    return '';
+  }
+
+  function mixHex(hex1, hex2, weight1) {
+    const c1 = hexToRgb(hex1) || { r: 154, g: 116, b: 71 };
+    const c2 = hexToRgb(hex2) || { r: 255, g: 255, b: 255 };
+    const w = clampNum(Number(weight1), 0, 1);
+    return rgbToHex(
+      c1.r * w + c2.r * (1 - w),
+      c1.g * w + c2.g * (1 - w),
+      c1.b * w + c2.b * (1 - w)
+    );
+  }
+
+  function computePhoneSkinStyle(skinConfig) {
+    if (!skinConfig || !skinConfig.customized) return '';
+    const primary = parseAnyColorToHex(skinConfig.primary) || '#9A7447';
+    const secondary = parseAnyColorToHex(skinConfig.secondary) || '#735735';
+    const neutral = parseAnyColorToHex(skinConfig.neutral) || '#9C9C9C';
+    const pRgb = hexToRgb(primary) || { r: 154, g: 116, b: 71 };
+    const pHsl = rgbToHsl(pRgb.r, pRgb.g, pRgb.b);
+
+    const navBg = mixHex(primary, '#FFFFFF', 0.24);
+    const pageBg = mixHex(primary, '#FFFFFF', 0.04);
+    const softBg = mixHex(primary, '#FFFFFF', 0.12);
+    const borderCol = mixHex(neutral, '#FFFFFF', 0.32);
+    const darkA = hslToHex(pHsl.h, Math.min(pHsl.s, 36), 14);
+    const darkB = hslToHex(pHsl.h, Math.min(pHsl.s, 40), 21);
+    const darkAccent = hslToHex(pHsl.h, Math.max(Math.min(pHsl.s, 78), 40), 70);
+
+    return [
+      `--pv-navbar-bg:${navBg}`,
+      `--pv-navbar-ink:#181411`,
+      `--pv-bg:${pageBg}`,
+      `--pv-glow:linear-gradient(180deg, ${navBg} 0%, rgba(255,255,255,0) 100%)`,
+      `--pv-header-bg:rgba(255,255,255,0.92)`,
+      `--pv-card:#FFFFFF`,
+      `--pv-card-border:${borderCol}`,
+      `--pv-ink:#241E1A`,
+      `--pv-muted:${neutral}`,
+      `--pv-accent:${primary}`,
+      `--pv-secondary:${secondary}`,
+      `--pv-neutral:${neutral}`,
+      `--pv-accent-soft:${softBg}`,
+      `--pv-btn-bg:linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`,
+      `--pv-dark-bg:linear-gradient(135deg, ${darkA} 0%, ${darkB} 100%)`,
+      `--pv-dark-ink:#FFFFFF`,
+      `--pv-dark-accent:${darkAccent}`,
+      `--pv-tab-bg:#FFFFFF`
+    ].join(';');
+  }
+
+  function extractBrandPaletteFromImage(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sampleSize = 64;
+          const sCanvas = document.createElement('canvas');
+          sCanvas.width = sampleSize;
+          sCanvas.height = sampleSize;
+          const sCtx = sCanvas.getContext('2d');
+          sCtx.clearRect(0, 0, sampleSize, sampleSize);
+          sCtx.drawImage(img, 0, 0, sampleSize, sampleSize);
+          const pixels = sCtx.getImageData(0, 0, sampleSize, sampleSize).data;
+
+          const buckets = new Map();
+          const grayFallback = new Map();
+          for (let i = 0; i < pixels.length; i += 4) {
+            const a = pixels[i + 3];
+            if (a < 128) continue;
+            const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+            const hsl = rgbToHsl(r, g, b);
+            const key = `${r >> 4}-${g >> 4}-${b >> 4}`;
+            if (hsl.l > 92 || hsl.l < 8) {
+              const gEntry = grayFallback.get(key) || { r: 0, g: 0, b: 0, count: 0 };
+              gEntry.r += r; gEntry.g += g; gEntry.b += b; gEntry.count += 1;
+              grayFallback.set(key, gEntry);
+              continue;
+            }
+            const weight = 0.25 + (hsl.s / 100) * 1.9;
+            const entry = buckets.get(key) || { r: 0, g: 0, b: 0, count: 0, score: 0 };
+            entry.r += r; entry.g += g; entry.b += b; entry.count += 1; entry.score += weight;
+            buckets.set(key, entry);
+          }
+
+          let best = null;
+          buckets.forEach(entry => {
+            if (!best || entry.score > best.score) best = entry;
+          });
+          if (!best) {
+            grayFallback.forEach(entry => {
+              if (!best || entry.count > best.count) best = entry;
+            });
+          }
+
+          let primary = '#9A7447';
+          let secondary = '#735735';
+          if (best && best.count > 0) {
+            const avgR = best.r / best.count;
+            const avgG = best.g / best.count;
+            const avgB = best.b / best.count;
+            const pHsl = rgbToHsl(avgR, avgG, avgB);
+            const pS = pHsl.s >= 12 ? clampNum(pHsl.s, 32, 86) : pHsl.s;
+            const pL = clampNum(pHsl.l, 32, 54);
+            primary = hslToHex(pHsl.h, pS, pL);
+            const secL = pL >= 42 ? clampNum(pL - 10, 22, 46) : clampNum(pL + 28, 52, 85);
+            secondary = hslToHex(pHsl.h, clampNum(pS, 28, 90), secL);
+          }
+
+          const outCanvas = document.createElement('canvas');
+          const ratio = Math.min(220 / Math.max(img.width, 1), 220 / Math.max(img.height, 1), 1);
+          outCanvas.width = Math.max(1, Math.round(img.width * ratio));
+          outCanvas.height = Math.max(1, Math.round(img.height * ratio));
+          const oCtx = outCanvas.getContext('2d');
+          oCtx.drawImage(img, 0, 0, outCanvas.width, outCanvas.height);
+          const compressedDataUrl = outCanvas.toDataURL('image/png', 0.9);
+
+          resolve({ primary, secondary, neutral: '#9C9C9C', compressedDataUrl });
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('Logo 图片读取失败'));
+      img.src = dataUrl;
+    });
+  }
 
   const HOME_SECTIONS = [
     { key: 'hero', title: '品牌抬头与位置条', sub: '工作室名 · 奢华大标题 · 英文副标', toggleKey: null },
@@ -963,7 +1225,7 @@
           </div>
           <div class="mp-menu-row">
             <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">💬 官方微信咨询</span>
-            <span style="font-size:12px;color:var(--pv-accent);">${escapeHtml(bp.wechat || 'zhenyan_advisory')} <span style="color:#C0B7AC;">›</span></span>
+            <span style="font-size:12px;color:var(--pv-accent);">${escapeHtml(bp.wechat || 'guoshi_space')} <span style="color:#C0B7AC;">›</span></span>
           </div>
           <div class="mp-menu-row">
             <span style="font-size:13.5px;font-weight:500;color:var(--pv-ink);">📞 VIP 咨询专线</span>
@@ -1017,7 +1279,7 @@
 
     return `
       <div class="phone-shell">
-        <div class="phone-viewport theme-${escapeHtml(draft.activeTheme)}">
+        <div class="phone-viewport theme-${escapeHtml(draft.activeTheme)}" style="${escapeHtml(computePhoneSkinStyle(draft.skinConfig))}">
           <div class="pv-wx-header">
             <div class="pv-status-row">
               <span>9:58</span>
@@ -1050,22 +1312,102 @@
     const selSec = HOME_SECTIONS.some(x => x.key === state.acqSiteSelectedSection) ? state.acqSiteSelectedSection : 'hero';
     const selMine = MINE_SECTIONS.some(x => x.key === state.acqSiteSelectedMineSection) ? state.acqSiteSelectedMineSection : 'mineAuth';
 
-    // 1) 左侧结构轨 / 主题轨
+    // 1) 左侧结构轨 / 视觉主题（皮肤配置）
     let railHtml = '';
     if (state.acqSiteTopTab === 'skin') {
+      const sk = draft.skinConfig || { presetKey: 'champagne_gold', primary: '#9A7447', secondary: '#735735', neutral: '#9C9C9C', logoUrl: '' };
+      const curPrimary = parseAnyColorToHex(sk.primary) || '#9A7447';
+      const curSecondary = parseAnyColorToHex(sk.secondary) || '#735735';
+      const curNeutral = parseAnyColorToHex(sk.neutral) || '#9C9C9C';
+      const colorRows = [
+        { slot: 'primary', label: '主题色', desc: '按钮、链接、强调元素', hex: curPrimary },
+        { slot: 'secondary', label: '辅助色', desc: '标签、图标、次级操作', hex: curSecondary },
+        { slot: 'neutral', label: '中性色', desc: '正文、分割线、边框', hex: curNeutral }
+      ];
       railHtml = `
-        <div class="site-rail-head"><span>品牌视觉主题</span><span style="font-size:11px;color:#8d6238;">4套可选</span></div>
-        <div class="theme-swatch-list">
-          ${SITE_THEMES.map(th => `
-            <div class="theme-swatch-card ${draft.activeTheme === th.key ? 'active' : ''} js-pick-theme" data-theme="${th.key}">
-              <div class="theme-swatch-bars">${th.swatches.map(c => `<span style="background:${c};"></span>`).join('')}</div>
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong style="font-size:13px;">${th.name}</strong>
-                ${draft.activeTheme === th.key ? '<span style="font-size:11px;color:#8d6238;font-weight:700;">✓ 使用中</span>' : ''}
+        <div class="skin-panel-scroll">
+          <div class="skin-panel-intro">
+            <div class="skin-panel-title">官网配色</div>
+            <div class="skin-panel-sub">选择预设方案，或自定义主题色、辅助色与中性色，右侧实时查看效果</div>
+          </div>
+
+          <div class="skin-sec-head">
+            <strong>预设配色方案</strong>
+            <span>点击套用</span>
+          </div>
+          <div class="skin-preset-list">
+            ${SKIN_PRESETS.map(p => `
+              <button type="button" class="skin-preset-item ${sk.presetKey === p.key ? 'current' : ''} js-pick-skin-preset" data-preset="${p.key}">
+                <span class="skin-preset-name">${p.name}</span>
+                <span class="skin-swatch-dots">
+                  <em class="skin-swatch-dot" style="background:${p.primary};"></em>
+                  <em class="skin-swatch-dot" style="background:${p.secondary};"></em>
+                  <em class="skin-swatch-dot" style="background:${p.neutral};"></em>
+                </span>
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="skin-sec-head">
+            <strong>适配公司 logo</strong>
+            <span>自动提取品牌色</span>
+          </div>
+          <div class="skin-logo-card">
+            <div class="skin-logo-left">
+              <div class="skin-logo-box js-trigger-logo-upload" title="点击上传公司 Logo">
+                ${sk.logoUrl ? `<img src="${escapeHtml(sk.logoUrl)}" alt="公司 logo" />` : '+'}
               </div>
-              <div style="font-size:11px;color:#7a6f64;margin-top:3px;line-height:1.45;">${th.desc}</div>
+              <div class="skin-logo-meta">
+                <div class="skin-logo-title">${sk.logoUrl ? '已上传公司 logo' : '未上传公司 logo'}</div>
+                <div class="skin-logo-sub">${sk.logoUrl ? '已按 logo 主色自动生成配色' : '上传后可按 logo 主色自动生成配色'}</div>
+              </div>
             </div>
-          `).join('')}
+            <div class="skin-logo-actions">
+              <button type="button" class="skin-logo-btn" id="btnUploadSkinLogo">${sk.logoUrl ? '更换' : '去上传'}</button>
+              ${sk.logoUrl ? '<button type="button" class="skin-logo-clear" id="btnClearSkinLogo">清除</button>' : ''}
+            </div>
+            <input type="file" id="skinLogoFileInput" accept="image/*" style="display:none;" />
+          </div>
+
+          <div class="skin-sec-head">
+            <strong>配色方案</strong>
+            <span>支持精细调整</span>
+          </div>
+          <div class="skin-color-list">
+            ${colorRows.map(r => `
+              <div class="skin-color-row" data-slot="${r.slot}">
+                <div class="skin-color-meta">
+                  <div class="skin-color-label">${r.label}</div>
+                  <div class="skin-color-desc">${r.desc}</div>
+                </div>
+                <div class="skin-color-ctrl">
+                  <span class="skin-hsl-text" data-hsl-for="${r.slot}">${hexToHslText(r.hex)}</span>
+                  <button type="button" class="skin-swatch-btn js-open-skin-picker" data-slot="${r.slot}" title="点击精细调节 ${r.label}">
+                    <span class="skin-swatch-fill" data-swatch-for="${r.slot}" style="background:${r.hex};">⌄</span>
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="skin-sec-head">
+            <strong>效果预览</strong>
+            <span></span>
+          </div>
+          <div class="skin-preview-stage">
+            <div class="skin-preview-card">
+              <div class="skin-pv-title" id="skinPvTitle" style="color:${curPrimary};">品牌标题</div>
+              <div class="skin-pv-body">正文示例文本，用于展示整体配色的可读性。</div>
+              <div class="skin-pv-actions">
+                <span class="skin-pv-btn" id="skinPvBtn" style="background:${curPrimary};">主要按钮</span>
+                <span class="skin-pv-aux" id="skinPvAux" style="color:${curSecondary};">辅助信息</span>
+                <span class="skin-pv-neutral" id="skinPvNeutral" style="color:${curNeutral};border-color:${curNeutral};">中性色</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="skin-panel-footer">
+          <button type="button" class="btn-save-skin" id="btnSaveSkin">保存皮肤</button>
         </div>
       `;
     } else if (state.acqSiteSubTab === 'home') {
@@ -1206,27 +1548,7 @@
     // 2) 右侧聚焦属性检查器
     let inspHtml = '';
     if (state.acqSiteTopTab === 'skin') {
-      const curTheme = SITE_THEMES.find(t => t.key === draft.activeTheme) || SITE_THEMES[0];
-      inspHtml = `
-        <div class="site-insp-header">
-          <div>
-            <strong style="font-size:15px;">当前主题：${curTheme.name}</strong>
-            <div style="font-size:12px;color:#7a6f64;margin-top:2px;">支持实时切换配色并预览小程序效果</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;margin-bottom:14px;">
-          ${curTheme.swatches.map(c => `<div style="flex:1;height:42px;border-radius:10px;background:${c};border:1px solid rgba(0,0,0,0.08);"></div>`).join('')}
-        </div>
-        <div style="font-size:12.5px;color:#2e2722;line-height:1.7;margin-bottom:16px;">${curTheme.desc}</div>
-        <div class="form-group">
-          <label class="form-label">微信转发卡片主标题</label>
-          <input id="inspShareTitle" class="form-control" value="${escapeHtml(draft.shareCoverTitle)}" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">微信转发推荐摘要</label>
-          <textarea id="inspShareDesc" class="form-control">${escapeHtml(draft.shareCoverDesc)}</textarea>
-        </div>
-      `;
+      inspHtml = '';
     } else if (state.acqSiteSubTab === 'home') {
       if (selSec === 'hero') {
         inspHtml = `
@@ -1669,14 +1991,190 @@
         </div>
       </div>
 
-      <div class="site-studio-grid">
-        <aside class="site-rail">${railHtml}</aside>
-        <section class="site-stage">
-          <div id="sitePhoneCanvas">${renderPhonePreviewHtml(draft, ctx)}</div>
-        </section>
-        <aside class="site-inspector">${inspHtml}</aside>
-      </div>
+      ${state.acqSiteTopTab === 'skin' ? `
+        <div class="site-studio-grid skin-mode">
+          <aside class="site-skin-panel">${railHtml}</aside>
+          <section class="site-stage skin-stage">
+            <div id="sitePhoneCanvas">${renderPhonePreviewHtml(draft, ctx)}</div>
+          </section>
+        </div>
+      ` : `
+        <div class="site-studio-grid">
+          <aside class="site-rail">${railHtml}</aside>
+          <section class="site-stage">
+            <div id="sitePhoneCanvas">${renderPhonePreviewHtml(draft, ctx)}</div>
+          </section>
+          <aside class="site-inspector">${inspHtml}</aside>
+        </div>
+      `}
     `;
+
+    function closeSkinPickerPopover() {
+      const old = document.getElementById('skinPickerPopover');
+      if (old) {
+        if (typeof old.remove === 'function') old.remove();
+        else if (old.parentNode && typeof old.parentNode.removeChild === 'function') old.parentNode.removeChild(old);
+      }
+    }
+    closeSkinPickerPopover();
+
+    function applySkinSlotInPlace(slot, hex) {
+      const cleanHex = parseAnyColorToHex(hex) || '#9A7447';
+      draft.skinConfig = draft.skinConfig || { customized: true, presetKey: 'custom', logoUrl: '', logoFileId: '', primary: '#9A7447', secondary: '#735735', neutral: '#9C9C9C' };
+      draft.skinConfig[slot] = cleanHex;
+      draft.skinConfig.customized = true;
+      draft.skinConfig.presetKey = 'custom';
+      container.querySelectorAll('.js-pick-skin-preset.current').forEach(el => el.classList.remove('current'));
+
+      const hslEl = container.querySelector(`[data-hsl-for="${slot}"]`);
+      if (hslEl) hslEl.textContent = hexToHslText(cleanHex);
+      const swEl = container.querySelector(`[data-swatch-for="${slot}"]`);
+      if (swEl) swEl.style.background = cleanHex;
+
+      const pvTitle = document.getElementById('skinPvTitle');
+      const pvBtn = document.getElementById('skinPvBtn');
+      const pvAux = document.getElementById('skinPvAux');
+      const pvNeutral = document.getElementById('skinPvNeutral');
+      if (slot === 'primary') {
+        if (pvTitle) pvTitle.style.color = cleanHex;
+        if (pvBtn) pvBtn.style.background = cleanHex;
+      } else if (slot === 'secondary') {
+        if (pvAux) pvAux.style.color = cleanHex;
+      } else if (slot === 'neutral') {
+        if (pvNeutral) {
+          pvNeutral.style.color = cleanHex;
+          pvNeutral.style.borderColor = cleanHex;
+        }
+      }
+      refreshCanvasOnly();
+    }
+
+    function openSkinColorPicker(slot, anchorBtn) {
+      closeSkinPickerPopover();
+      const sk = draft.skinConfig || { primary: '#9A7447', secondary: '#735735', neutral: '#9C9C9C' };
+      const startHex = parseAnyColorToHex(sk[slot]) || '#9A7447';
+      const startRgb = hexToRgb(startHex) || { r: 154, g: 116, b: 71 };
+      let hsv = rgbToHsv(startRgb.r, startRgb.g, startRgb.b);
+
+      const pop = document.createElement('div');
+      pop.id = 'skinPickerPopover';
+      pop.className = 'skin-picker-popover';
+      pop.innerHTML = `
+        <div class="sp-main">
+          <div class="sp-sv-panel" id="spSvPanel" style="background-color:${hslToHex(hsv.h, 100, 50)};">
+            <div class="sp-sv-white"></div>
+            <div class="sp-sv-black"></div>
+            <div class="sp-sv-cursor" id="spSvCursor" style="left:${hsv.s}%;top:${100 - hsv.v}%;"></div>
+          </div>
+          <div class="sp-hue-slider" id="spHueSlider">
+            <div class="sp-hue-thumb" id="spHueThumb" style="top:${(hsv.h / 360) * 100}%;"></div>
+          </div>
+        </div>
+        <div class="sp-footer">
+          <input class="sp-hsl-input" id="spHslInput" value="${hexToHslText(startHex)}" />
+          <button type="button" class="sp-btn-clear" id="spBtnClear">清空</button>
+          <button type="button" class="sp-btn-ok" id="spBtnOk">确定</button>
+        </div>
+      `;
+      document.body.appendChild(pop);
+
+      const rect = anchorBtn.getBoundingClientRect();
+      const left = Math.min(Math.max(12, rect.right - 312), window.innerWidth - 324);
+      const top = (rect.bottom + 245 < window.innerHeight) ? (rect.bottom + 6) : Math.max(12, rect.top - 238);
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+
+      const svPanel = pop.querySelector('#spSvPanel');
+      const svCursor = pop.querySelector('#spSvCursor');
+      const hueSlider = pop.querySelector('#spHueSlider');
+      const hueThumb = pop.querySelector('#spHueThumb');
+      const hslInput = pop.querySelector('#spHslInput');
+
+      function syncFromHsv(skipInputUpdate) {
+        const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+        svPanel.style.backgroundColor = hslToHex(hsv.h, 100, 50);
+        svCursor.style.left = `${clampNum(hsv.s, 0, 100)}%`;
+        svCursor.style.top = `${clampNum(100 - hsv.v, 0, 100)}%`;
+        hueThumb.style.top = `${(clampNum(hsv.h, 0, 360) / 360) * 100}%`;
+        if (!skipInputUpdate && hslInput) hslInput.value = hexToHslText(hex);
+        applySkinSlotInPlace(slot, hex);
+      }
+
+      function handleSvDrag(ev) {
+        const r = svPanel.getBoundingClientRect();
+        const x = clampNum((ev.clientX - r.left) / Math.max(r.width, 1), 0, 1);
+        const y = clampNum((ev.clientY - r.top) / Math.max(r.height, 1), 0, 1);
+        hsv.s = x * 100;
+        hsv.v = (1 - y) * 100;
+        syncFromHsv(false);
+      }
+
+      function handleHueDrag(ev) {
+        const r = hueSlider.getBoundingClientRect();
+        const y = clampNum((ev.clientY - r.top) / Math.max(r.height, 1), 0, 1);
+        hsv.h = Math.round(y * 360) % 360;
+        syncFromHsv(false);
+      }
+
+      function attachDrag(el, fn) {
+        el.addEventListener('mousedown', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          fn(e);
+          const onMove = me => fn(me);
+          const onUp = () => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+          };
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+      }
+
+      attachDrag(svPanel, handleSvDrag);
+      attachDrag(hueSlider, handleHueDrag);
+
+      hslInput.addEventListener('change', () => {
+        const parsed = parseAnyColorToHex(hslInput.value);
+        if (parsed) {
+          const rgb = hexToRgb(parsed);
+          hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+          syncFromHsv(false);
+        }
+      });
+      hslInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const parsed = parseAnyColorToHex(hslInput.value);
+          if (parsed) {
+            const rgb = hexToRgb(parsed);
+            hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+            syncFromHsv(false);
+          }
+          closeSkinPickerPopover();
+        }
+      });
+      pop.querySelector('#spBtnClear').addEventListener('click', e => {
+        e.stopPropagation();
+        const basePreset = SKIN_PRESETS[0];
+        const resetHex = basePreset[slot] || '#9A7447';
+        const rgb = hexToRgb(resetHex);
+        hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+        syncFromHsv(false);
+      });
+      pop.querySelector('#spBtnOk').addEventListener('click', e => {
+        e.stopPropagation();
+        closeSkinPickerPopover();
+      });
+
+      const onOutside = ev => {
+        if (!pop.contains(ev.target) && !anchorBtn.contains(ev.target)) {
+          closeSkinPickerPopover();
+          document.removeEventListener('mousedown', onOutside);
+        }
+      };
+      setTimeout(() => document.addEventListener('mousedown', onOutside), 0);
+    }
 
     function bindPhoneInteractions() {
       const canvas = document.getElementById('sitePhoneCanvas');
@@ -1693,6 +2191,7 @@
       });
       canvas.querySelectorAll('.pv-section').forEach(secEl => {
         secEl.addEventListener('click', () => {
+          if (state.acqSiteTopTab === 'skin') return;
           state.acqSiteTopTab = 'content';
           const key = secEl.dataset.sec;
           if (state.acqSiteSubTab === 'mine' || String(key).startsWith('mine')) {
@@ -1708,7 +2207,6 @@
       });
       canvas.querySelectorAll('.pv-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          state.acqSiteTopTab = 'content';
           state.acqSiteSubTab = btn.dataset.pvtab;
           state.acqSiteCaseSearchOpen = false;
           state.acqSiteCaseClientDetailId = '';
@@ -1732,7 +2230,7 @@
         renderSiteView(container, ctx);
       });
       canvas.querySelectorAll('.js-pv-brochure-wechat').forEach(b => b.addEventListener('click', () => {
-        const wx = (draft.brandPatch && draft.brandPatch.wechat) || 'zhenyan_advisory';
+        const wx = (draft.brandPatch && draft.brandPatch.wechat) || 'guoshi_space';
         const note = (draft.brochurePatch && draft.brochurePatch.wechatNote) || '';
         showToast(`顾问微信：${wx}${note ? `（${note}）` : ''}`);
       }));
@@ -1810,7 +2308,7 @@
         renderSiteView(container, ctx);
       });
       canvas.querySelectorAll('.js-pv-contact-teacher').forEach(b => b.addEventListener('click', () => {
-        showToast(`客服微信：${(draft.brandPatch && draft.brandPatch.wechat) || 'zhenyan_advisory'}`);
+        showToast(`客服微信：${(draft.brandPatch && draft.brandPatch.wechat) || 'guoshi_space'}`);
       }));
       const openHall = canvas.querySelector('.js-pv-open-hall');
       if (openHall) openHall.addEventListener('click', () => { state.acqSiteLearnSubPage = 'productHall'; refreshCanvasOnly(); });
@@ -1863,11 +2361,95 @@
       container.querySelectorAll('.effect-help-wrap.open').forEach(x => x.classList.remove('open'));
       if (wrap && !wasOpen) wrap.classList.add('open');
     }));
-    container.querySelectorAll('.js-pick-theme').forEach(card => card.addEventListener('click', () => {
-      draft.activeTheme = card.dataset.theme;
+    container.querySelectorAll('.js-pick-skin-preset').forEach(btn => btn.addEventListener('click', () => {
+      const preset = SKIN_PRESETS.find(p => p.key === btn.dataset.preset);
+      if (!preset) return;
+      const prevLogoUrl = (draft.skinConfig && draft.skinConfig.logoUrl) || '';
+      const prevLogoFileId = (draft.skinConfig && draft.skinConfig.logoFileId) || '';
+      draft.skinConfig = {
+        customized: true,
+        presetKey: preset.key,
+        logoUrl: prevLogoUrl,
+        logoFileId: prevLogoFileId,
+        primary: preset.primary,
+        secondary: preset.secondary,
+        neutral: preset.neutral
+      };
+      draft.activeTheme = 'gold_luxury';
       state.acqSiteDirty = true;
       renderSiteView(container, ctx);
     }));
+
+    const skinLogoInput = document.getElementById('skinLogoFileInput');
+    const triggerLogoUpload = () => { if (skinLogoInput) skinLogoInput.click(); };
+    const uploadLogoBtn = document.getElementById('btnUploadSkinLogo');
+    if (uploadLogoBtn) uploadLogoBtn.addEventListener('click', triggerLogoUpload);
+    container.querySelectorAll('.js-trigger-logo-upload').forEach(el => el.addEventListener('click', triggerLogoUpload));
+
+    if (skinLogoInput) {
+      skinLogoInput.addEventListener('change', async () => {
+        const file = skinLogoInput.files && skinLogoInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          try {
+            const rawDataUrl = String(reader.result || '');
+            const palette = await extractBrandPaletteFromImage(rawDataUrl);
+            let finalUrl = palette.compressedDataUrl;
+            let finalFileId = '';
+            try {
+              const up = await API.uploadImage(tid, {
+                base64: palette.compressedDataUrl,
+                folder: 'brand_logos',
+                fileName: file.name || `logo_${Date.now()}.png`
+              });
+              if (up && up.ok) {
+                finalUrl = up.url || palette.compressedDataUrl;
+                finalFileId = up.fileId || '';
+              }
+            } catch (uploadErr) {
+              // Fallback to compressed dataUrl in local demo/offline
+            }
+            draft.skinConfig = {
+              customized: true,
+              presetKey: 'logo_auto',
+              logoUrl: finalUrl,
+              logoFileId: finalFileId,
+              primary: palette.primary,
+              secondary: palette.secondary,
+              neutral: palette.neutral
+            };
+            draft.activeTheme = 'gold_luxury';
+            state.acqSiteDirty = true;
+            renderSiteView(container, ctx);
+            showToast('已提取公司 Logo 品牌色并应用到配色方案');
+          } catch (err) {
+            showToast((err && err.message) || 'Logo 解析失败');
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    const clearLogoBtn = document.getElementById('btnClearSkinLogo');
+    if (clearLogoBtn) {
+      clearLogoBtn.addEventListener('click', () => {
+        if (draft.skinConfig) {
+          draft.skinConfig.logoUrl = '';
+          draft.skinConfig.logoFileId = '';
+          if (draft.skinConfig.presetKey === 'logo_auto') draft.skinConfig.presetKey = 'custom';
+        }
+        state.acqSiteDirty = true;
+        renderSiteView(container, ctx);
+      });
+    }
+
+    container.querySelectorAll('.js-open-skin-picker').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        openSkinColorPicker(btn.dataset.slot, btn);
+      });
+    });
     container.querySelectorAll('.js-select-layer').forEach(row => row.addEventListener('click', () => {
       state.acqSiteSelectedSection = row.dataset.sec;
       state.acqSiteBrochurePreview = (row.dataset.sec === 'brochure');
@@ -2141,7 +2723,7 @@
       });
     });
 
-    document.getElementById('btnSaveSite').addEventListener('click', async () => {
+    async function saveSiteAndPublish(successToastMsg) {
       try {
         const res = await API.saveSiteConfig(tid, {
           siteConfig: {
@@ -2159,7 +2741,8 @@
             tabConfig: draft.tabConfig,
             mineConfig: draft.mineConfig,
             casesConfig: draft.casesConfig,
-            learnConfig: draft.learnConfig
+            learnConfig: draft.learnConfig,
+            skinConfig: draft.skinConfig
           },
           brandPatch: draft.brandPatch,
           brochurePatch: {
@@ -2182,6 +2765,7 @@
           }
         });
         if (res && res.ok) {
+          closeSkinPickerPopover();
           state.studioData.siteConfig = res.siteConfig;
           state.studioData.brandConfig = res.brandConfig;
           state.studioData.brochureConfig = res.brochureConfig;
@@ -2192,11 +2776,15 @@
           showToast(
             API.getMode() === 'demo'
               ? '⚠️ 当前为本地演示模式，仅保存于本机浏览器，无法同步到手机！请切回云开发模式后再保存'
-              : '官网装修与品牌配置已保存并发布'
+              : (successToastMsg || '官网装修与品牌配置已保存并发布')
           );
         }
       } catch (err) { showToast(err.message); }
-    });
+    }
+
+    document.getElementById('btnSaveSite').addEventListener('click', () => saveSiteAndPublish('官网装修与品牌配置已保存并发布'));
+    const saveSkinBtn = document.getElementById('btnSaveSkin');
+    if (saveSkinBtn) saveSkinBtn.addEventListener('click', () => saveSiteAndPublish('皮肤配色已保存并同步到小程序'));
   }
 
   // ==================== 2. 引流品：问卷 & 测评 ====================

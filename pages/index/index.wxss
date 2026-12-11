@@ -1085,3 +1085,64 @@
 .theme-celadon_atelier .cta-banner .gold-btn {
   background: linear-gradient(135deg, #2D6B5B 0%, #1F4E42 100%);
 }
+
+/* ==================== 自定义皮肤配置动态配色 (.has-custom-skin) ==================== */
+.index-container.has-custom-skin {
+  background-color: var(--skin-page-bg, #F8F6F2);
+}
+.has-custom-skin .header-glow {
+  background: linear-gradient(180deg, var(--skin-nav-bg, #E6D2B7) 0%, rgba(255, 255, 255, 0) 100%);
+}
+.has-custom-skin .studio-context-strip {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: var(--skin-border, #E3D3BE);
+}
+.has-custom-skin .scs-name {
+  color: var(--skin-neutral, #5C4D3E);
+}
+.has-custom-skin .scs-exit,
+.has-custom-skin .brand-subtitle,
+.has-custom-skin .after-title,
+.has-custom-skin .stat-num {
+  color: var(--skin-primary, #8D6238);
+}
+.has-custom-skin .gold-bar,
+.has-custom-skin .section-indicator,
+.has-custom-skin .icon-circle {
+  background: var(--skin-primary, #8D6238);
+}
+.has-custom-skin .divider,
+.has-custom-skin .mentor-stats,
+.has-custom-skin .stat-line {
+  background-color: var(--skin-border, #EEE7DC);
+  border-color: var(--skin-border, #EEE7DC);
+}
+.has-custom-skin .value-card,
+.has-custom-skin .mentor-section,
+.has-custom-skin .site-closed-card,
+.has-custom-skin .after-card {
+  background: #FFFFFF;
+  border-color: var(--skin-border, #EAE0D1);
+}
+.has-custom-skin .mentor-badge {
+  color: var(--skin-secondary, var(--skin-primary, #8D6238));
+  background: var(--skin-soft-bg, #F4EFE8);
+  border-color: var(--skin-border, #EAE0D1);
+}
+.has-custom-skin .brochure-entry-card,
+.has-custom-skin .cta-banner {
+  background: linear-gradient(135deg, var(--skin-dark-start, #251F1B) 0%, var(--skin-dark-end, #3A2E25) 100%);
+  border-color: var(--skin-dark-accent, #E2B678);
+}
+.has-custom-skin .be-badge {
+  background: var(--skin-dark-accent, #E2B678);
+  color: #1A140F;
+}
+.has-custom-skin .be-btn {
+  border-color: var(--skin-dark-accent, #E2B678);
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.14);
+}
+.has-custom-skin .cta-banner .gold-btn {
+  background: linear-gradient(135deg, var(--skin-primary, #9A7447) 0%, var(--skin-secondary, #735735) 100%);
+}

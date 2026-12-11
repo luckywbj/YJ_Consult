@@ -27,6 +27,7 @@ const COL_CASES = 'zy_cases';
 const COL_BILLING_CFG = 'zy_platform_config';
 const COL_UPGRADE_ORDERS = 'zy_upgrade_orders';
 const COL_ORDERS = 'zy_orders';
+const COL_HOMEWORKS = 'zy_homeworks';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -311,9 +312,87 @@ function buildDefaultBrandForTenant(tenant) {
     stat2Tag: '平均客单提升',
     stat3Num: '98%',
     stat3Tag: '交付好评率',
-    wechat: (tenant && tenant.wechat) || 'zhenyan_advisory',
+    wechat: (tenant && tenant.wechat) || 'guoshi_space',
     phone: (tenant && tenant.ownerPhone) || '400-880-6699'
   };
+}
+
+function normalizeHexColor(val, fallback = '') {
+  const s = String(val || '').trim();
+  if (!s) return fallback;
+  const m6 = s.match(/^#?([0-9a-f]{6})$/i);
+  if (m6) return '#' + m6[1].toUpperCase();
+  const m3 = s.match(/^#?([0-9a-f]{3})$/i);
+  if (m3) {
+    return '#' + m3[1].split('').map(ch => ch + ch).join('').toUpperCase();
+  }
+  const hslM = s.match(/^hsl\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i);
+  if (hslM) {
+    const h = ((Number(hslM[1]) % 360) + 360) % 360;
+    const sat = Math.max(0, Math.min(100, Number(hslM[2]))) / 100;
+    const lig = Math.max(0, Math.min(100, Number(hslM[3]))) / 100;
+    const c = (1 - Math.abs(2 * lig - 1)) * sat;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = lig - c / 2;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (h < 60) { r1 = c; g1 = x; }
+    else if (h < 120) { r1 = x; g1 = c; }
+    else if (h < 180) { g1 = c; b1 = x; }
+    else if (h < 240) { g1 = x; b1 = c; }
+    else if (h < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    const toHex = n => Math.round((n + m) * 255).toString(16).padStart(2, '0').toUpperCase();
+    return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
+  }
+  return fallback;
+}
+
+const VALID_SKIN_PRESETS = ['champagne_gold', 'tech_blue', 'warm_pink', 'vibrant_orange', 'logo_auto', 'custom'];
+
+function sanitizeSkinConfig(raw, prev) {
+  if (!raw || typeof raw !== 'object') {
+    return (prev && typeof prev === 'object' && prev.customized) ? prev : null;
+  }
+  const base = (prev && typeof prev === 'object') ? prev : {};
+  const logoFileId = String(raw.logoFileId !== undefined ? raw.logoFileId : (base.logoFileId || '')).trim();
+  let logoUrl = String(raw.logoUrl !== undefined ? raw.logoUrl : (base.logoUrl || '')).trim();
+  if (logoFileId && logoUrl.startsWith('data:image/') && logoUrl.length > 120000) {
+    logoUrl = '';
+  }
+  const primary = normalizeHexColor(raw.primary, normalizeHexColor(base.primary, '#9A7447'));
+  const secondary = normalizeHexColor(raw.secondary, normalizeHexColor(base.secondary, '#735735'));
+  const neutral = normalizeHexColor(raw.neutral, normalizeHexColor(base.neutral, '#9C9C9C'));
+  const rawKey = String(raw.presetKey || base.presetKey || 'custom').trim();
+  const presetKey = VALID_SKIN_PRESETS.includes(rawKey) ? rawKey : 'custom';
+  return {
+    customized: raw.customized !== false,
+    presetKey,
+    logoUrl,
+    logoFileId,
+    primary,
+    secondary,
+    neutral
+  };
+}
+
+async function hydrateSiteSkinLogoUrl(siteConfig) {
+  if (!siteConfig || !siteConfig.skinConfig || !siteConfig.skinConfig.logoFileId) return siteConfig;
+  const fid = String(siteConfig.skinConfig.logoFileId || '').trim();
+  if (!fid.startsWith('cloud://') || typeof cloud.getTempFileURL !== 'function') return siteConfig;
+  try {
+    const res = await cloud.getTempFileURL({ fileList: [fid] });
+    const item = (res && Array.isArray(res.fileList) && res.fileList[0]) || null;
+    if (item && item.tempFileURL) {
+      return {
+        ...siteConfig,
+        skinConfig: {
+          ...siteConfig.skinConfig,
+          logoUrl: item.tempFileURL
+        }
+      };
+    }
+  } catch (e) {}
+  return siteConfig;
 }
 
 function buildDefaultSiteConfig(tenant) {
@@ -753,7 +832,14 @@ async function handleMpSyncAll(payload, openid) {
 
   const mpAuth = await getMpAuth(openid);
   const visibleTenants = tenants.filter(t => !isTenantArchived(t));
-  const safeTenants = visibleTenants.map(t => (mpAuth.role === 'platform' ? sanitizeTenantForPlatform(t) : sanitizePublicTenant(t)));
+  const rawSafeTenants = visibleTenants.map(t => (mpAuth.role === 'platform' ? sanitizeTenantForPlatform(t) : sanitizePublicTenant(t)));
+  const safeTenants = await Promise.all(rawSafeTenants.map(async t => {
+    if (t && t.siteConfig && t.siteConfig.skinConfig && t.siteConfig.skinConfig.logoFileId) {
+      const hydratedSite = await hydrateSiteSkinLogoUrl(t.siteConfig);
+      return { ...t, siteConfig: hydratedSite };
+    }
+    return t;
+  }));
 
   let scopedProjects = [];
   if (mpAuth.role === 'platform') {
@@ -764,15 +850,22 @@ async function handleMpSyncAll(payload, openid) {
     scopedProjects = projects.filter(p => p.tenantId === mpAuth.tenantId && p.phone === mpAuth.clientPhone).map(cleanDocId);
   }
 
-  const [allCases, allProducts, allCircles] = await Promise.all([
+  const [allCases, allProducts, allCircles, billingCfg] = await Promise.all([
     listAllDocs(COL_CASES).catch(() => []),
     listAllDocs(COL_PRODUCTS).catch(() => []),
-    listAllDocs(COL_CIRCLES).catch(() => [])
+    listAllDocs(COL_CIRCLES).catch(() => []),
+    getPlatformBillingConfig().catch(() => DEFAULT_PLATFORM_BILLING)
   ]);
 
   const publicProducts = await hydrateProductImageUrls(
     allProducts.map(sanitizePublicProduct).filter(Boolean)
   );
+  const publicCircles = allCircles.map(sanitizePublicCircle).filter(Boolean);
+  const joinedCircleIds = openid
+    ? allCircles
+      .filter(c => c && c.status === 'active' && Array.isArray(c.memberOpenIds) && c.memberOpenIds.includes(openid))
+      .map(c => c.id)
+    : [];
 
   return {
     ok: true,
@@ -783,7 +876,14 @@ async function handleMpSyncAll(payload, openid) {
       projects: scopedProjects,
       cases: allCases.map(sanitizePublicCase).filter(Boolean),
       products: publicProducts,
-      circles: allCircles.map(sanitizePublicCircle).filter(Boolean)
+      circles: publicCircles,
+      joinedCircleIds,
+      platformSettings: {
+        reviewSilentMode: !!billingCfg.reviewSilentMode,
+        showTestTools: !!billingCfg.showTestTools,
+        advisorWechat: billingCfg.advisorWechat || 'guoshi_space',
+        advisorPhone: billingCfg.advisorPhone || ''
+      }
     }
   };
 }
@@ -823,6 +923,136 @@ async function handleMpSubmitCase(payload, openid) {
   };
   await setDoc(COL_CASES, id, doc);
   return { ok: true, caseItem: doc };
+}
+
+async function handleMpJoinCircle(payload, openid) {
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  const circleId = String((payload && payload.circleId) || '').trim();
+  if (!tenantId || !circleId) {
+    return { ok: false, msg: '缺少工作室或圈子标识' };
+  }
+  const circle = await getDoc(COL_CIRCLES, circleId);
+  if (!circle || circle.status !== 'active') {
+    return { ok: false, msg: '圈子不存在或已暂停' };
+  }
+  if (circle.tenantId !== tenantId) {
+    return { ok: false, msg: '越权拦截：圈子不属于当前工作室' };
+  }
+  const uid = String(openid || '').trim();
+  const members = Array.isArray(circle.memberOpenIds) ? circle.memberOpenIds.slice() : [];
+  let added = false;
+  if (uid && !members.includes(uid)) {
+    members.push(uid);
+    added = true;
+  }
+  if (added) {
+    circle.memberOpenIds = members;
+    circle.memberCount = Math.max(members.length, (Number(circle.memberCount) || 0) + 1);
+    circle.updateTime = formatNow();
+    await setDoc(COL_CIRCLES, circleId, circle);
+  }
+  return { ok: true, circle: sanitizePublicCircle(circle), joined: true };
+}
+
+async function handleMpPostCircle(payload, openid) {
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  const circleId = String((payload && payload.circleId) || '').trim();
+  const content = String((payload && payload.content) || '').trim().slice(0, 500);
+  if (!tenantId || !circleId) {
+    return { ok: false, msg: '缺少工作室或圈子标识' };
+  }
+  if (!content) {
+    return { ok: false, msg: '请输入要发布的动态内容' };
+  }
+  const circle = await getDoc(COL_CIRCLES, circleId);
+  if (!circle || circle.status !== 'active') {
+    return { ok: false, msg: '圈子不存在或已暂停' };
+  }
+  if (circle.tenantId !== tenantId) {
+    return { ok: false, msg: '越权拦截：圈子不属于当前工作室' };
+  }
+  const uid = String(openid || '').trim();
+  const [mpAuth, visitor] = await Promise.all([
+    uid ? getMpAuth(uid).catch(() => null) : Promise.resolve(null),
+    uid ? getVisitorIdentity(uid).catch(() => null) : Promise.resolve(null)
+  ]);
+  const fallbackAuthor = (mpAuth && (mpAuth.clientName || mpAuth.staffName))
+    || (visitor && visitor.name)
+    || '学员';
+  const author = String((payload && payload.author) || fallbackAuthor).trim().slice(0, 24) || '学员';
+  const post = {
+    id: makeShortId('PST'),
+    author,
+    openid: uid,
+    content,
+    pinned: false,
+    createTime: formatNow()
+  };
+  const prevPosts = Array.isArray(circle.posts) ? circle.posts.slice() : [];
+  const nextPosts = [post, ...prevPosts].slice(0, 100);
+  const members = Array.isArray(circle.memberOpenIds) ? circle.memberOpenIds.slice() : [];
+  if (uid && !members.includes(uid)) {
+    members.push(uid);
+    circle.memberOpenIds = members;
+    circle.memberCount = Math.max(members.length, (Number(circle.memberCount) || 0) + 1);
+  }
+  circle.posts = nextPosts;
+  circle.postCount = nextPosts.length;
+  circle.updateTime = formatNow();
+  await setDoc(COL_CIRCLES, circleId, circle);
+  return { ok: true, circle: sanitizePublicCircle(circle), post };
+}
+
+async function handleMpSubmitNodeHomework(payload, openid) {
+  const tenantId = String((payload && payload.tenantId) || '').trim();
+  const productId = String((payload && payload.productId) || '').trim();
+  const nodeId = String((payload && payload.nodeId) || '').trim();
+  const content = String((payload && payload.content) || '').trim().slice(0, 1000);
+  if (!tenantId || !productId || !nodeId) {
+    return { ok: false, msg: '缺少课程或节点标识' };
+  }
+  if (!content) {
+    return { ok: false, msg: '请填写作业打卡内容' };
+  }
+  const prod = await getDoc(COL_PRODUCTS, productId);
+  if (!prod || prod.tenantId !== tenantId) {
+    return { ok: false, msg: '课程不存在或不属于当前工作室' };
+  }
+  const uid = String(openid || '').trim();
+  const [mpAuth, visitor] = await Promise.all([
+    uid ? getMpAuth(uid).catch(() => null) : Promise.resolve(null),
+    uid ? getVisitorIdentity(uid).catch(() => null) : Promise.resolve(null)
+  ]);
+  const authorName = String(
+    (payload && payload.authorName)
+    || (mpAuth && (mpAuth.clientName || mpAuth.staffName))
+    || (visitor && visitor.name)
+    || '学员'
+  ).trim().slice(0, 40);
+  const authorPhone = String(
+    (payload && payload.authorPhone)
+    || (mpAuth && mpAuth.clientPhone)
+    || (visitor && visitor.phone)
+    || ''
+  ).trim().slice(0, 30);
+  const id = makeShortId('HWK');
+  const homework = {
+    id,
+    tenantId,
+    productId,
+    productName: prod.name || '',
+    stageTitle: String((payload && payload.stageTitle) || '').trim().slice(0, 80),
+    nodeId,
+    nodeTitle: String((payload && payload.nodeTitle) || '').trim().slice(0, 80),
+    openid: uid,
+    authorName,
+    authorPhone,
+    content,
+    status: 'submitted',
+    createTime: formatNow()
+  };
+  await setDoc(COL_HOMEWORKS, id, homework);
+  return { ok: true, homework };
 }
 
 async function handleMpLogin(payload, openid) {
@@ -2097,11 +2327,13 @@ const DEFAULT_PLATFORM_BILLING = {
   wechatQrUrl: '',
   alipayQrUrl: '',
   bankInfo: '',
-  advisorWechat: 'zhenyan_advisory',
+  advisorWechat: 'guoshi_space',
   advisorPhone: '',
   standardPrice: 2980,
   flagshipPrice: 5980,
   plans: DEFAULT_BILLING_PLANS,
+  reviewSilentMode: false,
+  showTestTools: false,
   notice: '扫码付款时请务必在转账备注中填写上方订单编号，付款后点击「我已付款，提交核验」，平台核实到账后 5 分钟内为您一键转正。'
 };
 
@@ -2178,11 +2410,13 @@ async function handlePcSaveBillingConfig(payload, auth) {
     wechatQrUrl: String(payload.wechatQrUrl !== undefined ? payload.wechatQrUrl : cur.wechatQrUrl).trim(),
     alipayQrUrl: String(payload.alipayQrUrl !== undefined ? payload.alipayQrUrl : cur.alipayQrUrl).trim(),
     bankInfo: String(payload.bankInfo !== undefined ? payload.bankInfo : cur.bankInfo).trim().slice(0, 500),
-    advisorWechat: String(payload.advisorWechat !== undefined ? payload.advisorWechat : cur.advisorWechat).trim().slice(0, 60) || 'zhenyan_advisory',
+    advisorWechat: String(payload.advisorWechat !== undefined ? payload.advisorWechat : cur.advisorWechat).trim().slice(0, 60) || 'guoshi_space',
     advisorPhone: String(payload.advisorPhone !== undefined ? payload.advisorPhone : cur.advisorPhone).trim().slice(0, 40),
     standardPrice: (Number.isFinite(stdPrice) && stdPrice > 0) ? Math.round(stdPrice * 100) / 100 : cur.standardPrice,
     flagshipPrice: (Number.isFinite(flgPrice) && flgPrice > 0) ? Math.round(flgPrice * 100) / 100 : cur.flagshipPrice,
     plans,
+    reviewSilentMode: payload.reviewSilentMode !== undefined ? !!payload.reviewSilentMode : !!cur.reviewSilentMode,
+    showTestTools: payload.showTestTools !== undefined ? !!payload.showTestTools : !!cur.showTestTools,
     notice: String(payload.notice !== undefined ? payload.notice : cur.notice).trim().slice(0, 300),
     updatedAt: formatDate(new Date())
   };
@@ -2359,12 +2593,13 @@ async function handlePcStudioDashboard(payload, auth) {
   });
 
   const defaultSite = buildDefaultSiteConfig(tenant);
-  const siteConfig = tenant.siteConfig ? {
+  const rawSiteConfig = tenant.siteConfig ? {
     ...defaultSite,
     ...tenant.siteConfig,
     homeModules: { ...defaultSite.homeModules, ...(tenant.siteConfig.homeModules || {}) },
     tabConfig: { ...defaultSite.tabConfig, ...(tenant.siteConfig.tabConfig || {}) }
   } : defaultSite;
+  const siteConfig = await hydrateSiteSkinLogoUrl(rawSiteConfig);
 
   const hydratedProducts = await hydrateProductImageUrls(stripIdList(products));
   return {
@@ -2895,7 +3130,8 @@ async function handlePcSaveSiteConfig(payload, auth) {
       ...defaultSite.tabConfig,
       ...(prevSite.tabConfig || {}),
       ...(incomingSite.tabConfig || {})
-    }
+    },
+    skinConfig: sanitizeSkinConfig(incomingSite.skinConfig, prevSite.skinConfig)
   };
   if (Array.isArray(incomingSite.beforeItems)) {
     const cleanedBefore = incomingSite.beforeItems.map(s => String(s || '').trim()).filter(Boolean);
@@ -4211,6 +4447,9 @@ exports.main = async (event, context) => {
       if (action === 'mpResetMyVisitorIdentity') return await handleMpResetMyVisitorIdentity(payload, openid);
       if (action === 'mpGenerateWxacode') return await handleMpGenerateWxacode(payload);
       if (action === 'mpSubmitCase') return await handleMpSubmitCase(payload, openid);
+      if (action === 'mpJoinCircle') return await handleMpJoinCircle(payload, openid);
+      if (action === 'mpPostCircle') return await handleMpPostCircle(payload, openid);
+      if (action === 'mpSubmitNodeHomework') return await handleMpSubmitNodeHomework(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
     }
 

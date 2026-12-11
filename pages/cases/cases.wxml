@@ -1,5 +1,5 @@
 <!-- pages/cases/cases.wxml -->
-<view class="container cases-container {{themeClass}}">
+<view class="container cases-container {{themeClass}} {{hasCustomSkin ? 'has-custom-skin' : ''}}" style="{{skinStyle}}">
   <!-- ==================== 平台中性态：既有实战操盘案例库 ==================== -->
   <block wx:if="{{brand.isPlatformDefault}}">
     <view class="page-header">

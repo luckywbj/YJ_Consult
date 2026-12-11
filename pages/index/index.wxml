@@ -1,5 +1,5 @@
 <!-- pages/index/index.wxml -->
-<view class="index-container {{themeClass}}">
+<view class="index-container {{themeClass}} {{hasCustomSkin ? 'has-custom-skin' : ''}}" style="{{skinStyle}}">
   <!-- 顶部奢华暖金渐变背景装饰 -->
   <view class="header-glow"></view>
 
@@ -10,7 +10,7 @@
 
   <!-- 品牌主标题（平台态展示果石空间 Logo，工作室态展示该导师白牌） -->
   <view class="brand-section">
-    <image class="brand-logo" wx:if="{{brand.isPlatformDefault}}" src="/images/guoshi-space-144x144.png" mode="aspectFill"></image>
+    <image class="brand-logo" wx:if="{{brand.isPlatformDefault}}" src="/images/guoshi-space-transparent-144x144.png" mode="aspectFill"></image>
     <text class="brand-title">{{brand.brandName}}</text>
     <text class="brand-subtitle">{{brand.brandSubtitle}}</text>
   </view>

@@ -1058,6 +1058,54 @@
 .theme-celadon_atelier .avatar-img {
   border-color: #DCE5DF;
 }
+
+/* ==================== 自定义皮肤配置动态配色 (.has-custom-skin) ==================== */
+.mine-container.has-custom-skin {
+  background-color: var(--skin-page-bg, #F8F6F2);
+}
+.has-custom-skin .luxury-card,
+.has-custom-skin .auth-status-card,
+.has-custom-skin .profile-card,
+.has-custom-skin .section-block,
+.has-custom-skin .menu-group,
+.has-custom-skin .faq-block {
+  background: #FFFFFF;
+  border-color: var(--skin-border, #EAE0D1);
+}
+.has-custom-skin .auth-avatar.guest {
+  background: var(--skin-soft-bg, #F4EFE8);
+  color: var(--skin-primary, #8D6238);
+}
+.has-custom-skin .auth-desc,
+.has-custom-skin .user-title,
+.has-custom-skin .kpi-txt,
+.has-custom-skin .detail-line,
+.has-custom-skin .faq-a {
+  color: var(--skin-neutral, #7A6F64);
+}
+.has-custom-skin .auth-action-btn.primary,
+.has-custom-skin .act-btn.primary {
+  background: linear-gradient(135deg, var(--skin-primary, #9A7447) 0%, var(--skin-secondary, #735735) 100%);
+  color: #FFFFFF;
+}
+.has-custom-skin .auth-action-btn.admin-outline {
+  background: var(--skin-page-bg, #FAF7F2);
+  color: #241E1A;
+  border-color: var(--skin-border, #D6C7B5);
+}
+.has-custom-skin .top-order-link,
+.has-custom-skin .ss-open,
+.has-custom-skin .kpi-num,
+.has-custom-skin .menu-val,
+.has-custom-skin .faq-arrow {
+  color: var(--skin-secondary, var(--skin-primary, #8D6238));
+}
+.has-custom-skin .studio-strip {
+  background: var(--skin-soft-bg, #F4EFE8);
+}
+.has-custom-skin .avatar-img {
+  border-color: var(--skin-border, #EAE0D1);
+}
 .theme-celadon_atelier .identity-tag {
   background: #E5F0EB;
   color: #225447;

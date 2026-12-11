@@ -735,3 +735,19 @@
 .theme-celadon_atelier .sc-featured-chip,
 .theme-celadon_atelier .sc-exc-avatar { background: #E5F0EB; color: #225447; }
 .theme-celadon_atelier .sc-fab-add { background: #225447; }
+
+/* ==================== 自定义皮肤配置动态配色 (.has-custom-skin) ==================== */
+.cases-container.has-custom-skin { background-color: var(--skin-page-bg, #F8F6F2); }
+.has-custom-skin .sc-search-bar,
+.has-custom-skin .sc-case-card,
+.has-custom-skin .sc-exc-card { background: #FFFFFF; border-color: var(--skin-border, #EAE0D1); }
+.has-custom-skin .sc-sort-tab.active { border-bottom-color: var(--skin-primary, #8D6238); color: #241E1A; }
+.has-custom-skin .sc-case-nick,
+.has-custom-skin .sc-case-metric,
+.has-custom-skin .sc-exc-metric { color: var(--skin-primary, #8D6238); }
+.has-custom-skin .sc-case-excerpt,
+.has-custom-skin .sc-case-foot,
+.has-custom-skin .sc-sec-sub { color: var(--skin-neutral, #7A6F64); }
+.has-custom-skin .sc-featured-chip,
+.has-custom-skin .sc-exc-avatar { background: var(--skin-soft-bg, #F4EFE8); color: var(--skin-secondary, var(--skin-primary, #8D6238)); }
+.has-custom-skin .sc-fab-add { background: var(--skin-primary, #8D6238); }

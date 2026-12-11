@@ -7,6 +7,8 @@ Page({
     brand: {},
     siteConfig: {},
     themeClass: 'theme-gold_luxury',
+    hasCustomSkin: false,
+    skinStyle: '',
     auth: { role: 'guest' },
     mentorsList: [],
     mentorPickerOptions: [],
@@ -85,10 +87,14 @@ Page({
     }
     consultStore.applySiteThemeChrome(siteConfig, true);
     const themeClass = `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`;
+    const skinStyle = typeof consultStore.buildSkinCssVars === 'function' ? consultStore.buildSkinCssVars(siteConfig) : '';
+    const hasCustomSkin = !!skinStyle;
     this.setData({
       brand,
       siteConfig,
       themeClass,
+      hasCustomSkin,
+      skinStyle,
       auth,
       mentorsList,
       mentorPickerOptions,

@@ -2330,7 +2330,7 @@
     container.innerHTML = '<div class="card" style="text-align:center;color:#8d6238;padding:36px;">正在加载服务续费与订购记录...</div>';
 
     let billing = {
-      advisorWechat: 'zhenyan_advisory',
+      advisorWechat: 'guoshi_space',
       advisorPhone: '',
       standardPrice: 2980,
       flagshipPrice: 5980,
@@ -3223,8 +3223,10 @@
       wechatQrUrl: cfg.wechatQrUrl || '',
       alipayQrUrl: cfg.alipayQrUrl || '',
       bankInfo: cfg.bankInfo || '',
-      advisorWechat: cfg.advisorWechat || 'zhenyan_advisory',
+      advisorWechat: cfg.advisorWechat || 'guoshi_space',
       advisorPhone: cfg.advisorPhone || '',
+      reviewSilentMode: !!cfg.reviewSilentMode,
+      showTestTools: !!cfg.showTestTools,
       plans: (Array.isArray(cfg.plans) && cfg.plans.length)
         ? cfg.plans.map(p => ({ ...p }))
         : defaultPlans,
@@ -3329,9 +3331,20 @@
               <label class="form-label">对公转账账户信息（选填，支持多行）</label>
               <textarea id="bcBankInfo" class="form-control" style="min-height:60px;" placeholder="户名：XX科技有限公司&#10;开户行：招商银行XX支行&#10;账号：6225 xxxx xxxx">${escapeHtml(draft.bankInfo)}</textarea>
             </div>
-            <div class="form-group" style="margin-bottom:0;">
+            <div class="form-group">
               <label class="form-label">付款说明提示语</label>
               <input id="bcNotice" class="form-control" value="${escapeHtml(draft.notice)}" />
+            </div>
+            <div style="border:1px solid #EDE3D5;border-radius:10px;padding:12px;background:#FAF7F2;margin-top:12px;">
+              <div style="font-size:12.5px;font-weight:700;color:#221D19;margin-bottom:8px;">小程序提审与合规开关</div>
+              <label class="chk-inline" style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#4a4038;margin-bottom:8px;cursor:pointer;">
+                <input type="checkbox" id="bcReviewSilent" ${draft.reviewSilentMode ? 'checked' : ''} style="margin-top:2px;" />
+                <span><strong>提审静默模式</strong>：开启后，访客首次打开宣传单不主动弹窗索要手机号，避免微信提审被拒；审核通过后取消勾选即可恢复自动留资。</span>
+              </label>
+              <label class="chk-inline" style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#4a4038;cursor:pointer;">
+                <input type="checkbox" id="bcShowTestTools" ${draft.showTestTools ? 'checked' : ''} style="margin-top:2px;" />
+                <span><strong>显示单号自测工具</strong>：控制小程序端「模拟新客弹窗」与「恢复初始演示数据」测试入口，正式对外交付建议关闭。</span>
+              </label>
             </div>
           </div>
         `,
@@ -3339,10 +3352,14 @@
       );
 
       const syncInputs = () => {
-        draft.advisorWechat = document.getElementById('bcAdvWechat').value.trim() || 'zhenyan_advisory';
+        draft.advisorWechat = document.getElementById('bcAdvWechat').value.trim() || 'guoshi_space';
         draft.advisorPhone = document.getElementById('bcAdvPhone').value.trim();
         draft.bankInfo = document.getElementById('bcBankInfo').value.trim();
         draft.notice = document.getElementById('bcNotice').value.trim();
+        const revEl = document.getElementById('bcReviewSilent');
+        const testEl = document.getElementById('bcShowTestTools');
+        if (revEl) draft.reviewSilentMode = !!revEl.checked;
+        if (testEl) draft.showTestTools = !!testEl.checked;
         document.querySelectorAll('.js-plan-name').forEach(el => {
           const i = Number(el.dataset.idx);
           if (draft.plans[i]) draft.plans[i].name = el.value.trim();
@@ -3519,7 +3536,7 @@
       wechatQrUrl: '',
       alipayQrUrl: '',
       bankInfo: '',
-      advisorWechat: 'zhenyan_advisory',
+      advisorWechat: 'guoshi_space',
       advisorPhone: '',
       standardPrice: 2980,
       flagshipPrice: 5980,

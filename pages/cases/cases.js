@@ -40,6 +40,8 @@ Page({
       excellentCaseIds: []
     },
     themeClass: 'theme-gold_luxury',
+    hasCustomSkin: false,
+    skinStyle: '',
     categories: ['全部'],
     currentCategory: '全部',
     activeCase: null,
@@ -101,6 +103,8 @@ Page({
     const siteConfig = consultStore.getSiteConfig();
     const casesConfig = (siteConfig && siteConfig.casesConfig) || this.data.casesConfig;
     const themeClass = `theme-${(siteConfig && siteConfig.activeTheme) || 'gold_luxury'}`;
+    const skinStyle = typeof consultStore.buildSkinCssVars === 'function' ? consultStore.buildSkinCssVars(siteConfig) : '';
+    const hasCustomSkin = !!skinStyle;
 
     const casesList = brand.cases || [];
     const uniqueCats = [];
@@ -136,6 +140,8 @@ Page({
       siteConfig,
       casesConfig,
       themeClass,
+      hasCustomSkin,
+      skinStyle,
       casesList,
       categories,
       currentCategory,

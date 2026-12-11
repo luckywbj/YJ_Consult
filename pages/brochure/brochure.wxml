@@ -7,7 +7,7 @@
       <text class="st-desc">{{brochure.brandName}}</text>
     </view>
     <view class="st-btns">
-      <text class="st-btn" bindtap="simulateFirstVisitTest">🧪 模拟新客弹窗</text>
+      <text class="st-btn" wx:if="{{showTestTools}}" bindtap="simulateFirstVisitTest">🧪 模拟新客弹窗</text>
       <text class="st-btn gold" bindtap="openEditModal">✏️ 编辑本工作室宣传单</text>
     </view>
   </view>
@@ -32,7 +32,7 @@
   <!-- 2. 嵌入式获客名片条 -->
   <view class="biz-card">
     <view class="bc-left">
-      <image class="bc-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
+      <image class="bc-avatar" src="{{brochure.avatar || '/images/guoshi-space-transparent-144x144.png'}}" mode="aspectFill"></image>
       <view class="bc-info">
         <text class="bc-name">{{brochure.brandName}}</text>
         <text class="bc-tag">{{brochure.tagline}}</text>
@@ -52,7 +52,7 @@
 
   <!-- 4. 黑金品牌主视觉背书卡 -->
   <view class="brand-poster-card">
-    <image class="bp-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
+    <image class="bp-avatar" src="{{brochure.avatar || '/images/guoshi-space-transparent-144x144.png'}}" mode="aspectFill"></image>
     <text class="bp-title">{{brochure.brandName}}</text>
     <text class="bp-sub">{{brochure.mentorTitle}}</text>
     <view class="bp-kpi-row">
@@ -109,7 +109,7 @@
   <view class="modal-mask" wx:if="{{wechatModalVisible}}" bindtap="closeWechatModal">
     <view class="modal-box" catchtap="preventBubble">
       <view class="wm-top">
-        <image class="wm-avatar" src="{{brochure.avatar || '/images/guoshi-space-144x144.png'}}" mode="aspectFill"></image>
+        <image class="wm-avatar" src="{{brochure.avatar || '/images/guoshi-space-transparent-144x144.png'}}" mode="aspectFill"></image>
         <view class="wm-info">
           <text class="wm-name">{{brochure.mentorName}} · {{brochure.brandName}}</text>
           <text class="wm-title">{{brochure.mentorTitle}}</text>
@@ -180,7 +180,7 @@
 
       <view class="ef-group">
         <text class="ef-label">您的称呼</text>
-        <input class="ef-input" placeholder="如：王总 / 李女士" value="{{leadForm.name}}" bindinput="onLeadNameInput" />
+        <input class="ef-input" type="nickname" placeholder="如：王总 / 李女士（支持一键填微信昵称）" value="{{leadForm.name}}" bindinput="onLeadNameInput" />
       </view>
 
       <view class="ef-group">

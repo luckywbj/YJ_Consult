@@ -17,7 +17,7 @@ const STUDIO_CASES_KEY = 'yj_saas_studio_cases_v1';
 const STUDIO_PRODUCTS_KEY = 'yj_saas_studio_products_v1';
 const STUDIO_CIRCLES_KEY = 'yj_saas_studio_circles_v1';
 const JOINED_CIRCLES_KEY = 'yj_saas_joined_circles_v1';
-const PLATFORM_PASSCODE = '9999'; // 平台方（您本人）超级管理员口令
+const PLATFORM_SETTINGS_KEY = 'yj_saas_platform_settings_v1';
 const DEFAULT_TENANT_ID = 'tenant_yanjie';
 const TRIAL_DAYS = 14;
 const CLOUD_ENV_ID = 'cloud1-d7gf2c2g59cc2a156';
@@ -219,7 +219,9 @@ function syncFromCloud() {
       projects: cloudProjects,
       cases: cloudCases,
       products: cloudProducts,
-      circles: cloudCircles
+      circles: cloudCircles,
+      joinedCircleIds: cloudJoinedCircleIds,
+      platformSettings: cloudPlatformSettings
     } = res.data;
     if (Array.isArray(cloudTenants) && cloudTenants.length > 0) {
       const cleanTenants = cloudTenants.map(t => {
@@ -276,6 +278,22 @@ function syncFromCloud() {
     }
     if (Array.isArray(cloudCircles)) {
       safeSetStorageSync(STUDIO_CIRCLES_KEY, cloudCircles);
+    }
+    if (Array.isArray(cloudJoinedCircleIds) && cloudJoinedCircleIds.length > 0 && Array.isArray(cloudCircles)) {
+      const rawJoined = wx.getStorageSync(JOINED_CIRCLES_KEY);
+      const nextJoinedMap = (rawJoined && typeof rawJoined === 'object') ? { ...rawJoined } : {};
+      cloudJoinedCircleIds.forEach(cid => {
+        const matched = cloudCircles.find(c => c && c.id === cid);
+        if (matched && matched.tenantId) {
+          const arr = Array.isArray(nextJoinedMap[matched.tenantId]) ? nextJoinedMap[matched.tenantId].slice() : [];
+          if (!arr.includes(cid)) arr.unshift(cid);
+          nextJoinedMap[matched.tenantId] = arr;
+        }
+      });
+      safeSetStorageSync(JOINED_CIRCLES_KEY, nextJoinedMap);
+    }
+    if (cloudPlatformSettings && typeof cloudPlatformSettings === 'object') {
+      safeSetStorageSync(PLATFORM_SETTINGS_KEY, cloudPlatformSettings);
     }
     if (res.session && res.session.role) {
       safeSetStorageSync(AUTH_KEY, res.session);
@@ -680,7 +698,7 @@ const INDUSTRY_PRESETS = {
 const PLATFORM_DEFAULT_BRAND = {
   isPlatformDefault: true,
   presetKey: 'platform',
-  logo: '/images/guoshi-space-144x144.png',
+  logo: '/images/guoshi-space-transparent-144x144.png',
   navTitle: '果石空间',
   brandName: '果 石 空 间',
   brandSubtitle: 'GUOSHI SPACE ADVISORY PLATFORM',
@@ -697,7 +715,7 @@ const PLATFORM_DEFAULT_BRAND = {
   stat2Tag: '跨工作室数据隔离',
   stat3Num: '5步闭环',
   stat3Tag: '全程留档交付成果',
-  wechat: 'zhenyan_advisory',
+  wechat: 'guoshi_space',
   phone: '400-880-6699',
   services: INDUSTRY_PRESETS.yanjie.services,
   cases: INDUSTRY_PRESETS.yanjie.cases
@@ -709,6 +727,142 @@ function brandKey(tenantId) {
 
 function siteKey(tenantId) {
   return SITE_KEY_PREFIX + tenantId;
+}
+
+const SITE_SKIN_PRESETS = {
+  champagne_gold: { name: '香槟金', primary: '#9A7447', secondary: '#735735', neutral: '#9C9C9C' },
+  tech_blue: { name: '科技蓝', primary: '#1145C0', secondary: '#B6CBFC', neutral: '#9C9C9C' },
+  warm_pink: { name: '温馨粉', primary: '#A8575B', secondary: '#874549', neutral: '#9C9C9C' },
+  vibrant_orange: { name: '活力橙', primary: '#F1791E', secondary: '#CE610D', neutral: '#9C9C9C' }
+};
+
+function normalizeHexColor(val, fallback = '') {
+  const s = String(val || '').trim();
+  if (!s) return fallback;
+  const m6 = s.match(/^#?([0-9a-f]{6})$/i);
+  if (m6) return '#' + m6[1].toUpperCase();
+  const m3 = s.match(/^#?([0-9a-f]{3})$/i);
+  if (m3) return '#' + m3[1].split('').map(c => c + c).join('').toUpperCase();
+  const hslM = s.match(/^hsl\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i);
+  if (hslM) return hslToHex(Number(hslM[1]), Number(hslM[2]), Number(hslM[3]));
+  return fallback;
+}
+
+function hexToRgb(hex) {
+  const norm = normalizeHexColor(hex);
+  if (!norm) return null;
+  return {
+    r: parseInt(norm.slice(1, 3), 16),
+    g: parseInt(norm.slice(3, 5), 16),
+    b: parseInt(norm.slice(5, 7), 16)
+  };
+}
+
+function rgbToHex(r, g, b) {
+  const clamp = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function rgbToHsl(r, g, b) {
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = ((gn - bn) / d) + (gn < bn ? 6 : 0);
+    else if (max === gn) h = ((bn - rn) / d) + 2;
+    else h = ((rn - gn) / d) + 4;
+    h /= 6;
+  }
+  return { h: Math.round(h * 360) % 360, s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+function hslToHex(h, s, l) {
+  const hn = ((Number(h) % 360) + 360) % 360;
+  const sn = Math.max(0, Math.min(100, Number(s))) / 100;
+  const ln = Math.max(0, Math.min(100, Number(l))) / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = ln - c / 2;
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (hn < 60) { r1 = c; g1 = x; }
+  else if (hn < 120) { r1 = x; g1 = c; }
+  else if (hn < 180) { g1 = c; b1 = x; }
+  else if (hn < 240) { g1 = x; b1 = c; }
+  else if (hn < 300) { r1 = x; b1 = c; }
+  else { r1 = c; b1 = x; }
+  return rgbToHex((r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255);
+}
+
+function mixHex(hex1, hex2, weight1) {
+  const c1 = hexToRgb(hex1) || { r: 154, g: 116, b: 71 };
+  const c2 = hexToRgb(hex2) || { r: 255, g: 255, b: 255 };
+  const w = Math.max(0, Math.min(1, Number(weight1)));
+  return rgbToHex(
+    c1.r * w + c2.r * (1 - w),
+    c1.g * w + c2.g * (1 - w),
+    c1.b * w + c2.b * (1 - w)
+  );
+}
+
+function sanitizeSkinConfig(raw) {
+  if (!raw || typeof raw !== 'object' || raw.customized !== true) return null;
+  const primary = normalizeHexColor(raw.primary, '');
+  if (!primary) return null;
+  return {
+    customized: true,
+    presetKey: String(raw.presetKey || 'custom').trim(),
+    logoUrl: String(raw.logoUrl || '').trim(),
+    logoFileId: String(raw.logoFileId || '').trim(),
+    primary,
+    secondary: normalizeHexColor(raw.secondary, '#735735'),
+    neutral: normalizeHexColor(raw.neutral, '#9C9C9C')
+  };
+}
+
+function buildSkinTokens(skinConfig) {
+  const sk = sanitizeSkinConfig(skinConfig);
+  if (!sk) return null;
+  const pRgb = hexToRgb(sk.primary) || { r: 154, g: 116, b: 71 };
+  const pHsl = rgbToHsl(pRgb.r, pRgb.g, pRgb.b);
+  const navBg = mixHex(sk.primary, '#FFFFFF', 0.24);
+  const pageBg = mixHex(sk.primary, '#FFFFFF', 0.04);
+  const softBg = mixHex(sk.primary, '#FFFFFF', 0.12);
+  const border = mixHex(sk.neutral, '#FFFFFF', 0.32);
+  const darkStart = hslToHex(pHsl.h, Math.min(pHsl.s, 36), 14);
+  const darkEnd = hslToHex(pHsl.h, Math.min(pHsl.s, 40), 21);
+  const darkAccent = hslToHex(pHsl.h, Math.max(Math.min(pHsl.s, 78), 40), 70);
+  return {
+    primary: sk.primary,
+    secondary: sk.secondary,
+    neutral: sk.neutral,
+    navBg,
+    pageBg,
+    softBg,
+    border,
+    darkStart,
+    darkEnd,
+    darkAccent
+  };
+}
+
+function buildSkinCssVars(siteConfig) {
+  const tokens = buildSkinTokens(siteConfig && siteConfig.skinConfig);
+  if (!tokens) return '';
+  return [
+    `--skin-primary:${tokens.primary}`,
+    `--skin-secondary:${tokens.secondary}`,
+    `--skin-neutral:${tokens.neutral}`,
+    `--skin-nav-bg:${tokens.navBg}`,
+    `--skin-page-bg:${tokens.pageBg}`,
+    `--skin-soft-bg:${tokens.softBg}`,
+    `--skin-border:${tokens.border}`,
+    `--skin-dark-start:${tokens.darkStart}`,
+    `--skin-dark-end:${tokens.darkEnd}`,
+    `--skin-dark-accent:${tokens.darkAccent}`
+  ].join(';');
 }
 
 const SITE_THEME_PALETTES = {
@@ -911,14 +1065,24 @@ function getSiteConfig(tenantId) {
         recommendTitle: String(lCircle.recommendTitle || '为你推荐').trim().slice(0, 6) || '为你推荐',
         centerBtnText: String(lCircle.centerBtnText || '前往圈子中心').trim().slice(0, 6) || '前往圈子中心'
       }
-    }
+    },
+    skinConfig: sanitizeSkinConfig(saved.skinConfig)
   };
 }
 
 function applySiteThemeChrome(siteConfig, isTabPage = true) {
   if (typeof wx === 'undefined') return;
+  const tokens = buildSkinTokens(siteConfig && siteConfig.skinConfig);
   const themeKey = (siteConfig && SITE_THEME_PALETTES[siteConfig.activeTheme]) ? siteConfig.activeTheme : 'gold_luxury';
-  const p = SITE_THEME_PALETTES[themeKey];
+  const p = tokens ? {
+    navBg: tokens.navBg,
+    frontColor: '#000000',
+    pageBg: tokens.pageBg,
+    tabColor: tokens.neutral,
+    tabSelectedColor: tokens.primary,
+    tabBg: '#FFFFFF',
+    tabBorder: 'black'
+  } : SITE_THEME_PALETTES[themeKey];
   if (typeof wx.setNavigationBarColor === 'function') {
     wx.setNavigationBarColor({
       frontColor: p.frontColor,
@@ -950,6 +1114,28 @@ function applySiteThemeChrome(siteConfig, isTabPage = true) {
     wx.setTabBarItem({ index: 1, text: casesTabText, fail: () => {} });
     wx.setTabBarItem({ index: 2, text: learnTabText, fail: () => {} });
   }
+}
+
+function getPlatformSettings() {
+  const defaults = {
+    reviewSilentMode: false,
+    showTestTools: false,
+    advisorWechat: 'guoshi_space',
+    advisorPhone: ''
+  };
+  if (typeof wx === 'undefined' || typeof wx.getStorageSync !== 'function') return defaults;
+  try {
+    const raw = wx.getStorageSync(PLATFORM_SETTINGS_KEY);
+    if (raw && typeof raw === 'object') {
+      return {
+        ...defaults,
+        ...raw,
+        reviewSilentMode: !!raw.reviewSilentMode,
+        showTestTools: !!raw.showTestTools
+      };
+    }
+  } catch (e) {}
+  return defaults;
 }
 
 function getStudioCases(tenantId) {
@@ -997,8 +1183,84 @@ function joinStudioCircle(circleId, tenantId) {
   const list = Array.isArray(map[id]) ? map[id].slice() : [];
   if (!list.includes(circleId)) list.unshift(circleId);
   map[id] = list;
-  wx.setStorageSync(JOINED_CIRCLES_KEY, map);
+  safeSetStorageSync(JOINED_CIRCLES_KEY, map);
   return list;
+}
+
+function upsertLocalStudioCircle(circle) {
+  if (!circle || !circle.id) return;
+  const all = wx.getStorageSync(STUDIO_CIRCLES_KEY);
+  const list = Array.isArray(all) ? all.slice() : [];
+  const idx = list.findIndex(c => c && c.id === circle.id);
+  if (idx === -1) list.unshift(circle);
+  else list[idx] = { ...list[idx], ...circle };
+  safeSetStorageSync(STUDIO_CIRCLES_KEY, list);
+}
+
+function joinStudioCircleAsync(circleId, tenantId) {
+  const id = (tenantId !== undefined ? tenantId : getCurrentTenantId() || '').trim();
+  if (!id || !circleId) return Promise.resolve({ ok: false, msg: '缺少工作室或圈子标识' });
+  joinStudioCircle(circleId, id);
+  return callCloudApi('mpJoinCircle', { tenantId: id, circleId }).then(res => {
+    if (res && res.ok && res.circle) {
+      upsertLocalStudioCircle(res.circle);
+    }
+    return res;
+  });
+}
+
+function postStudioCircleAsync(circleId, content, author, tenantId) {
+  const id = (tenantId !== undefined ? tenantId : getCurrentTenantId() || '').trim();
+  const cleanContent = String(content || '').trim();
+  if (!id || !circleId) return Promise.resolve({ ok: false, msg: '缺少工作室或圈子标识' });
+  if (!cleanContent) return Promise.resolve({ ok: false, msg: '请输入动态内容' });
+  return callCloudApi('mpPostCircle', {
+    tenantId: id,
+    circleId,
+    content: cleanContent,
+    author: String(author || '').trim()
+  }).then(res => {
+    if (res && res.ok && res.circle) {
+      joinStudioCircle(circleId, id);
+      upsertLocalStudioCircle(res.circle);
+      return res;
+    }
+    if (res && res.fallback) {
+      const all = wx.getStorageSync(STUDIO_CIRCLES_KEY);
+      const list = Array.isArray(all) ? all.slice() : [];
+      const target = list.find(c => c && c.id === circleId);
+      if (target) {
+        const post = {
+          id: 'PST-' + Date.now().toString(36),
+          author: String(author || '学员').trim() || '学员',
+          content: cleanContent,
+          pinned: false,
+          createTime: formatTime(new Date())
+        };
+        target.posts = [post, ...(Array.isArray(target.posts) ? target.posts : [])];
+        target.postCount = target.posts.length;
+        upsertLocalStudioCircle(target);
+        joinStudioCircle(circleId, id);
+        return { ok: true, localFallback: true, circle: target, post };
+      }
+    }
+    return res;
+  });
+}
+
+function submitNodeHomeworkAsync(payload = {}) {
+  const tid = (payload.tenantId || getCurrentTenantId() || '').trim();
+  if (!tid) return Promise.resolve({ ok: false, msg: '缺少工作室标识' });
+  return callCloudApi('mpSubmitNodeHomework', {
+    tenantId: tid,
+    productId: String(payload.productId || '').trim(),
+    stageTitle: String(payload.stageTitle || '').trim(),
+    nodeId: String(payload.nodeId || '').trim(),
+    nodeTitle: String(payload.nodeTitle || '').trim(),
+    content: String(payload.content || '').trim(),
+    authorName: String(payload.authorName || '').trim(),
+    authorPhone: String(payload.authorPhone || '').trim()
+  });
 }
 
 function submitStudioCaseAsync(payload = {}) {
@@ -1912,20 +2174,9 @@ function loginAsAdmin(passcode) {
   return loginAsMentor(tenant ? tenant.ownerPhone : '', passcode);
 }
 
-// 平台方超级管理员登录（管理所有工作室：开号 / 续费 / 冻结 / 代管）
-function loginAsPlatform(passcode) {
-  if ((passcode || '').trim() !== PLATFORM_PASSCODE) {
-    return { ok: false, msg: '平台管理口令不正确' };
-  }
-  const session = {
-    role: 'platform',
-    tenantId: '',
-    clientPhone: '',
-    clientName: '',
-    staffName: '平台超级管理员'
-  };
-  wx.setStorageSync(AUTH_KEY, session);
-  return { ok: true, session };
+// 平台方超级管理员登录（严禁离线硬编码口令验证，必须走微信云端环境变量）
+function loginAsPlatform() {
+  return { ok: false, msg: '平台超管登录必须在云开发联网模式下验证' };
 }
 
 // ==================== 云端鉴权异步方法（优先走云函数，仅离线演示兜底本地） ====================
@@ -2018,7 +2269,7 @@ function loginAsPlatformAsync(passcode) {
     password: cleanPass
   }).then(res => {
     if (res && res.fallback) {
-      return loginAsPlatform(cleanPass);
+      return { ok: false, msg: '云开发服务未连接，无法验证平台超管口令' };
     }
     if (!res || !res.ok) {
       return { ok: false, msg: (res && res.msg) || '口令验证失败' };
@@ -2705,9 +2956,9 @@ function buildDefaultBrochure(tenantId) {
       mentorName: '果石严选导师团',
       mentorTitle: '严选商业策略 / 财税股权 / 美业连锁多领域顾问',
       tagline: '严选实战导师入驻 · 一客一档全闭环咨询交付',
-      avatar: '/images/guoshi-space-144x144.png',
+      avatar: '/images/guoshi-space-transparent-144x144.png',
       phone: '400-880-6699',
-      wechat: 'zhenyan_advisory',
+      wechat: 'guoshi_space',
       wechatNote: '添加平台客服微信，为您匹配对应赛道实战导师或办理导师入驻',
       sections: [
         {
@@ -2902,7 +3153,6 @@ module.exports = {
   INDUSTRY_PRESETS,
   SERVICES_CATALOG: INDUSTRY_PRESETS.yanjie.services,
   DELIVERY_STEPS,
-  PLATFORM_PASSCODE,
   TRIAL_DAYS,
   CLOUD_ENV_ID,
   syncFromCloud,
@@ -2914,14 +3164,22 @@ module.exports = {
   getBrandConfig,
   saveBrandConfig,
   getSiteConfig,
+  getPlatformSettings,
   applySiteThemeChrome,
   SITE_THEME_PALETTES,
+  SITE_SKIN_PRESETS,
+  normalizeHexColor,
+  buildSkinTokens,
+  buildSkinCssVars,
   getStudioCases,
   getStudioProducts,
   getStudioCircles,
   getStudioCaseTags,
   getJoinedCircleIds,
   joinStudioCircle,
+  joinStudioCircleAsync,
+  postStudioCircleAsync,
+  submitNodeHomeworkAsync,
   submitStudioCaseAsync,
   applyIndustryPreset,
   addBrandCase,

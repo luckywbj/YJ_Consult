@@ -6,6 +6,7 @@ Page({
     auth: { role: 'guest' },
     brochure: null,
     isPreview: false,
+    showTestTools: false,
     editModalVisible: false,
     wechatModalVisible: false,
     leadModalVisible: false,
@@ -92,6 +93,12 @@ Page({
 
   maybeShowLeadPrompt() {
     if (this._leadDismissed || this.data.leadModalVisible) return;
+    const settings = typeof consultStore.getPlatformSettings === 'function'
+      ? consultStore.getPlatformSettings()
+      : { reviewSilentMode: false };
+    if (settings.reviewSilentMode) {
+      return; // 提审静默模式下，首次进页不主动弹窗索要手机号
+    }
     if (this._cloudTrackRes && this._cloudTrackRes.ok && this._cloudTrackRes.hasIdentity) {
       return;
     }
@@ -102,13 +109,17 @@ Page({
 
   syncState(brochure) {
     const auth = consultStore.getAuthSession();
+    const settings = typeof consultStore.getPlatformSettings === 'function'
+      ? consultStore.getPlatformSettings()
+      : { showTestTools: false };
     if (brochure && brochure.brandName) {
       wx.setNavigationBarTitle({ title: `${brochure.brandName} · 简介名片` });
     }
     this.setData({
       auth,
       brochure,
-      isPreview: !!this.previewMode
+      isPreview: !!this.previewMode,
+      showTestTools: !!settings.showTestTools
     });
   },
 
@@ -268,7 +279,7 @@ Page({
     if (typeof consultStore.recordBrochureWechat === 'function') {
       consultStore.recordBrochureWechat(this.targetTenantId, { detail: '一键复制了导师微信号' });
     }
-    const wechat = (this.data.brochure && this.data.brochure.wechat) || 'zhenyan_advisory';
+    const wechat = (this.data.brochure && this.data.brochure.wechat) || 'guoshi_space';
     wx.setClipboardData({
       data: wechat,
       success: () => {
@@ -408,7 +419,7 @@ Page({
     return {
       title: updated.title,
       path,
-      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-144x144.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-transparent-144x144.png'
     };
   },
 
@@ -419,7 +430,7 @@ Page({
     return {
       title: updated.title,
       query: tid ? `tenantId=${encodeURIComponent(tid)}&share=1` : 'share=1',
-      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-144x144.png'
+      imageUrl: updated.coverImage || updated.avatar || '/images/guoshi-space-transparent-144x144.png'
     };
   }
 });
