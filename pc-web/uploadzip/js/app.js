@@ -403,7 +403,7 @@
 
   const ACQ_VIEWS = ['acq_site', 'acq_surveys', 'acq_evaluations', 'acq_courses', 'acq_links', 'radar', 'acq_cases_pending', 'acq_cases_all', 'acq_case_tags'];
   const SVC_VIEWS = ['studio_dashboard', 'svc_management', 'svc_orders', 'svc_contracts', 'cockpit', 'scripts', 'svc_products', 'svc_product_design', 'svc_library', 'svc_circles', 'board'];
-  const SHARED_STUDIO_VIEWS = ['accounts', 'billing', 'settings'];
+  const SHARED_STUDIO_VIEWS = ['basic_info', 'accounts', 'billing', 'settings'];
 
   async function enterMainApp() {
     stopQrLoginPolling();
@@ -591,7 +591,7 @@
             } else if (mod === 'service') {
               if (!SVC_VIEWS.includes(state.view)) state.view = 'svc_management';
             } else {
-              if (!SHARED_STUDIO_VIEWS.includes(state.view)) state.view = 'accounts';
+              if (!SHARED_STUDIO_VIEWS.includes(state.view)) state.view = 'basic_info';
             }
             renderShell();
           });
@@ -679,6 +679,9 @@
       } else {
         navEl.innerHTML = `
           <div class="nav-group-label">工作台设置</div>
+          <div class="nav-item ${state.view === 'basic_info' ? 'active' : ''}" data-view="basic_info">
+            <span>🏢 基本信息</span>
+          </div>
           <div class="nav-item ${state.view === 'accounts' ? 'active' : ''}" data-view="accounts">
             <span>🔐 助教与学员账号</span>
           </div>
@@ -713,6 +716,7 @@
         acq_cases_pending: '获客 › 案例库 › 待审核',
         acq_cases_all: '获客 › 案例库 › 全部案例',
         acq_case_tags: '获客 › 案例库 › 标签设置',
+        basic_info: '配置 › 工作台设置 › 基本信息',
         accounts: '配置 › 工作台设置 › 助教与学员账号',
         billing: '配置 › 工作台设置 › 服务续费与订单',
         settings: '配置 › 工作台设置 › 云开发连接设置'
@@ -781,6 +785,7 @@
     else if (state.view === 'cockpit') renderCockpitView(container);
     else if (state.view === 'scripts') renderScriptsView(container);
     else if (state.view === 'radar') renderRadarView(container);
+    else if (state.view === 'basic_info') renderBasicInfoView(container);
     else if (state.view === 'accounts') renderAccountsView(container);
     else if (state.view === 'billing') renderBillingView(container);
     else if (state.view === 'settings') {
@@ -3926,6 +3931,262 @@
   }
 
   // ==================== 工作室视角 7：服务续费与订购记录 ====================
+  function renderBasicInfoView(container) {
+    const tenant = (state.studioData && state.studioData.tenant) || {};
+    if (!tenant.tenantId) {
+      container.innerHTML = '<div class="card" style="text-align:center;color:#999;padding:40px;">未读取到当前工作室信息，请点击右上角「同步数据」重试。</div>';
+      return;
+    }
+    const basic = (tenant.basicInfo && typeof tenant.basicInfo === 'object') ? tenant.basicInfo : {};
+    const brand = (tenant.brandConfig && typeof tenant.brandConfig === 'object') ? tenant.brandConfig : {};
+    const site = (tenant.siteConfig && typeof tenant.siteConfig === 'object') ? tenant.siteConfig : {};
+
+    let logoUrl = String(basic.logoUrl || '').trim();
+    const shortNameVal = String(basic.shortName || brand.navTitle || tenant.studioName || '').trim();
+    const companyNameVal = String(basic.companyName || tenant.studioName || shortNameVal || '').trim();
+    const introVal = String(basic.intro || site.homeIntro || brand.mission || '').trim();
+    const addressVal = String(basic.address || '').trim();
+    const legalRepVal = String(basic.legalRep || '').trim();
+    const contactVal = String(basic.contact || brand.phone || brand.wechat || tenant.ownerPhone || '').trim();
+
+    const pad2 = n => String(n).padStart(2, '0');
+    const now = new Date();
+    const today = new Date(`${now.getFullYear()}/${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}`);
+    const expRaw = String(tenant.expireTime || '').trim();
+    const expDate = new Date(expRaw.replace(/-/g, '/'));
+    const hasValidExp = !!expRaw && !Number.isNaN(expDate.getTime());
+    const daysLeft = hasValidExp ? Math.ceil((expDate - today) / 86400000) : null;
+    const expStatusHtml = hasValidExp
+      ? (daysLeft < 0
+        ? `<span style="display:inline-flex;align-items:center;gap:4px;color:#c2410c;font-size:13px;font-weight:600;"><span>ⓘ</span><span>已过期 ${Math.abs(daysLeft)} 天</span></span>`
+        : `<span style="display:inline-flex;align-items:center;gap:4px;color:${daysLeft <= 15 ? '#c2410c' : '#6b7280'};font-size:13px;font-weight:500;"><span>ⓘ</span><span>剩余${daysLeft}天</span></span>`)
+      : '<span style="color:#8c8176;font-size:13px;">未设置到期日</span>';
+
+    container.innerHTML = `
+      <div class="card" style="padding:28px 32px 34px;">
+        <div style="margin-bottom:26px;">
+          <h2 style="font-size:22px;font-weight:700;color:#1f1d1b;margin:0 0 8px 0;">基本信息</h2>
+          <p style="font-size:13px;color:#8c8176;margin:0;line-height:1.6;">公司对外的名称、简介与联系方式，会展示在官网、案例、协议等客户能看到的地方。填得越完整，客户越信任你</p>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:20px;max-width:960px;">
+          <div style="display:flex;align-items:flex-start;gap:18px;flex-wrap:wrap;">
+            <label style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;padding-top:8px;">公司logo</label>
+            <div style="flex:1;min-width:220px;display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;">
+              <div id="biLogoBox" title="点击上传或更换 Logo" style="width:112px;height:112px;border-radius:8px;background:#e5e5e5;border:1px dashed #d4cfc7;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;position:relative;user-select:none;">
+                ${logoUrl
+                  ? `<img id="biLogoImg" src="${escapeHtml(logoUrl)}" alt="公司logo" style="width:100%;height:100%;object-fit:cover;" />`
+                  : '<span style="font-size:13px;color:#57534e;">请上传logo</span>'}
+              </div>
+              <input type="file" id="biLogoInput" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" />
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm" id="biLogoPickBtn">${logoUrl ? '更换logo' : '上传logo'}</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="biLogoClearBtn" style="${logoUrl ? '' : 'display:none;'}color:#b45309;">移除</button>
+                </div>
+                <div style="font-size:12px;color:#8c8176;">建议正方形 PNG/JPG，清晰展示品牌形象</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label for="biShortName" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;"><span style="color:#dc2626;margin-right:3px;">*</span>公司简称</label>
+            <div style="flex:1;min-width:240px;">
+              <input id="biShortName" class="form-control" maxlength="60" placeholder="请输入公司或工作室简称" value="${escapeHtml(shortNameVal)}" />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label for="biCompanyName" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;"><span style="color:#dc2626;margin-right:3px;">*</span>公司名称</label>
+            <div style="flex:1;min-width:240px;">
+              <input id="biCompanyName" class="form-control" maxlength="120" placeholder="请输入完整公司或机构名称" value="${escapeHtml(companyNameVal)}" />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:flex-start;gap:18px;flex-wrap:wrap;">
+            <label for="biIntro" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;padding-top:9px;"><span style="color:#dc2626;margin-right:3px;">*</span>公司介绍</label>
+            <div style="flex:1;min-width:240px;">
+              <textarea id="biIntro" class="form-control" rows="7" maxlength="2000" placeholder="请输入公司或工作室的定位、主营方向与核心优势" style="min-height:168px;resize:vertical;line-height:1.65;">${escapeHtml(introVal)}</textarea>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label for="biAddress" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;">公司地址</label>
+            <div style="flex:1;min-width:240px;">
+              <input id="biAddress" class="form-control" maxlength="200" placeholder="请输入" value="${escapeHtml(addressVal)}" style="max-width:340px;" />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label for="biLegalRep" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;">法定代表人</label>
+            <div style="flex:1;min-width:240px;">
+              <input id="biLegalRep" class="form-control" maxlength="60" placeholder="请输入" value="${escapeHtml(legalRepVal)}" style="max-width:340px;" />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label for="biContact" style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;">联系方式</label>
+            <div style="flex:1;min-width:240px;">
+              <input id="biContact" class="form-control" maxlength="100" placeholder="请输入" value="${escapeHtml(contactVal)}" style="max-width:340px;" />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+            <label style="width:96px;flex:0 0 96px;text-align:right;font-size:13.5px;color:#3f3a34;"><span style="color:#dc2626;margin-right:3px;">*</span>有效期至</label>
+            <div style="flex:1;min-width:240px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span style="font-size:14px;color:#1f1d1b;font-weight:600;">${escapeHtml(expRaw || '—')}</span>
+              <span style="color:#57534e;font-size:14px;" title="服务有效期">🕒</span>
+              ${expStatusHtml}
+              <button type="button" id="biGoBillingBtn" style="background:none;border:none;color:#8d6238;font-size:12.5px;cursor:pointer;padding:2px 6px;text-decoration:underline;">去续费</button>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:18px;margin-top:6px;">
+            <div style="width:96px;flex:0 0 96px;"></div>
+            <div>
+              <button type="button" class="btn" id="biSaveBtn" style="background:#1f1d1b;color:#fff;border:1px solid #1f1d1b;padding:9px 26px;font-size:14px;font-weight:600;border-radius:8px;cursor:pointer;">保存</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const logoBox = document.getElementById('biLogoBox');
+    const logoInput = document.getElementById('biLogoInput');
+    const logoPickBtn = document.getElementById('biLogoPickBtn');
+    const logoClearBtn = document.getElementById('biLogoClearBtn');
+
+    const renderLogoPreview = () => {
+      if (logoUrl) {
+        logoBox.innerHTML = `<img id="biLogoImg" src="${escapeHtml(logoUrl)}" alt="公司logo" style="width:100%;height:100%;object-fit:cover;" />`;
+        logoPickBtn.textContent = '更换logo';
+        logoClearBtn.style.display = '';
+      } else {
+        logoBox.innerHTML = '<span style="font-size:13px;color:#57534e;">请上传logo</span>';
+        logoPickBtn.textContent = '上传logo';
+        logoClearBtn.style.display = 'none';
+      }
+    };
+
+    const triggerLogoPick = () => logoInput && logoInput.click();
+    logoBox.addEventListener('click', triggerLogoPick);
+    logoPickBtn.addEventListener('click', triggerLogoPick);
+    logoClearBtn.addEventListener('click', () => {
+      logoUrl = '';
+      renderLogoPreview();
+    });
+
+    logoInput.addEventListener('change', async () => {
+      const file = logoInput.files && logoInput.files[0];
+      logoInput.value = '';
+      if (!file) return;
+      if (!/^image\//i.test(file.type || '')) {
+        showToast('请选择 PNG、JPG 或 WEBP 格式图片');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('图片不能超过 10MB');
+        return;
+      }
+      logoPickBtn.disabled = true;
+      logoPickBtn.textContent = '上传中...';
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('读取图片失败'));
+          reader.readAsDataURL(file);
+        });
+        const compressed = await new Promise(resolve => {
+          const img = new Image();
+          img.onload = () => {
+            const maxSide = 600;
+            let w = img.naturalWidth || img.width || 400;
+            let h = img.naturalHeight || img.height || 400;
+            if (w > maxSide || h > maxSide) {
+              const scale = Math.min(maxSide / w, maxSide / h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const isPng = /png/i.test(file.type || '');
+            let out = isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.86);
+            if (out.length > 420 * 1024) out = canvas.toDataURL('image/jpeg', 0.78);
+            resolve(out);
+          };
+          img.onerror = () => resolve(dataUrl);
+          img.src = dataUrl;
+        });
+        const res = await API.uploadImage(getActiveTenantId(), {
+          base64: compressed,
+          folder: 'studio_logo',
+          fileName: file.name || `logo_${Date.now()}.png`
+        });
+        logoUrl = (res && (res.url || res.fileId)) || compressed;
+        renderLogoPreview();
+        showToast('Logo 已上传，请点击下方「保存」生效');
+      } catch (err) {
+        showToast((err && err.message) || 'Logo 上传失败');
+      } finally {
+        logoPickBtn.disabled = false;
+        if (logoPickBtn.textContent === '上传中...') logoPickBtn.textContent = logoUrl ? '更换logo' : '上传logo';
+      }
+    });
+
+    const goBillingBtn = document.getElementById('biGoBillingBtn');
+    if (goBillingBtn) {
+      goBillingBtn.addEventListener('click', () => {
+        state.view = 'billing';
+        renderShell();
+      });
+    }
+
+    const saveBtn = document.getElementById('biSaveBtn');
+    saveBtn.addEventListener('click', async () => {
+      const shortName = document.getElementById('biShortName').value.trim();
+      const companyName = document.getElementById('biCompanyName').value.trim();
+      const intro = document.getElementById('biIntro').value.trim();
+      const address = document.getElementById('biAddress').value.trim();
+      const legalRep = document.getElementById('biLegalRep').value.trim();
+      const contact = document.getElementById('biContact').value.trim();
+
+      if (!shortName) { showToast('请填写公司简称'); document.getElementById('biShortName').focus(); return; }
+      if (!companyName) { showToast('请填写公司名称'); document.getElementById('biCompanyName').focus(); return; }
+      if (!intro) { showToast('请填写公司介绍'); document.getElementById('biIntro').focus(); return; }
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中...';
+      try {
+        const res = await API.saveStudioBasicInfo(getActiveTenantId(), {
+          logoUrl,
+          shortName,
+          companyName,
+          intro,
+          address,
+          legalRep,
+          contact
+        });
+        if (res && res.ok) {
+          await refreshCurrentPortal(true);
+          showToast('基本信息已保存');
+        } else {
+          showToast((res && res.msg) || '保存失败，请重试');
+        }
+      } catch (err) {
+        showToast((err && err.message) || '保存失败，请重试');
+      } finally {
+        if (document.body.contains(saveBtn)) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存';
+        }
+      }
+    });
+  }
+
   async function renderBillingView(container) {
     const tenant = (state.studioData && state.studioData.tenant) || {};
     if (!tenant.tenantId) {

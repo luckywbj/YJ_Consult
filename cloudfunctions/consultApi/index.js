@@ -531,6 +531,7 @@ function sanitizePublicTenant(t) {
     brandConfig: t.brandConfig || null,
     brochureConfig: t.brochureConfig || null,
     siteConfig: t.siteConfig || null,
+    basicInfo: t.basicInfo || null,
     caseTags: Array.isArray(t.caseTags) && t.caseTags.length ? t.caseTags : DEFAULT_CASE_TAGS.slice()
   };
 }
@@ -4059,12 +4060,37 @@ async function handlePcSaveStudioBrand(payload, auth) {
     };
   }
 
+  if (payload.basicInfoPatch && typeof payload.basicInfoPatch === 'object') {
+    const bp = payload.basicInfoPatch;
+    const prevBasic = (tenant.basicInfo && typeof tenant.basicInfo === 'object') ? tenant.basicInfo : {};
+    const nextBasic = {
+      ...prevBasic,
+      logoUrl: bp.logoUrl !== undefined ? String(bp.logoUrl || '').trim().slice(0, 1200) : String(prevBasic.logoUrl || ''),
+      shortName: bp.shortName !== undefined ? String(bp.shortName || '').trim().slice(0, 60) : String(prevBasic.shortName || ''),
+      companyName: bp.companyName !== undefined ? String(bp.companyName || '').trim().slice(0, 120) : String(prevBasic.companyName || ''),
+      intro: bp.intro !== undefined ? String(bp.intro || '').trim().slice(0, 2000) : String(prevBasic.intro || ''),
+      address: bp.address !== undefined ? String(bp.address || '').trim().slice(0, 200) : String(prevBasic.address || ''),
+      legalRep: bp.legalRep !== undefined ? String(bp.legalRep || '').trim().slice(0, 60) : String(prevBasic.legalRep || ''),
+      contact: bp.contact !== undefined ? String(bp.contact || '').trim().slice(0, 100) : String(prevBasic.contact || ''),
+      updatedAt: new Date().toISOString()
+    };
+    tenant.basicInfo = nextBasic;
+    if (nextBasic.shortName) {
+      tenant.studioName = nextBasic.shortName;
+      tenant.brandConfig = { ...tenant.brandConfig, navTitle: nextBasic.shortName };
+      if (tenant.siteConfig && typeof tenant.siteConfig === 'object') {
+        tenant.siteConfig = { ...tenant.siteConfig, navTitle: nextBasic.shortName };
+      }
+    }
+  }
+
   await setDoc(COL_TENANTS, tenantId, tenant);
   return {
     ok: true,
     tenant: sanitizeTenantForPlatform(tenant),
     brandConfig: tenant.brandConfig,
-    brochureConfig: tenant.brochureConfig || null
+    brochureConfig: tenant.brochureConfig || null,
+    basicInfo: tenant.basicInfo || null
   };
 }
 

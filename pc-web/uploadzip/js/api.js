@@ -2128,8 +2128,8 @@
     return { ok: true, project: proj };
   }
 
-  async function saveStudioBrand(targetTenantId, brandPatch, brochurePatch) {
-    if (getMode() === 'cloud') return await callCloudHttp('pcSaveStudioBrand', { targetTenantId, brandPatch, brochurePatch });
+  async function saveStudioBrand(targetTenantId, brandPatch, brochurePatch, basicInfoPatch) {
+    if (getMode() === 'cloud') return await callCloudHttp('pcSaveStudioBrand', { targetTenantId, brandPatch, brochurePatch, basicInfoPatch });
     const tid = resolveEffectiveDemoTenantId(targetTenantId);
     const db = getDemoDb();
     const t = db.tenants.find(x => x.tenantId === tid);
@@ -2138,8 +2138,22 @@
     if (t.brandConfig.navTitle) t.studioName = t.brandConfig.navTitle;
     if (t.brandConfig.mentorName) t.mentorName = t.brandConfig.mentorName;
     if (brochurePatch) t.brochureConfig = { ...(t.brochureConfig || {}), ...brochurePatch };
+    if (basicInfoPatch && typeof basicInfoPatch === 'object') {
+      t.basicInfo = { ...(t.basicInfo || {}), ...basicInfoPatch, updatedAt: new Date().toISOString() };
+      if (t.basicInfo.shortName) {
+        t.studioName = t.basicInfo.shortName;
+        t.brandConfig = { ...(t.brandConfig || {}), navTitle: t.basicInfo.shortName };
+        if (t.siteConfig && typeof t.siteConfig === 'object') {
+          t.siteConfig = { ...t.siteConfig, navTitle: t.basicInfo.shortName };
+        }
+      }
+    }
     saveDemoDb(db);
-    return { ok: true, tenant: t, brandConfig: t.brandConfig, brochureConfig: t.brochureConfig };
+    return { ok: true, tenant: t, brandConfig: t.brandConfig, brochureConfig: t.brochureConfig, basicInfo: t.basicInfo || null };
+  }
+
+  async function saveStudioBasicInfo(targetTenantId, basicInfo) {
+    return await saveStudioBrand(targetTenantId, null, null, basicInfo);
   }
 
   function makeDemoShortId(prefix) {
@@ -3761,7 +3775,7 @@
     loadPlatformOverview, loadPlatformMonitor, updateTenantQuota, createTenant, renewTenant, toggleFreezeTenant, archiveTenant, restoreTenant, purgeTenant,
     getBillingConfig, saveBillingConfig, submitUpgradeOrder, listUpgradeOrders, reviewUpgradeOrder,
     loadStudioDashboard, createProject, updateProject, deleteProject, addSession, updateSession, replySession,
-    addDeliverable, updateDeliverable, saveStudioBrand, manageStudioStaff,
+    addDeliverable, updateDeliverable, saveStudioBrand, saveStudioBasicInfo, manageStudioStaff,
     uploadDeliverableFile, getFileTempUrl, isMediaFileName, getMaxUploadBytes, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     buildMiniProgramDispatchPath, buildLeadMagnetMpPath,
