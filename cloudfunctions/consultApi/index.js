@@ -3273,20 +3273,42 @@ const DEFAULT_BILLING_PLANS = [
   {
     id: 'plan_std_year',
     name: '标准独立品牌版',
-    price: 2980,
+    price: 980,
+    originalPrice: 2980,
     days: 365,
     unitLabel: '年',
-    badge: '推荐',
-    desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 专属太阳码 · 10+42 交付驾驶舱'
+    badge: '早鸟推荐',
+    desc: '独立品牌小程序门户 · 电子宣传单与获客雷达 · 问卷/测评引流 · 10+42 交付驾驶舱 · 免费在线手写电子合同（PDF归档）'
+  },
+  {
+    id: 'plan_std_2year',
+    name: '标准 2 年版',
+    price: 1568,
+    originalPrice: 5960,
+    days: 730,
+    unitLabel: '2年',
+    badge: '8折·省392元',
+    desc: '含标准版全部能力 · 在线手写电子合同与 PDF 归档 · 私董圈子 · 2年(730天)稳定护航'
+  },
+  {
+    id: 'plan_std_quarter',
+    name: '标准季度版',
+    price: 580,
+    originalPrice: 980,
+    days: 90,
+    unitLabel: '季',
+    badge: '轻享体验',
+    desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 在线电子合同 · 90天完整功能体验'
   },
   {
     id: 'plan_flg_year',
-    name: '旗舰私董交付版',
-    price: 5980,
+    name: '旗舰代建陪跑版',
+    price: 2980,
+    originalPrice: 5980,
     days: 365,
     unitLabel: '年',
-    badge: '',
-    desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与高级获客雷达 · 1V1 上线陪跑'
+    badge: '省心代建',
+    desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与大额存储 · 1V1 上线代搭建（官网+宣传单+首套交付与协议模板）'
   }
 ];
 
@@ -3325,6 +3347,9 @@ function sanitizeBillingPlans(rawPlans, fallbackStdPrice, fallbackFlgPrice) {
   const cleaned = rawPlans.slice(0, 12).map((p, idx) => {
     const name = String((p && p.name) || '').trim().slice(0, 40);
     const priceNum = Number(p && p.price);
+    const origNum = Number(p && p.originalPrice);
+    const finalPrice = (Number.isFinite(priceNum) && priceNum > 0) ? Math.round(priceNum * 100) / 100 : 0;
+    const finalOrig = (Number.isFinite(origNum) && origNum > finalPrice) ? Math.round(origNum * 100) / 100 : 0;
     const daysNum = Math.round(Number(p && p.days) || 365);
     const days = Math.max(1, Math.min(3650, Number.isFinite(daysNum) ? daysNum : 365));
     const unitLabel = String((p && p.unitLabel) || '').trim().slice(0, 16) || inferUnitLabel(days);
@@ -3333,7 +3358,8 @@ function sanitizeBillingPlans(rawPlans, fallbackStdPrice, fallbackFlgPrice) {
     return {
       id: String((p && p.id) || `plan_${Date.now()}_${idx}`).trim().slice(0, 40),
       name,
-      price: (Number.isFinite(priceNum) && priceNum > 0) ? Math.round(priceNum * 100) / 100 : 0,
+      price: finalPrice,
+      originalPrice: finalOrig,
       days,
       unitLabel,
       badge,

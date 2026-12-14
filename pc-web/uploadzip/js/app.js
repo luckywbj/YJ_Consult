@@ -3977,7 +3977,8 @@
       ? billing.plans.map((p, idx) => ({
         id: p.id || `plan_${idx}`,
         name: p.name || `套餐 ${idx + 1}`,
-        price: Number(p.price) || 2980,
+        price: Number(p.price) || 980,
+        originalPrice: Number(p.originalPrice) || 0,
         days: Math.max(1, Math.round(Number(p.days) || 365)),
         unitLabel: p.unitLabel || inferUnit(p.days),
         badge: p.badge || '',
@@ -4070,7 +4071,7 @@
                   ${p.badge ? `<span class="badge badge-gold" style="font-size:10.5px;">${escapeHtml(p.badge)}</span>` : ''}
                 </div>
                 <div style="font-size:22px;font-weight:800;color:#8D6238;margin-bottom:6px;">
-                  ¥${p.price.toLocaleString()}<span style="font-size:12px;font-weight:400;color:#8c8176;"> / ${escapeHtml(p.unitLabel)}（${p.days}天）</span>
+                  ¥${p.price.toLocaleString()}<span style="font-size:12px;font-weight:400;color:#8c8176;"> / ${escapeHtml(p.unitLabel)}（${p.days}天）</span>${p.originalPrice > p.price ? `<span style="font-size:12px;font-weight:400;color:#b0a69b;text-decoration:line-through;margin-left:6px;">原价 ¥${p.originalPrice.toLocaleString()}</span>` : ''}
                 </div>
                 <div style="font-size:12px;color:#6E6359;line-height:1.55;">${escapeHtml(p.desc || '包含独立品牌小程序门户、获客工具与学员交付驾驶舱完整服务。')}</div>
               </div>
@@ -4874,12 +4875,13 @@
                   <div style="font-size:11px;color:#7a6f64;">可自由修改名称、定价、天数（支持季度/半年/1年/2年/3年/5年）、角标与权益文案。</div>
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnApplyRecommendedPlans" style="background:#255a21;border-color:#255a21;">✨ 一键应用推荐 4 档套餐</button>
                   <button type="button" class="btn btn-outline btn-sm" id="btnAddPlanQuarter">+ 季度(90天)</button>
                   <button type="button" class="btn btn-outline btn-sm" id="btnAddPlanHalf">+ 半年(180天)</button>
                   <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan2Y">+ 2年(730天)</button>
                   <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan3Y">+ 3年(1095天)</button>
                   <button type="button" class="btn btn-outline btn-sm" id="btnAddPlan5Y">+ 5年(1825天)</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="btnAddPlanCustom">+ 自定义档位</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAddPlanCustom">+ 自定义档位</button>
                 </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;">
@@ -4897,18 +4899,22 @@
                       <input class="form-control js-plan-name" data-idx="${idx}" value="${escapeHtml(p.name || '')}" placeholder="套餐名称，如：标准2年版" style="padding:5px 8px;font-size:12.5px;font-weight:600;" />
                       <input class="form-control js-plan-badge" data-idx="${idx}" value="${escapeHtml(p.badge || '')}" placeholder="角标(可选) 如:主推" style="padding:5px 8px;font-size:12px;" />
                     </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:6px;">
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-bottom:6px;">
                       <div>
                         <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">售价（元）</div>
-                        <input class="form-control js-plan-price" data-idx="${idx}" type="number" min="1" step="0.01" value="${escapeHtml(String(p.price || ''))}" placeholder="如：4980" style="padding:5px 8px;font-size:12px;" />
+                        <input class="form-control js-plan-price" data-idx="${idx}" type="number" min="1" step="0.01" value="${escapeHtml(String(p.price || ''))}" placeholder="如：980" style="padding:5px 8px;font-size:12px;" />
+                      </div>
+                      <div>
+                        <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">划线原价（选填）</div>
+                        <input class="form-control js-plan-orig" data-idx="${idx}" type="number" min="0" step="0.01" value="${escapeHtml(p.originalPrice > 0 ? String(p.originalPrice) : '')}" placeholder="如：2980" style="padding:5px 8px;font-size:12px;" />
                       </div>
                       <div>
                         <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">有效天数</div>
-                        <input class="form-control js-plan-days" data-idx="${idx}" type="number" min="1" max="3650" value="${escapeHtml(String(p.days || 365))}" placeholder="如：730" style="padding:5px 8px;font-size:12px;" />
+                        <input class="form-control js-plan-days" data-idx="${idx}" type="number" min="1" max="3650" value="${escapeHtml(String(p.days || 365))}" placeholder="如：365" style="padding:5px 8px;font-size:12px;" />
                       </div>
                       <div>
                         <div style="font-size:10.5px;color:#7a6f64;margin-bottom:2px;">周期标签</div>
-                        <input class="form-control js-plan-unit" data-idx="${idx}" value="${escapeHtml(p.unitLabel || '')}" placeholder="季 / 半年 / 年 / 2年 / 3年 / 5年" style="padding:5px 8px;font-size:12px;" />
+                        <input class="form-control js-plan-unit" data-idx="${idx}" value="${escapeHtml(p.unitLabel || '')}" placeholder="季 / 年 / 2年" style="padding:5px 8px;font-size:12px;" />
                       </div>
                     </div>
                     <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
@@ -4978,6 +4984,10 @@
           const i = Number(el.dataset.idx);
           if (draft.plans[i]) draft.plans[i].price = Number(el.value) || 0;
         });
+        document.querySelectorAll('.js-plan-orig').forEach(el => {
+          const i = Number(el.dataset.idx);
+          if (draft.plans[i]) draft.plans[i].originalPrice = Number(el.value) || 0;
+        });
         document.querySelectorAll('.js-plan-days').forEach(el => {
           const i = Number(el.dataset.idx);
           if (draft.plans[i]) draft.plans[i].days = Math.max(1, Math.min(3650, Math.round(Number(el.value) || 365)));
@@ -4998,6 +5008,20 @@
         draft.plans.push({ id: `plan_${Date.now()}_${draft.plans.length}`, ...item });
         renderBillingModal();
       };
+      const applyRecBtn = document.getElementById('btnApplyRecommendedPlans');
+      if (applyRecBtn) {
+        applyRecBtn.addEventListener('click', () => {
+          syncInputs();
+          draft.plans = [
+            { id: 'plan_std_year', name: '标准独立品牌版', price: 980, originalPrice: 2980, days: 365, unitLabel: '年', badge: '早鸟推荐', desc: '独立品牌小程序门户 · 电子宣传单与获客雷达 · 问卷/测评引流 · 10+42 交付驾驶舱 · 免费在线手写电子合同（PDF归档）' },
+            { id: 'plan_std_2year', name: '标准 2 年版', price: 1568, originalPrice: 5960, days: 730, unitLabel: '2年', badge: '8折·省392元', desc: '含标准版全部能力 · 在线手写电子合同与 PDF 归档 · 私董圈子 · 2年(730天)稳定护航' },
+            { id: 'plan_std_quarter', name: '标准季度版', price: 580, originalPrice: 980, days: 90, unitLabel: '季', badge: '轻享体验', desc: '独立品牌小程序门户 · 电子宣传单图文排版 · 在线电子合同 · 90天完整功能体验' },
+            { id: 'plan_flg_year', name: '旗舰代建陪跑版', price: 2980, originalPrice: 5980, days: 365, unitLabel: '年', badge: '省心代建', desc: '含标准版全部能力 · 多助教协同账号 · 私董圈子与大额存储 · 1V1 上线代搭建（官网+宣传单+首套交付与协议模板）' }
+          ];
+          renderBillingModal();
+          showToast('已填入推荐 4 档套餐方案，请点击底部「保存」生效');
+        });
+      }
       document.getElementById('btnAddPlanQuarter').addEventListener('click', () => addTier({
         name: '标准季度版',
         price: 980,
@@ -5172,7 +5196,8 @@
       ? billing.plans.map((p, idx) => ({
         id: p.id || `plan_${idx}`,
         name: p.name || `套餐 ${idx + 1}`,
-        price: Number(p.price) || 2980,
+        price: Number(p.price) || 980,
+        originalPrice: Number(p.originalPrice) || 0,
         days: Math.max(1, Math.round(Number(p.days) || 365)),
         unitLabel: p.unitLabel || inferUnit(p.days),
         badge: p.badge || '',
@@ -5272,7 +5297,7 @@
                   <div style="font-size:13px;font-weight:700;color:#221D19;">${escapeHtml(p.name)}</div>
                   ${p.badge ? `<span class="badge badge-gold" style="font-size:10px;padding:1px 6px;">${escapeHtml(p.badge)}</span>` : ''}
                 </div>
-                <div style="font-size:17px;font-weight:800;color:#8D6238;margin:4px 0 2px;">¥${p.price.toLocaleString()}<span style="font-size:11px;font-weight:400;color:#8c8176;"> / ${escapeHtml(p.unitLabel)}（${p.days}天）</span></div>
+                <div style="font-size:17px;font-weight:800;color:#8D6238;margin:4px 0 2px;">¥${p.price.toLocaleString()}<span style="font-size:11px;font-weight:400;color:#8c8176;"> / ${escapeHtml(p.unitLabel)}（${p.days}天）</span>${p.originalPrice > p.price ? `<span style="font-size:11px;font-weight:400;color:#b0a69b;text-decoration:line-through;margin-left:5px;">¥${p.originalPrice.toLocaleString()}</span>` : ''}</div>
                 ${p.desc ? `<div style="font-size:11px;color:#7a6f64;line-height:1.45;margin-top:3px;">${escapeHtml(p.desc)}</div>` : ''}
               </div>
             `).join('')}
