@@ -33,6 +33,7 @@ const COL_LIBRARY = 'zy_studio_library';
 const COL_AUDIT_LOGS = 'zy_audit_logs';
 const COL_API_ERRORS = 'zy_api_errors';
 const COL_PC_QR_LOGINS = 'zy_pc_qr_logins';
+const COL_CONTRACTS = 'zy_contracts';
 const INVITE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CASE_TAGS = ['高客单转型', 'IP变现', '黑卡发售', '团队复制', '私域成交'];
 
@@ -6225,6 +6226,1158 @@ async function handleMpQrLoginCancel(payload, openid) {
   return { ok: true };
 }
 
+// ============================================================
+// 腾讯电子签（Tencent E-Sign）官方 API 对接（零依赖 TC3-HMAC-SHA256）
+// 环境变量配置：
+//   ESS_SECRET_ID        - 腾讯云 API SecretId
+//   ESS_SECRET_KEY       - 腾讯云 API SecretKey
+//   ESS_OPERATOR_USER_ID - 腾讯电子签控制台操作人 UserId
+//   ESS_ENV              - 'prod'（默认正式版）或 'test'（联调测试版）
+//   ESS_DEFAULT_TEMPLATE_ID - 可选，平台默认合同模板 ID
+//   ESS_ORG_NAME         - 可选，甲方企业全称（默认：北京果石教育科技有限公司）
+//   ESS_CALLBACK_TOKEN   - 可选，Webhook 回调校验 Token
+// ============================================================
+function getEssRuntimeConfig() {
+  const secretId = String(process.env.ESS_SECRET_ID || '').trim();
+  const secretKey = String(process.env.ESS_SECRET_KEY || '').trim();
+  const operatorUserId = String(process.env.ESS_OPERATOR_USER_ID || '').trim();
+  const env = String(process.env.ESS_ENV || 'prod').trim().toLowerCase() === 'test' ? 'test' : 'prod';
+  const defaultTemplateId = String(process.env.ESS_DEFAULT_TEMPLATE_ID || '').trim();
+  const defaultOrgName = String(process.env.ESS_ORG_NAME || '北京果石教育科技有限公司').trim();
+  const callbackToken = String(process.env.ESS_CALLBACK_TOKEN || '').trim();
+  const host = env === 'test' ? 'ess.test.ess.tencent.cn' : 'ess.tencentcloudapi.com';
+  const fileHost = env === 'test' ? 'file.test.ess.tencent.cn' : 'file.ess.tencent.cn';
+  const mpAppId = env === 'test' ? 'wx371151823f6f3edf' : 'wxa023b292fd19d41d';
+  const ready = !!(secretId && secretKey && operatorUserId);
+  const missingKeys = [];
+  if (!secretId) missingKeys.push('ESS_SECRET_ID');
+  if (!secretKey) missingKeys.push('ESS_SECRET_KEY');
+  if (!operatorUserId) missingKeys.push('ESS_OPERATOR_USER_ID');
+  return {
+    secretId,
+    secretKey,
+    operatorUserId,
+    env,
+    host,
+    fileHost,
+    mpAppId,
+    defaultTemplateId,
+    defaultOrgName,
+    callbackToken,
+    ready,
+    missingKeys
+  };
+}
+
+function sha256Hex(str) {
+  return crypto.createHash('sha256').update(str, 'utf8').digest('hex');
+}
+
+function hmacSha256(key, msg, encoding) {
+  return crypto.createHmac('sha256', key).update(msg, 'utf8').digest(encoding);
+}
+
+function callTencentEssApi(action, payloadObj = {}, options = {}) {
+  const cfg = getEssRuntimeConfig();
+  if (!cfg.ready) {
+    return Promise.reject(new Error(`尚未配置腾讯电子签环境变量：${cfg.missingKeys.join('、')}`));
+  }
+  const host = options.useFileHost ? cfg.fileHost : cfg.host;
+  const service = 'ess';
+  const version = '2020-11-11';
+  const region = options.region || 'ap-guangzhou';
+  const timestamp = Math.floor(Date.now() / 1000);
+  const dateStr = new Date(timestamp * 1000).toISOString().slice(0, 10);
+  const bodyStr = JSON.stringify(payloadObj || {});
+
+  const canonicalHeaders = `content-type:application/json; charset=utf-8\nhost:${host}\nx-tc-action:${action.toLowerCase()}\n`;
+  const signedHeaders = 'content-type;host;x-tc-action';
+  const canonicalRequest = [
+    'POST',
+    '/',
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    sha256Hex(bodyStr)
+  ].join('\n');
+
+  const credentialScope = `${dateStr}/${service}/tc3_request`;
+  const stringToSign = [
+    'TC3-HMAC-SHA256',
+    String(timestamp),
+    credentialScope,
+    sha256Hex(canonicalRequest)
+  ].join('\n');
+
+  const secretDate = hmacSha256(`TC3${cfg.secretKey}`, dateStr);
+  const secretService = hmacSha256(secretDate, service);
+  const secretSigning = hmacSha256(secretService, 'tc3_request');
+  const signature = hmacSha256(secretSigning, stringToSign, 'hex');
+  const authorization = `TC3-HMAC-SHA256 Credential=${cfg.secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const https = require('https');
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: host,
+      port: 443,
+      path: '/',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Host': host,
+        'X-TC-Action': action,
+        'X-TC-Version': version,
+        'X-TC-Timestamp': String(timestamp),
+        'X-TC-Region': region,
+        'Authorization': authorization,
+        'Content-Length': Buffer.byteLength(bodyStr)
+      },
+      timeout: 25000
+    }, (res) => {
+      let raw = '';
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}');
+          const resp = parsed.Response || {};
+          if (resp.Error) {
+            const err = new Error(`[腾讯电子签 ${resp.Error.Code}] ${resp.Error.Message}`);
+            err.essCode = resp.Error.Code;
+            return reject(err);
+          }
+          resolve(resp);
+        } catch (e) {
+          reject(new Error(`解析腾讯电子签响应失败 (HTTP ${res.statusCode}): ${raw.slice(0, 180)}`));
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error('调用腾讯电子签接口超时'));
+    });
+    req.on('error', reject);
+    req.write(bodyStr);
+    req.end();
+  });
+}
+
+function mapEssFlowStatus(flowStatus) {
+  const s = String(flowStatus || '').toUpperCase();
+  if (s === 'ALL' || s === '4') return 'signed';
+  if (s === 'REJECT' || s === '5') return 'rejected';
+  if (s === 'DEADLINE' || s === '6') return 'expired';
+  if (s === 'CANCEL' || s === '7') return 'cancelled';
+  if (s === 'PART' || s === '2' || s === 'INIT' || s === '1') return 'pending';
+  return 'pending';
+}
+
+async function fetchEssSignUrls(flowId, clientName, clientPhone) {
+  const cfg = getEssRuntimeConfig();
+  let mpPath = '';
+  let h5Url = '';
+  try {
+    const mpRes = await callTencentEssApi('CreateSchemeUrl', {
+      Operator: { UserId: cfg.operatorUserId },
+      FlowId: flowId,
+      PathType: 1,
+      EndPoint: 'APP',
+      Name: clientName,
+      Mobile: clientPhone
+    });
+    mpPath = String((mpRes && mpRes.SchemeUrl) || '').trim();
+  } catch (_) {}
+  try {
+    const webRes = await callTencentEssApi('CreateSchemeUrl', {
+      Operator: { UserId: cfg.operatorUserId },
+      FlowId: flowId,
+      PathType: 1,
+      EndPoint: 'HTTP',
+      Name: clientName,
+      Mobile: clientPhone
+    });
+    h5Url = String((webRes && webRes.SchemeUrl) || '').trim();
+  } catch (_) {}
+  return { mpPath, h5Url, mpAppId: cfg.mpAppId };
+}
+
+const DEFAULT_NATIVE_AGREEMENT_TEXT = [
+  '甲方（服务提供方）：{{工作室名称}}',
+  '乙方（咨询学员）：{{学员姓名}}（联系电话：{{学员手机号}}）',
+  '',
+  '鉴于乙方自愿委托甲方提供专业咨询与陪跑辅导服务，甲乙双方本着平等自愿、诚实信用的原则，经友好协商，达成如下协议：',
+  '',
+  '一、服务内容与方式',
+  '1. 甲方为乙方提供「{{合同名称}}」所对应的咨询规划、阶段陪跑、专属资料交付及在线答疑等服务，具体阶段节点与交付物以小程序项目进度为准。',
+  '2. 双方主要通过线上沟通、小程序专属空间及预约会谈等方式推进服务。',
+  '',
+  '二、服务费用与支付',
+  '1. 本协议约定服务费用总额为：人民币 {{合同金额}}。',
+  '2. 乙方应按双方约定完成费用支付，甲方在确认收款后按计划启动服务并建立专属服务档案。',
+  '',
+  '三、双方权利与义务',
+  '1. 甲方应秉持专业、审慎、尽责的原则按期提供咨询辅导，并对乙方提交的个人资料与商业信息严格保密。',
+  '2. 乙方应如实提供咨询所需的背景资料并积极配合阶段执行；未经甲方书面同意，不得将甲方提供的内部教材、方案文档转售或公开传播。',
+  '',
+  '四、协议变更、解除与争议解决',
+  '1. 本协议为双方线上签署的电子咨询协议，自乙方在微信小程序完成手写签名并确认提交之日起生效。',
+  '2. 咨询服务属于智力与时间投入类定制服务，如需调整服务周期或内容，双方应友好协商并留存书面/线上确认记录。',
+  '3. 因本协议引起的任何争议，双方应先友好协商解决；协商不成的，任何一方可依法向有管辖权的人民法院提起诉讼。'
+].join('\n');
+
+function renderNativeAgreementText(templateText, vars = {}) {
+  const base = String(templateText || '').trim() || DEFAULT_NATIVE_AGREEMENT_TEXT;
+  const amountNum = Number(vars.amount || 0);
+  const amountLabel = amountNum > 0 ? `¥${amountNum.toLocaleString('zh-CN')} 元` : '以实际订单约定为准';
+  return base
+    .replace(/\{\{\s*工作室名称\s*\}\}/g, String(vars.studioName || '咨询工作室'))
+    .replace(/\{\{\s*合同名称\s*\}\}/g, String(vars.flowName || '咨询服务协议'))
+    .replace(/\{\{\s*学员姓名\s*\}\}/g, String(vars.clientName || ''))
+    .replace(/\{\{\s*学员手机号\s*\}\}/g, String(vars.clientPhone || ''))
+    .replace(/\{\{\s*合同金额\s*\}\}/g, amountLabel)
+    .replace(/\{\{\s*签署日期\s*\}\}/g, String(vars.date || formatNow().slice(0, 10)));
+}
+
+function parseJpegSize(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    return { width: 794, height: 1123 };
+  }
+  let offset = 2;
+  while (offset + 9 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = buf[offset + 1];
+    offset += 2;
+    if (marker === 0xd8 || marker === 0x01) continue;
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (offset + 2 > buf.length) break;
+    const len = buf.readUInt16BE(offset);
+    if (len < 2 || offset + len > buf.length) break;
+    // SOF0 / SOF1 / SOF2
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      const height = buf.readUInt16BE(offset + 3);
+      const width = buf.readUInt16BE(offset + 5);
+      if (width > 0 && height > 0) return { width, height };
+      break;
+    }
+    offset += len;
+  }
+  return { width: 794, height: 1123 };
+}
+
+// 零依赖标准 PDF 1.4 生成器：将 1~N 张高清 A4 JPEG 页面直嵌为可下载/打印的原生 PDF
+function buildPdfFromJpegs(jpegBuffers) {
+  const pages = (Array.isArray(jpegBuffers) ? jpegBuffers : []).filter(b => Buffer.isBuffer(b) && b.length > 0);
+  if (pages.length === 0) throw new Error('缺少合同页面图像数据');
+
+  const chunks = [];
+  let cursor = 0;
+  const pushBuf = (b) => {
+    const buf = Buffer.isBuffer(b) ? b : Buffer.from(String(b), 'latin1');
+    chunks.push(buf);
+    cursor += buf.length;
+  };
+
+  // PDF Header + binary comment
+  pushBuf('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+
+  const offsets = [0]; // 1-indexed objects
+  const totalObjects = 2 + pages.length * 3; // 1:Catalog, 2:Pages, per-page: Page, Content, Image
+
+  const pageObjIds = [];
+  for (let i = 0; i < pages.length; i++) {
+    pageObjIds.push(3 + i * 3);
+  }
+
+  // Object 1: Catalog
+  offsets.push(cursor);
+  pushBuf('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+  // Object 2: Pages
+  offsets.push(cursor);
+  pushBuf(`2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>\nendobj\n`);
+
+  const A4_W = 595.28;
+  for (let i = 0; i < pages.length; i++) {
+    const jpg = pages[i];
+    const { width, height } = parseJpegSize(jpg);
+    const pageW = A4_W;
+    const pageH = Math.max(200, Math.round((A4_W * height / width) * 100) / 100);
+    const pageObjId = 3 + i * 3;
+    const contentObjId = pageObjId + 1;
+    const imgObjId = pageObjId + 2;
+    const imgName = `Im${i + 1}`;
+
+    // Page object
+    offsets.push(cursor);
+    pushBuf(
+      `${pageObjId} 0 obj\n` +
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
+      `/Resources << /XObject << /${imgName} ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\n` +
+      `endobj\n`
+    );
+
+    // Content stream
+    const streamStr = `q\n${pageW} 0 0 ${pageH} 0 0 cm\n/${imgName} Do\nQ\n`;
+    offsets.push(cursor);
+    pushBuf(
+      `${contentObjId} 0 obj\n<< /Length ${Buffer.byteLength(streamStr, 'latin1')} >>\nstream\n${streamStr}endstream\nendobj\n`
+    );
+
+    // Image XObject
+    offsets.push(cursor);
+    pushBuf(
+      `${imgObjId} 0 obj\n` +
+      `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`
+    );
+    pushBuf(jpg);
+    pushBuf('\nendstream\nendobj\n');
+  }
+
+  const xrefOffset = cursor;
+  pushBuf(`xref\n0 ${totalObjects + 1}\n`);
+  pushBuf('0000000000 65535 f \n');
+  for (let i = 1; i <= totalObjects; i++) {
+    pushBuf(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushBuf(`trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+  return Buffer.concat(chunks);
+}
+
+async function generateNativeContractQrDataUrl(contractId) {
+  try {
+    const cleanScene = String(contractId || '').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
+    if (!cleanScene) return { qrDataUrl: '', qrError: '无效合同编号' };
+    const result = await cloud.openapi.wxacode.getUnlimited({
+      scene: cleanScene,
+      page: 'pages/contract/sign',
+      checkPath: false,
+      width: 320,
+      isHyaline: false
+    });
+    const buf = result && result.buffer;
+    if (buf && Buffer.isBuffer(buf) && buf.length > 100) {
+      return { qrDataUrl: `data:image/png;base64,${buf.toString('base64')}`, qrError: '' };
+    }
+    return { qrDataUrl: '', qrError: '微信未返回有效小程序码' };
+  } catch (err) {
+    return { qrDataUrl: '', qrError: (err && err.message) || '当前环境暂不支持生成签署码' };
+  }
+}
+
+async function getTempUrlSafe(fileId) {
+  if (!fileId || !String(fileId).startsWith('cloud://')) return '';
+  try {
+    const res = await cloud.getTempFileURL({ fileList: [fileId] });
+    const first = res && Array.isArray(res.fileList) ? res.fileList[0] : null;
+    return String((first && first.tempFileURL) || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+async function handlePcManageContract(payload, auth) {
+  const gate = authorizeTenantAction(payload, auth);
+  if (!gate.ok) return gate;
+  const tenantId = gate.tenantId;
+  const tenant = await getDoc(COL_TENANTS, tenantId);
+  if (!tenant) return { ok: false, statusCode: 404, msg: '工作室不存在' };
+
+  const cfg = getEssRuntimeConfig();
+  const op = String((payload && payload.op) || 'list').trim();
+  const studioName = String(
+    (tenant.siteConfig && tenant.siteConfig.navTitle) ||
+    (tenant.brandConfig && tenant.brandConfig.navTitle) ||
+    tenant.studioName ||
+    '咨询工作室'
+  ).trim();
+  const studioEsignConfig = {
+    signProvider: (tenant.esignConfig && tenant.esignConfig.signProvider) || 'native',
+    defaultAgreementText: (tenant.esignConfig && tenant.esignConfig.defaultAgreementText) || DEFAULT_NATIVE_AGREEMENT_TEXT,
+    templateId: (tenant.esignConfig && tenant.esignConfig.templateId) || cfg.defaultTemplateId || '',
+    orgName: (tenant.esignConfig && tenant.esignConfig.orgName) || cfg.defaultOrgName || '',
+    notifySms: tenant.esignConfig ? tenant.esignConfig.notifySms !== false : true,
+    defaultPdfFileId: (tenant.esignConfig && tenant.esignConfig.defaultPdfFileId) || '',
+    defaultPdfName: (tenant.esignConfig && tenant.esignConfig.defaultPdfName) || ''
+  };
+
+  if (op === 'list' || op === 'config') {
+    const list = (await listWhereDocs(COL_CONTRACTS, { tenantId }))
+      .map(cleanDocId)
+      .filter(c => c.scope !== 'platform')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return {
+      ok: true,
+      contracts: list,
+      esignReady: cfg.ready,
+      esignEnv: cfg.env,
+      missingKeys: cfg.missingKeys,
+      mpAppId: cfg.mpAppId,
+      studioName,
+      defaultAgreementTemplate: DEFAULT_NATIVE_AGREEMENT_TEXT,
+      studioEsignConfig
+    };
+  }
+
+  if (op === 'saveConfig') {
+    const nextProvider = String((payload && payload.signProvider) || studioEsignConfig.signProvider || 'native').trim();
+    const nextCfg = {
+      signProvider: nextProvider === 'tencent' ? 'tencent' : 'native',
+      defaultAgreementText: String((payload && payload.defaultAgreementText) || '').trim().slice(0, 12000) || DEFAULT_NATIVE_AGREEMENT_TEXT,
+      templateId: String((payload && payload.templateId) || '').trim().slice(0, 80),
+      orgName: String((payload && payload.orgName) || '').trim().slice(0, 80),
+      notifySms: payload && payload.notifySms !== false,
+      defaultPdfFileId: String((payload && payload.defaultPdfFileId) || '').trim().slice(0, 260),
+      defaultPdfName: String((payload && payload.defaultPdfName) || '').trim().slice(0, 120),
+      updatedAt: formatNow()
+    };
+    tenant.esignConfig = nextCfg;
+    await setDoc(COL_TENANTS, tenantId, tenant);
+    return { ok: true, studioEsignConfig: nextCfg };
+  }
+
+  if (op === 'create') {
+    const flowName = String((payload && payload.flowName) || '').trim().slice(0, 80);
+    const clientName = String((payload && payload.clientName) || '').trim().slice(0, 40);
+    const clientPhone = String((payload && payload.clientPhone) || '').trim();
+    const projectId = String((payload && payload.projectId) || '').trim();
+    const orderId = String((payload && payload.orderId) || '').trim();
+    const amount = Math.max(0, Number((payload && payload.amount) || 0) || 0);
+    const provider = String((payload && payload.provider) || studioEsignConfig.signProvider || 'native').trim() === 'tencent'
+      ? 'tencent'
+      : 'native';
+
+    if (!flowName) return { ok: false, statusCode: 400, msg: '请填写合同名称' };
+    if (!clientName) return { ok: false, statusCode: 400, msg: '请填写签署学员姓名' };
+    if (!/^1\d{10}$/.test(clientPhone)) return { ok: false, statusCode: 400, msg: '请填写 11 位学员手机号' };
+
+    // 方案 1：零成本内置在线签署（小程序手写签名 + 自动生成 PDF 归档）
+    if (provider === 'native') {
+      const id = 'ct_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      const rawContent = String((payload && payload.agreementContent) || '').trim();
+      const agreementContent = renderNativeAgreementText(
+        rawContent || studioEsignConfig.defaultAgreementText,
+        { studioName, flowName, clientName, clientPhone, amount }
+      ).slice(0, 15000);
+      const record = {
+        id,
+        tenantId,
+        scope: 'studio',
+        studioName,
+        projectId,
+        orderId,
+        provider: 'native',
+        flowId: '',
+        flowName,
+        createMode: 'native_sign',
+        agreementContent,
+        clientName,
+        clientPhone,
+        amount,
+        status: 'pending',
+        signPath: `/pages/contract/sign?id=${id}`,
+        signatureFileId: '',
+        signedPdfFileId: '',
+        signedPdfUrl: '',
+        evidenceHash: '',
+        createdBy: auth.name || auth.username || '主理人',
+        createdAt: formatNow(),
+        updatedAt: formatNow()
+      };
+      await setDoc(COL_CONTRACTS, id, record);
+      return { ok: true, contract: record };
+    }
+
+    // 方案 2（可选升级）：腾讯电子签 API
+    const createMode = String((payload && payload.createMode) || 'template').trim(); // 'template' | 'pdf'
+    const templateId = String((payload && payload.templateId) || studioEsignConfig.templateId || '').trim();
+    const pdfFileId = String((payload && payload.pdfFileId) || studioEsignConfig.defaultPdfFileId || '').trim();
+    const pdfFileName = String((payload && payload.pdfFileName) || studioEsignConfig.defaultPdfName || '服务协议.pdf').trim();
+    const orgName = String((payload && payload.orgName) || studioEsignConfig.orgName || cfg.defaultOrgName).trim();
+    const notifySms = payload && payload.notifySms !== undefined ? !!payload.notifySms : studioEsignConfig.notifySms;
+
+    if (!cfg.ready) {
+      return {
+        ok: false,
+        statusCode: 400,
+        code: 'ESS_NOT_CONFIGURED',
+        msg: `尚未配置腾讯电子签云函数环境变量（缺少：${cfg.missingKeys.join('、')}），请先配置或改用「零成本小程序手写签」`
+      };
+    }
+
+    let flowId = '';
+    if (createMode === 'pdf') {
+      if (!pdfFileId) return { ok: false, statusCode: 400, msg: '请先上传 PDF 合同原文件' };
+      const dl = await cloud.downloadFile({ fileID: pdfFileId });
+      const pdfBuf = dl && dl.fileContent;
+      if (!pdfBuf || !Buffer.isBuffer(pdfBuf)) {
+        return { ok: false, statusCode: 400, msg: '读取云存储 PDF 合同文件失败，请重新上传' };
+      }
+      const uploadRes = await callTencentEssApi('UploadFiles', {
+        BusinessType: 'DOCUMENT',
+        Caller: { OperatorId: cfg.operatorUserId },
+        FileInfos: [{
+          FileName: pdfFileName.endsWith('.pdf') ? pdfFileName : `${pdfFileName}.pdf`,
+          FileBody: pdfBuf.toString('base64')
+        }]
+      }, { useFileHost: true });
+      const essFileId = uploadRes && Array.isArray(uploadRes.FileIds) ? uploadRes.FileIds[0] : '';
+      if (!essFileId) return { ok: false, statusCode: 500, msg: '腾讯电子签上传 PDF 未返回 FileId' };
+
+      const flowRes = await callTencentEssApi('CreateFlowByFiles', {
+        Operator: { UserId: cfg.operatorUserId },
+        FlowName: flowName,
+        FileIds: [essFileId],
+        Unordered: true,
+        Approvers: [
+          {
+            ApproverType: 1,
+            ApproverName: clientName,
+            ApproverMobile: clientPhone,
+            NotifyType: notifySms ? 'SMS' : 'NONE',
+            SignComponents: [{
+              ComponentType: 'SIGN_SIGNATURE',
+              FileIndex: 0,
+              ComponentPage: 1,
+              ComponentPosX: 120,
+              ComponentPosY: 660,
+              ComponentWidth: 120,
+              ComponentHeight: 45
+            }]
+          }
+        ]
+      });
+      flowId = String((flowRes && flowRes.FlowId) || '').trim();
+    } else {
+      if (!templateId) {
+        return { ok: false, statusCode: 400, msg: '请先填写腾讯电子签模板 ID，或切换为「上传 PDF 发起」' };
+      }
+      const flowRes = await callTencentEssApi('CreateFlow', {
+        Operator: { UserId: cfg.operatorUserId },
+        FlowName: flowName,
+        Unordered: true,
+        Approvers: [
+          {
+            ApproverType: 1,
+            ApproverName: clientName,
+            ApproverMobile: clientPhone,
+            NotifyType: notifySms ? 'SMS' : 'NONE'
+          }
+        ]
+      });
+      flowId = String((flowRes && flowRes.FlowId) || '').trim();
+      if (!flowId) return { ok: false, statusCode: 500, msg: '腾讯电子签创建签署流程未返回 FlowId' };
+
+      await callTencentEssApi('CreateDocument', {
+        Operator: { UserId: cfg.operatorUserId },
+        FlowId: flowId,
+        TemplateId: templateId,
+        FileNames: [flowName]
+      });
+      await callTencentEssApi('StartFlow', {
+        Operator: { UserId: cfg.operatorUserId },
+        FlowId: flowId
+      });
+    }
+
+    if (!flowId) return { ok: false, statusCode: 500, msg: '腾讯电子签未返回合同 FlowId' };
+
+    const urls = await fetchEssSignUrls(flowId, clientName, clientPhone);
+    const id = 'ct_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const record = {
+      id,
+      tenantId,
+      studioName,
+      projectId,
+      orderId,
+      provider: 'tencent',
+      flowId,
+      flowName,
+      createMode,
+      templateId: createMode === 'template' ? templateId : '',
+      pdfFileId: createMode === 'pdf' ? pdfFileId : '',
+      pdfFileName: createMode === 'pdf' ? pdfFileName : '',
+      orgName,
+      clientName,
+      clientPhone,
+      amount,
+      notifySms,
+      status: 'pending',
+      essStatus: 'INIT',
+      esignEnv: cfg.env,
+      mpAppId: urls.mpAppId,
+      signPath: urls.mpPath,
+      signH5Url: urls.h5Url,
+      signedPdfUrl: '',
+      createdBy: auth.name || auth.username || '主理人',
+      createdAt: formatNow(),
+      updatedAt: formatNow()
+    };
+    await setDoc(COL_CONTRACTS, id, record);
+    return { ok: true, contract: record };
+  }
+
+  if (op === 'sync') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const all = (await listWhereDocs(COL_CONTRACTS, { tenantId })).map(cleanDocId);
+    const targets = contractId
+      ? all.filter(c => c.id === contractId && c.flowId && c.provider !== 'native')
+      : all.filter(c => c.flowId && c.provider !== 'native' && c.status === 'pending').slice(0, 20);
+    if (targets.length === 0) {
+      all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return { ok: true, syncedCount: 0, contracts: all };
+    }
+    if (!cfg.ready) return { ok: false, statusCode: 400, msg: `尚未配置腾讯电子签环境变量（缺少：${cfg.missingKeys.join('、')}）` };
+
+    const flowIds = targets.map(c => c.flowId);
+    const briefRes = await callTencentEssApi('DescribeFlowBriefs', {
+      Operator: { UserId: cfg.operatorUserId },
+      FlowIds: flowIds
+    });
+    const briefs = (briefRes && Array.isArray(briefRes.FlowBriefs)) ? briefRes.FlowBriefs : [];
+    const briefMap = new Map(briefs.map(b => [b.FlowId, b]));
+    let syncedCount = 0;
+
+    for (const c of targets) {
+      const b = briefMap.get(c.flowId);
+      if (!b) continue;
+      const mapped = mapEssFlowStatus(b.FlowStatus);
+      const next = {
+        ...c,
+        status: mapped,
+        essStatus: String(b.FlowStatus || c.essStatus || ''),
+        statusMessage: String(b.FlowMessage || ''),
+        updatedAt: formatNow()
+      };
+      if (mapped === 'signed' && !next.signedAt) next.signedAt = formatNow();
+      await setDoc(COL_CONTRACTS, c.id, next);
+      syncedCount += 1;
+    }
+
+    const refreshed = (await listWhereDocs(COL_CONTRACTS, { tenantId }))
+      .map(cleanDocId)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return { ok: true, syncedCount, contracts: refreshed };
+  }
+
+  if (op === 'getSignUrl') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc || doc.tenantId !== tenantId) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    const clean = cleanDocId(doc);
+    if (clean.provider === 'native' || !clean.flowId) {
+      const qr = await generateNativeContractQrDataUrl(clean.id);
+      return {
+        ok: true,
+        contract: {
+          ...clean,
+          signPath: clean.signPath || `/pages/contract/sign?id=${clean.id}`
+        },
+        qrDataUrl: qr.qrDataUrl,
+        qrError: qr.qrError
+      };
+    }
+    if (!cfg.ready) return { ok: true, contract: clean };
+    const urls = await fetchEssSignUrls(clean.flowId, clean.clientName, clean.clientPhone);
+    const next = {
+      ...clean,
+      mpAppId: urls.mpAppId,
+      signPath: urls.mpPath || clean.signPath || '',
+      signH5Url: urls.h5Url || clean.signH5Url || '',
+      updatedAt: formatNow()
+    };
+    await setDoc(COL_CONTRACTS, contractId, next);
+    return { ok: true, contract: next };
+  }
+
+  if (op === 'download') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc || doc.tenantId !== tenantId) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    const clean = cleanDocId(doc);
+
+    if (clean.provider === 'native' || (!clean.flowId && clean.signedPdfFileId)) {
+      if (!clean.signedPdfFileId) {
+        return { ok: false, statusCode: 400, msg: '该协议尚未完成签署归档，暂无法下载 PDF' };
+      }
+      const downloadUrl = await getTempUrlSafe(clean.signedPdfFileId);
+      const signatureUrl = await getTempUrlSafe(clean.signatureFileId);
+      if (!downloadUrl) return { ok: false, statusCode: 500, msg: '获取云存储 PDF 下载链接失败，请稍后重试' };
+      return { ok: true, downloadUrl, signatureUrl, contract: clean };
+    }
+
+    if (!cfg.ready) return { ok: false, statusCode: 400, msg: `尚未配置腾讯电子签环境变量（缺少：${cfg.missingKeys.join('、')}）` };
+    if (!clean.flowId) return { ok: false, statusCode: 400, msg: '该合同缺少腾讯电子签 FlowId' };
+
+    const urlRes = await callTencentEssApi('DescribeFileUrls', {
+      Operator: { UserId: cfg.operatorUserId },
+      BusinessType: 'FLOW',
+      BusinessIds: [clean.flowId]
+    });
+    const first = urlRes && Array.isArray(urlRes.FileUrls) ? urlRes.FileUrls[0] : null;
+    const downloadUrl = String((first && first.Url) || '').trim();
+    if (!downloadUrl) return { ok: false, statusCode: 400, msg: '暂未获取到合同下载链接，请确认合同已完成签署' };
+
+    const next = { ...clean, signedPdfUrl: downloadUrl, updatedAt: formatNow() };
+    await setDoc(COL_CONTRACTS, contractId, next);
+    return { ok: true, downloadUrl, contract: next };
+  }
+
+  if (op === 'cancel') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const reason = String((payload && payload.reason) || '工作室主动撤销合同').trim().slice(0, 80);
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc || doc.tenantId !== tenantId) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    if (doc.provider !== 'native' && cfg.ready && doc.flowId && doc.status === 'pending') {
+      await callTencentEssApi('CancelFlow', {
+        Operator: { UserId: cfg.operatorUserId },
+        FlowId: doc.flowId,
+        CancelMessage: reason
+      }).catch(() => {});
+    }
+    const next = { ...cleanDocId(doc), status: 'cancelled', essStatus: 'CANCEL', cancelReason: reason, updatedAt: formatNow() };
+    await setDoc(COL_CONTRACTS, contractId, next);
+    return { ok: true, contract: next };
+  }
+
+  return { ok: false, statusCode: 400, msg: `不支持的合同操作: ${op}` };
+}
+
+async function handleEssWebhookCallback(payload) {
+  const cfg = getEssRuntimeConfig();
+  if (cfg.callbackToken) {
+    const incomingToken = String((payload && (payload.token || payload.CallbackToken)) || '').trim();
+    if (incomingToken && !safeEqualString(incomingToken, cfg.callbackToken)) {
+      return { ok: false, msg: '回调校验失败' };
+    }
+  }
+  const msgData = (payload && payload.MsgData) || payload || {};
+  const flowId = String(msgData.FlowId || '').trim();
+  const flowStatus = String(msgData.FlowStatus || '').trim();
+  if (!flowId) return { ok: true, ignored: true };
+
+  const matched = await listWhereDocs(COL_CONTRACTS, { flowId });
+  for (const raw of matched) {
+    const c = cleanDocId(raw);
+    const mapped = mapEssFlowStatus(flowStatus);
+    const next = {
+      ...c,
+      status: mapped,
+      essStatus: flowStatus || c.essStatus || '',
+      updatedAt: formatNow()
+    };
+    if (mapped === 'signed' && !next.signedAt) next.signedAt = formatNow();
+    await setDoc(COL_CONTRACTS, c.id, next);
+  }
+  return { ok: true, updated: matched.length };
+}
+
+async function handleMpListMyContracts(payload, openid) {
+  const mpAuth = await getMpAuth(openid);
+  const role = (mpAuth && mpAuth.role) || 'guest';
+  const tenantId = String((payload && payload.tenantId) || (mpAuth && mpAuth.tenantId) || '').trim();
+  const phone = String((payload && payload.phone) || (mpAuth && mpAuth.clientPhone) || '').trim();
+  if (!tenantId && !phone) return { ok: true, contracts: [] };
+
+  let list = [];
+  if (role === 'owner' || role === 'admin' || role === 'mentor' || role === 'platform') {
+    // 导师/主理人角色：只查看平台总控发给本工作室/本人的合作协议（scope === 'platform'），与学员合同严格隔离
+    const allPlatform = (await listWhereDocs(COL_CONTRACTS, { scope: 'platform' })).map(cleanDocId);
+    list = allPlatform.filter(c => (tenantId && c.tenantId === tenantId) || (phone && c.clientPhone === phone));
+  } else {
+    // 学员角色：只查看所属工作室发给自己的咨询服务协议（scope !== 'platform'），不显示平台合同
+    const filter = tenantId ? { tenantId } : { clientPhone: phone };
+    list = (await listWhereDocs(COL_CONTRACTS, filter))
+      .map(cleanDocId)
+      .filter(c => c.scope !== 'platform');
+    list = phone ? list.filter(c => c.clientPhone === phone) : [];
+  }
+  const cfg = getEssRuntimeConfig();
+  list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return {
+    ok: true,
+    contracts: list.map(c => ({
+      id: c.id,
+      scope: c.scope || 'studio',
+      provider: c.provider || (c.flowId ? 'tencent' : 'native'),
+      flowName: c.flowName,
+      clientName: c.clientName,
+      amount: c.amount || 0,
+      status: c.status || 'pending',
+      mpAppId: c.mpAppId || cfg.mpAppId,
+      signPath: c.signPath || (c.provider === 'native' ? `/pages/contract/sign?id=${c.id}` : ''),
+      signH5Url: c.signH5Url || '',
+      signedPdfFileId: c.signedPdfFileId || '',
+      evidenceHash: c.evidenceHash || '',
+      createdAt: c.createdAt || '',
+      signedAt: c.signedAt || ''
+    }))
+  };
+}
+
+async function handleMpGetContractDetail(payload, openid) {
+  const contractId = String((payload && (payload.contractId || payload.id)) || '').trim();
+  if (!contractId) return { ok: false, msg: '缺少协议编号' };
+  const raw = await getDoc(COL_CONTRACTS, contractId);
+  if (!raw) return { ok: false, msg: '协议记录不存在或已被删除' };
+  const c = cleanDocId(raw);
+  const signedPdfUrl = c.signedPdfFileId ? await getTempUrlSafe(c.signedPdfFileId) : (c.signedPdfUrl || '');
+  const signatureUrl = c.signatureFileId ? await getTempUrlSafe(c.signatureFileId) : '';
+  return {
+    ok: true,
+    contract: {
+      id: c.id,
+      tenantId: c.tenantId,
+      studioName: c.studioName || '咨询工作室',
+      provider: c.provider || (c.flowId ? 'tencent' : 'native'),
+      flowName: c.flowName || '咨询服务协议',
+      agreementContent: c.agreementContent || DEFAULT_NATIVE_AGREEMENT_TEXT,
+      clientName: c.clientName || '',
+      clientPhone: c.clientPhone || '',
+      amount: c.amount || 0,
+      scope: c.scope || 'studio',
+      orgName: c.scope === 'platform' ? (c.orgName || '北京果石教育科技有限公司') : '',
+      status: c.status || 'pending',
+      createdAt: c.createdAt || '',
+      signedAt: c.signedAt || '',
+      signedPdfFileId: c.signedPdfFileId || '',
+      signedPdfUrl,
+      signatureFileId: c.signatureFileId || '',
+      signatureUrl,
+      evidenceHash: c.evidenceHash || ''
+    }
+  };
+}
+
+const DEFAULT_PLATFORM_ORG_NAME = '北京果石教育科技有限公司';
+const DEFAULT_PLATFORM_AGREEMENT_TEXT = [
+  '甲方（平台签约主体）：{{签约主体}}',
+  '乙方（入驻合作方/签约人）：{{学员姓名}}（联系电话：{{学员手机号}}）',
+  '',
+  '甲乙双方本着平等互利、诚实信用的原则，就乙方入驻「果石空间」SaaS 咨询服务平台开展合作事宜，达成如下协议：',
+  '',
+  '一、合作内容与平台服务',
+  '1. 甲方为乙方提供「{{合同名称}}」对应的果石空间 SaaS 工作台、专属小程序展示主页、获客工具、学员交付管理及在线协议归档等技术支持服务。',
+  '2. 乙方可依托平台独立开展合法合规的专业咨询、辅导与知识服务业务，并对自身对外发布的宣传内容与服务质量承担主体责任。',
+  '',
+  '二、服务费用与结算',
+  '1. 本协议约定平台服务/合作费用为：人民币 {{合同金额}}。',
+  '2. 乙方按约定完成支付后，甲方为其开通或续期对应档位的平台服务权益。',
+  '',
+  '三、知识产权与保密义务',
+  '1. 甲方拥有果石空间平台软件系统及商标的完整知识产权；乙方保留其自有课程、案例与咨询资料的知识产权。',
+  '2. 双方应对合作过程中获知的商业机密、客户数据及费率方案严格保密。',
+  '',
+  '四、协议生效与争议解决',
+  '1. 本协议自乙方在微信小程序完成手写签名并确认提交之日起生效，双方均认可自动生成的 PDF 电子归档文本的效力。',
+  '2. 因本协议引起的任何争议，双方应先友好协商解决；协商不成的，可依法向甲方所在地有管辖权的人民法院提起诉讼。'
+].join('\n');
+
+function renderPlatformAgreementText(templateText, vars = {}) {
+  const base = String(templateText || '').trim() || DEFAULT_PLATFORM_AGREEMENT_TEXT;
+  const orgName = String(vars.orgName || DEFAULT_PLATFORM_ORG_NAME).trim() || DEFAULT_PLATFORM_ORG_NAME;
+  const amountNum = Number(vars.amount || 0);
+  const amountLabel = amountNum > 0 ? `¥${amountNum.toLocaleString('zh-CN')} 元` : '以实际开通方案约定为准';
+  return base
+    .replace(/\{\{\s*签约主体\s*\}\}/g, orgName)
+    .replace(/\{\{\s*工作室名称\s*\}\}/g, orgName)
+    .replace(/\{\{\s*合同名称\s*\}\}/g, String(vars.flowName || '果石空间平台合作协议'))
+    .replace(/\{\{\s*学员姓名\s*\}\}/g, String(vars.clientName || ''))
+    .replace(/\{\{\s*签约人姓名\s*\}\}/g, String(vars.clientName || ''))
+    .replace(/\{\{\s*学员手机号\s*\}\}/g, String(vars.clientPhone || ''))
+    .replace(/\{\{\s*合同金额\s*\}\}/g, amountLabel)
+    .replace(/\{\{\s*签署日期\s*\}\}/g, String(vars.date || formatNow().slice(0, 10)));
+}
+
+async function getPlatformContractConfig() {
+  const doc = await getDoc(COL_BILLING_CFG, 'platform_contracts_cfg');
+  const cfg = getEssRuntimeConfig();
+  return {
+    orgName: (doc && doc.orgName) || DEFAULT_PLATFORM_ORG_NAME,
+    signProvider: (doc && doc.signProvider) || 'native',
+    defaultAgreementText: (doc && doc.defaultAgreementText) || DEFAULT_PLATFORM_AGREEMENT_TEXT,
+    templateId: (doc && doc.templateId) || cfg.defaultTemplateId || '',
+    notifySms: doc ? doc.notifySms !== false : true,
+    updatedAt: (doc && doc.updatedAt) || ''
+  };
+}
+
+async function handlePcPlatformContracts(payload, auth) {
+  if (!auth || auth.role !== 'platform') {
+    return { ok: false, statusCode: 403, msg: '仅平台总控管理员可访问平台电子合同' };
+  }
+  const op = String((payload && payload.op) || 'list').trim();
+  const cfg = getEssRuntimeConfig();
+  const platformCfg = await getPlatformContractConfig();
+
+  if (op === 'list' || op === 'config') {
+    const [platformContractsRaw, allTenantsRaw] = await Promise.all([
+      listWhereDocs(COL_CONTRACTS, { scope: 'platform' }),
+      listAllDocs(COL_TENANTS)
+    ]);
+    const tenantMap = new Map();
+    for (const rawT of allTenantsRaw) {
+      const t = cleanDocId(rawT);
+      const tid = t.tenantId || t.id;
+      const sName = String((t.siteConfig && t.siteConfig.navTitle) || (t.brandConfig && t.brandConfig.navTitle) || t.studioName || tid).trim();
+      tenantMap.set(tid, { tenantId: tid, studioName: sName, ownerName: t.ownerName || '', ownerPhone: t.ownerPhone || '' });
+    }
+    const list = platformContractsRaw
+      .map(cleanDocId)
+      .filter(c => c.scope === 'platform')
+      .map(c => {
+        const tInfo = tenantMap.get(c.tenantId);
+        return {
+          ...c,
+          scope: 'platform',
+          targetStudioName: (tInfo && tInfo.studioName) || (c.tenantId && c.tenantId !== 'platform_hq' ? c.tenantId : '未关联工作室')
+        };
+      })
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return {
+      ok: true,
+      contracts: list,
+      tenants: Array.from(tenantMap.values()),
+      platformContractConfig: platformCfg,
+      esignReady: cfg.ready,
+      esignEnv: cfg.env,
+      missingKeys: cfg.missingKeys
+    };
+  }
+
+  if (op === 'saveConfig') {
+    const nextCfg = {
+      orgName: String((payload && payload.orgName) || DEFAULT_PLATFORM_ORG_NAME).trim().slice(0, 80) || DEFAULT_PLATFORM_ORG_NAME,
+      signProvider: String((payload && payload.signProvider) || 'native').trim() === 'tencent' ? 'tencent' : 'native',
+      defaultAgreementText: String((payload && payload.defaultAgreementText) || '').trim().slice(0, 12000) || DEFAULT_PLATFORM_AGREEMENT_TEXT,
+      templateId: String((payload && payload.templateId) || '').trim().slice(0, 80),
+      notifySms: payload && payload.notifySms !== false,
+      updatedAt: formatNow()
+    };
+    await setDoc(COL_BILLING_CFG, 'platform_contracts_cfg', nextCfg);
+    return { ok: true, platformContractConfig: nextCfg };
+  }
+
+  if (op === 'create') {
+    const flowName = String((payload && payload.flowName) || '').trim().slice(0, 80);
+    const clientName = String((payload && payload.clientName) || '').trim().slice(0, 40);
+    const clientPhone = String((payload && payload.clientPhone) || '').trim();
+    const targetTenantId = String((payload && payload.targetTenantId) || '').trim();
+    const amount = Math.max(0, Number((payload && payload.amount) || 0) || 0);
+    const orgName = String((payload && payload.orgName) || platformCfg.orgName || DEFAULT_PLATFORM_ORG_NAME).trim() || DEFAULT_PLATFORM_ORG_NAME;
+    const provider = String((payload && payload.provider) || platformCfg.signProvider || 'native').trim() === 'tencent' ? 'tencent' : 'native';
+
+    if (!flowName) return { ok: false, statusCode: 400, msg: '请填写合同名称' };
+    if (!clientName) return { ok: false, statusCode: 400, msg: '请填写签约人姓名' };
+    if (!/^1\d{10}$/.test(clientPhone)) return { ok: false, statusCode: 400, msg: '请填写 11 位签约人手机号' };
+
+    if (provider === 'native') {
+      const id = 'ctp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      const rawContent = String((payload && payload.agreementContent) || '').trim();
+      const agreementContent = renderPlatformAgreementText(
+        rawContent || platformCfg.defaultAgreementText,
+        { orgName, flowName, clientName, clientPhone, amount }
+      ).slice(0, 15000);
+      const record = {
+        id,
+        tenantId: targetTenantId || 'platform_hq',
+        scope: 'platform',
+        orgName,
+        studioName: orgName,
+        provider: 'native',
+        flowId: '',
+        flowName,
+        createMode: 'native_sign',
+        agreementContent,
+        clientName,
+        clientPhone,
+        amount,
+        status: 'pending',
+        signPath: `/pages/contract/sign?id=${id}`,
+        signatureFileId: '',
+        signedPdfFileId: '',
+        signedPdfUrl: '',
+        evidenceHash: '',
+        createdBy: auth.name || auth.username || '总控管理员',
+        createdAt: formatNow(),
+        updatedAt: formatNow()
+      };
+      await setDoc(COL_CONTRACTS, id, record);
+      return { ok: true, contract: record };
+    }
+
+    // 腾讯电子签模式
+    if (!cfg.ready) {
+      return { ok: false, statusCode: 400, msg: `尚未配置腾讯电子签环境变量（缺少：${cfg.missingKeys.join('、')}），请改用小程序手写签或先配置密钥` };
+    }
+    const templateId = String((payload && payload.templateId) || platformCfg.templateId || '').trim();
+    if (!templateId) return { ok: false, statusCode: 400, msg: '请先填写腾讯电子签模板 ID' };
+    const notifySms = payload && payload.notifySms !== undefined ? !!payload.notifySms : platformCfg.notifySms;
+    const flowRes = await callTencentEssApi('CreateFlow', {
+      Operator: { UserId: cfg.operatorUserId },
+      FlowName: flowName,
+      Unordered: true,
+      Approvers: [{ ApproverType: 1, ApproverName: clientName, ApproverMobile: clientPhone, NotifyType: notifySms ? 'SMS' : 'NONE' }]
+    });
+    const flowId = String((flowRes && flowRes.FlowId) || '').trim();
+    if (!flowId) return { ok: false, statusCode: 500, msg: '腾讯电子签创建流程未返回 FlowId' };
+    await callTencentEssApi('CreateDocument', { Operator: { UserId: cfg.operatorUserId }, FlowId: flowId, TemplateId: templateId, FileNames: [flowName] });
+    await callTencentEssApi('StartFlow', { Operator: { UserId: cfg.operatorUserId }, FlowId: flowId });
+    const urls = await fetchEssSignUrls(flowId, clientName, clientPhone);
+    const id = 'ctp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const record = {
+      id,
+      tenantId: targetTenantId || 'platform_hq',
+      scope: 'platform',
+      orgName,
+      studioName: orgName,
+      provider: 'tencent',
+      flowId,
+      flowName,
+      createMode: 'template',
+      templateId,
+      clientName,
+      clientPhone,
+      amount,
+      notifySms,
+      status: 'pending',
+      essStatus: 'INIT',
+      esignEnv: cfg.env,
+      mpAppId: urls.mpAppId,
+      signPath: urls.mpPath,
+      signH5Url: urls.h5Url,
+      signedPdfUrl: '',
+      createdBy: auth.name || auth.username || '总控管理员',
+      createdAt: formatNow(),
+      updatedAt: formatNow()
+    };
+    await setDoc(COL_CONTRACTS, id, record);
+    return { ok: true, contract: record };
+  }
+
+  if (op === 'getSignUrl') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    const clean = cleanDocId(doc);
+    if (clean.provider === 'native' || !clean.flowId) {
+      const qr = await generateNativeContractQrDataUrl(clean.id);
+      return { ok: true, contract: { ...clean, signPath: clean.signPath || `/pages/contract/sign?id=${clean.id}` }, qrDataUrl: qr.qrDataUrl, qrError: qr.qrError };
+    }
+    if (!cfg.ready) return { ok: true, contract: clean };
+    const urls = await fetchEssSignUrls(clean.flowId, clean.clientName, clean.clientPhone);
+    const next = { ...clean, mpAppId: urls.mpAppId, signPath: urls.mpPath || clean.signPath || '', signH5Url: urls.h5Url || clean.signH5Url || '', updatedAt: formatNow() };
+    await setDoc(COL_CONTRACTS, contractId, next);
+    return { ok: true, contract: next };
+  }
+
+  if (op === 'download') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    const clean = cleanDocId(doc);
+    if (clean.provider === 'native' || (!clean.flowId && clean.signedPdfFileId)) {
+      if (!clean.signedPdfFileId) return { ok: false, statusCode: 400, msg: '该合同尚未完成签署归档' };
+      const downloadUrl = await getTempUrlSafe(clean.signedPdfFileId);
+      const signatureUrl = await getTempUrlSafe(clean.signatureFileId);
+      if (!downloadUrl) return { ok: false, statusCode: 500, msg: '获取 PDF 下载链接失败' };
+      return { ok: true, downloadUrl, signatureUrl, contract: clean };
+    }
+    if (!cfg.ready || !clean.flowId) return { ok: false, statusCode: 400, msg: '无法下载该合同 PDF' };
+    const urlRes = await callTencentEssApi('DescribeFileUrls', { Operator: { UserId: cfg.operatorUserId }, BusinessType: 'FLOW', BusinessIds: [clean.flowId] });
+    const first = urlRes && Array.isArray(urlRes.FileUrls) ? urlRes.FileUrls[0] : null;
+    const downloadUrl = String((first && first.Url) || '').trim();
+    if (!downloadUrl) return { ok: false, statusCode: 400, msg: '暂未获取到合同下载链接' };
+    return { ok: true, downloadUrl, contract: clean };
+  }
+
+  if (op === 'cancel') {
+    const contractId = String((payload && payload.contractId) || '').trim();
+    const reason = String((payload && payload.reason) || '平台总控主动撤销合同').trim().slice(0, 80);
+    const doc = await getDoc(COL_CONTRACTS, contractId);
+    if (!doc) return { ok: false, statusCode: 404, msg: '合同记录不存在' };
+    if (doc.provider !== 'native' && cfg.ready && doc.flowId && doc.status === 'pending') {
+      await callTencentEssApi('CancelFlow', { Operator: { UserId: cfg.operatorUserId }, FlowId: doc.flowId, CancelMessage: reason }).catch(() => {});
+    }
+    const next = { ...cleanDocId(doc), status: 'cancelled', essStatus: 'CANCEL', cancelReason: reason, updatedAt: formatNow() };
+    await setDoc(COL_CONTRACTS, contractId, next);
+    return { ok: true, contract: next };
+  }
+
+  return { ok: false, statusCode: 400, msg: `不支持的平台合同操作: ${op}` };
+}
+
+async function handleMpSignNativeContract(payload, openid) {
+  const contractId = String((payload && (payload.contractId || payload.id)) || '').trim();
+  const signatureFileId = String((payload && payload.signatureFileId) || '').trim();
+  const pageFileIds = Array.isArray(payload && payload.pageFileIds)
+    ? payload.pageFileIds.map(s => String(s || '').trim()).filter(Boolean).slice(0, 12)
+    : [];
+  const agreed = !!(payload && payload.agreed);
+
+  if (!contractId) return { ok: false, msg: '缺少协议编号' };
+  if (!agreed) return { ok: false, msg: '请先勾选同意协议条款' };
+  if (!signatureFileId) return { ok: false, msg: '请先完成手写签名' };
+  if (pageFileIds.length === 0) return { ok: false, msg: '缺少合同渲染页面，请重试' };
+
+  const raw = await getDoc(COL_CONTRACTS, contractId);
+  if (!raw) return { ok: false, msg: '协议记录不存在' };
+  const c = cleanDocId(raw);
+  if (c.status === 'signed') return { ok: false, msg: '该协议已完成签署，请勿重复提交' };
+  if (c.status === 'cancelled') return { ok: false, msg: '该协议已被导师作废，无法签署' };
+
+  const jpegBuffers = [];
+  for (const fid of pageFileIds) {
+    const dl = await cloud.downloadFile({ fileID: fid });
+    if (dl && Buffer.isBuffer(dl.fileContent) && dl.fileContent.length > 0) {
+      jpegBuffers.push(dl.fileContent);
+    }
+  }
+  if (jpegBuffers.length === 0) {
+    return { ok: false, msg: '读取协议页面图像失败，请重试' };
+  }
+
+  const pdfBuffer = buildPdfFromJpegs(jpegBuffers);
+  const evidenceHash = crypto.createHash('sha256').update(pdfBuffer).digest('hex');
+  const cloudPath = `contracts/${c.tenantId || 'default'}/${c.id}_signed.pdf`;
+  const upRes = await cloud.uploadFile({
+    cloudPath,
+    fileContent: pdfBuffer
+  });
+  const signedPdfFileId = String((upRes && upRes.fileID) || '').trim();
+  if (!signedPdfFileId) return { ok: false, msg: '保存 PDF 归档文件失败，请稍后重试' };
+
+  const signedAt = formatNow();
+  const next = {
+    ...c,
+    provider: 'native',
+    status: 'signed',
+    signatureFileId,
+    signedPdfFileId,
+    evidenceHash,
+    signerOpenId: openid || '',
+    signerName: String((payload && payload.signerName) || c.clientName || '').trim().slice(0, 40),
+    signerPhone: String((payload && payload.signerPhone) || c.clientPhone || '').trim().slice(0, 20),
+    signedAt,
+    updatedAt: signedAt
+  };
+  await setDoc(COL_CONTRACTS, c.id, next);
+
+  const signedPdfUrl = await getTempUrlSafe(signedPdfFileId);
+  const signatureUrl = await getTempUrlSafe(signatureFileId);
+
+  return {
+    ok: true,
+    contract: {
+      ...next,
+      signedPdfUrl,
+      signatureUrl
+    }
+  };
+}
+
 exports.main = async (event, context) => {
   const { isHttp, method, payload } = parseIncomingEvent(event);
 
@@ -6273,7 +7426,16 @@ exports.main = async (event, context) => {
       if (action === 'mpQrLoginInspect') return await handleMpQrLoginInspect(payload, openid);
       if (action === 'mpQrLoginConfirm') return await handleMpQrLoginConfirm(payload, openid);
       if (action === 'mpQrLoginCancel') return await handleMpQrLoginCancel(payload, openid);
+      if (action === 'mpListMyContracts') return await handleMpListMyContracts(payload, openid);
+      if (action === 'mpGetContractDetail') return await handleMpGetContractDetail(payload, openid);
+      if (action === 'mpSignNativeContract') return await handleMpSignNativeContract(payload, openid);
       return { ok: false, msg: `未知 mp action: ${action}` };
+    }
+
+    // 腾讯电子签 Webhook 回调（支持 ?action=essCallback 或原生 MsgData 推送）
+    if (action === 'essCallback' || (isHttp && !action && payload && (payload.MsgType || payload.MsgData))) {
+      const res = await handleEssWebhookCallback(payload);
+      return wrapResponse(isHttp, res, 200);
     }
 
     // PC 端公开接口
@@ -6392,6 +7554,8 @@ exports.main = async (event, context) => {
         else if (action === 'pcReviewHomework') res = await handlePcReviewHomework(payload, auth);
         else if (action === 'pcListLeadSubmissions') res = await handlePcListLeadSubmissions(payload, auth);
         else if (action === 'pcManageLibrary') res = await handlePcManageLibrary(payload, auth);
+        else if (action === 'pcManageContract') res = await handlePcManageContract(payload, auth);
+        else if (action === 'pcPlatformContracts') res = await handlePcPlatformContracts(payload, auth);
         else res = { ok: false, statusCode: 400, msg: `未知 PC action: ${action}` };
       } catch (innerErr) {
         await recordApiError({

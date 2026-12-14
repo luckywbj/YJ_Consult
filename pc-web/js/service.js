@@ -4016,14 +4016,519 @@
     });
   }
 
+  // ============================================================
+  // ✍️ 电子合同（腾讯电子签官方直连：模板发起 / PDF 发起 / 状态同步 / 下载归档）
+  // ============================================================
+  async function renderContractsView(container, ctx) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal, copyText } = ctx;
+    const tid = ctx.getActiveTenantId();
+    container.innerHTML = `<div class="card" style="padding:36px;text-align:center;color:#8c8176;">正在加载腾讯电子签合同列表...</div>`;
+
+    let data = null;
+    try {
+      data = await API.manageContract(tid, 'list');
+    } catch (err) {
+      container.innerHTML = `<div class="card" style="padding:28px;color:#b83227;">加载电子合同失败：${escapeHtml((err && err.message) || '请稍后重试')}</div>`;
+      return;
+    }
+    if (state.view !== 'svc_contracts') return;
+
+    const contracts = (data && Array.isArray(data.contracts)) ? data.contracts : [];
+    const esignReady = !!(data && data.esignReady);
+    const esignEnv = (data && data.esignEnv) || 'prod';
+    const missingKeys = (data && Array.isArray(data.missingKeys)) ? data.missingKeys : [];
+    const studioCfg = (data && data.studioEsignConfig) || {};
+
+    const totalCount = contracts.length;
+    const pendingCount = contracts.filter(c => c.status === 'pending').length;
+    const signedCount = contracts.filter(c => c.status === 'signed').length;
+    const closedCount = contracts.filter(c => ['rejected', 'expired', 'cancelled'].includes(c.status)).length;
+
+    const statusBadge = (st) => {
+      if (st === 'signed') return '<span class="pill" style="background:#eef7ed;color:#2e6b29;border:1px solid #c9dec2;">✓ 已签署完成</span>';
+      if (st === 'pending') return '<span class="pill" style="background:#fff6e5;color:#9a5d10;border:1px solid #eed2a0;">⏳ 待学员签署</span>';
+      if (st === 'rejected') return '<span class="pill" style="background:#fdeeed;color:#b83227;border:1px solid #f0b9b4;">✕ 已拒签</span>';
+      if (st === 'expired') return '<span class="pill" style="background:#f3f1ee;color:#7a7066;border:1px solid #ded7ce;">已过期</span>';
+      if (st === 'cancelled') return '<span class="pill" style="background:#f3f1ee;color:#7a7066;border:1px solid #ded7ce;">已作废</span>';
+      return '<span class="pill">处理中</span>';
+    };
+
+    const signProvider = (studioCfg && studioCfg.signProvider) || 'native';
+    const isNativeDefault = signProvider !== 'tencent';
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:16px;padding:16px 20px;background:${isNativeDefault || esignReady ? '#f5faf4' : '#fff9ef'};border:1px solid ${isNativeDefault || esignReady ? '#cfe2cb' : '#eed5ab'};">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:${isNativeDefault || esignReady ? '#255a21' : '#8a5210'};">
+              ${isNativeDefault
+                ? '✅ 已启用内置在线签署（零费用 · 小程序手写签名 + 自动生成 PDF 归档）'
+                : (esignReady
+                  ? `✅ 已对接腾讯电子签（${esignEnv === 'test' ? '联调测试环境' : '正式生产环境'}）`
+                  : '⚠️ 腾讯电子签密钥待配置（可在「协议模板与模式」中切回零成本内置签署）')}
+            </div>
+            <div style="font-size:12.5px;color:#6b625a;margin-top:4px;line-height:1.6;">
+              ${isNativeDefault
+                ? '学员在小程序「我的 → 我的电子合同」或扫码即可手写签名，签完自动合成标准 PDF 归档并计算 SHA-256 存证摘要，全程无第三方费用。'
+                : (esignReady
+                  ? `默认模板 ID：<code>${escapeHtml(studioCfg.templateId || '未配置（可上传 PDF 发起）')}</code>`
+                  : `请在微信云开发控制台 → 云函数 <code>consultApi</code> → 环境变量中填入：<code>${escapeHtml(missingKeys.join('、'))}</code>。`)}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btnEsignCfg">⚙️ 协议模板与模式</button>
+            ${!isNativeDefault ? '<button type="button" class="btn btn-outline btn-sm" id="btnEsignSyncAll">🔄 同步签署状态</button>' : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="btnEsignCreate">+ 发起电子合同</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <div class="kpi-label">累计发起合同</div>
+          <div class="kpi-val">${totalCount}</div>
+          <div class="kpi-sub">含小程序手写签与第三方电子签</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">待学员签署</div>
+          <div class="kpi-val" style="color:#9a5d10;">${pendingCount}</div>
+          <div class="kpi-sub">支持微信扫码或小程序一键签</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">已签署归档</div>
+          <div class="kpi-val" style="color:#2e6b29;">${signedCount}</div>
+          <div class="kpi-sub">已生成标准 PDF 与手写签名留存</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">已拒签 / 过期 / 作废</div>
+          <div class="kpi-val" style="color:#7a7066;">${closedCount}</div>
+          <div class="kpi-sub">未生效归档记录</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <h3 style="font-size:15px;font-weight:700;color:#221d19;">电子合同台账</h3>
+          <span style="font-size:12px;color:#8c8176;">学员在小程序「我的 → 我的电子合同」或扫码即可签署并查看 PDF 归档</span>
+        </div>
+        ${contracts.length === 0 ? `
+          <div style="text-align:center;padding:42px 16px;color:#8c8176;font-size:13px;">
+            暂无电子合同记录。点击右上角「+ 发起电子合同」即可向学员发送在线咨询服务协议。
+          </div>
+        ` : `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>合同名称</th>
+                  <th>签署学员</th>
+                  <th>合同金额</th>
+                  <th>签署方式</th>
+                  <th>状态</th>
+                  <th>发起 / 签署时间</th>
+                  <th style="text-align:right;">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${contracts.map(c => {
+                  const isNative = c.provider !== 'tencent' && !c.flowId;
+                  return `
+                  <tr>
+                    <td>
+                      <div style="font-weight:600;color:#221d19;">${escapeHtml(c.flowName || '服务协议')}</div>
+                    </td>
+                    <td>
+                      <div style="font-weight:600;">${escapeHtml(c.clientName || '-')}</div>
+                      <div style="font-size:11.5px;color:#8c8176;">${escapeHtml(c.clientPhone || '')}</div>
+                    </td>
+                    <td>${c.amount ? `¥${Number(c.amount).toLocaleString()}` : '-'}</td>
+                    <td><span style="font-size:12px;color:#6e6359;">${isNative ? '小程序手写签（免费）' : (c.createMode === 'pdf' ? '腾讯电子签 · PDF' : '腾讯电子签 · 模板')}</span></td>
+                    <td>${statusBadge(c.status)}</td>
+                    <td style="font-size:12px;color:#7a7066;">
+                      <div>发起：${escapeHtml(c.createdAt || '-')}</div>
+                      ${c.signedAt ? `<div style="color:#2e6b29;">签署：${escapeHtml(c.signedAt)}</div>` : ''}
+                    </td>
+                    <td style="text-align:right;white-space:nowrap;">
+                      ${c.status === 'pending' ? `
+                        <button type="button" class="btn btn-outline btn-sm js-ct-signurl" data-id="${escapeHtml(c.id)}">${isNative ? '签署码' : '签署链接'}</button>
+                        ${!isNative ? `<button type="button" class="btn btn-outline btn-sm js-ct-sync" data-id="${escapeHtml(c.id)}">刷新状态</button>` : ''}
+                        <button type="button" class="btn btn-outline btn-sm js-ct-cancel" data-id="${escapeHtml(c.id)}" style="color:#b83227;">作废</button>
+                      ` : ''}
+                      ${c.status === 'signed' ? `
+                        <button type="button" class="btn btn-primary btn-sm js-ct-download" data-id="${escapeHtml(c.id)}">下载已签 PDF</button>
+                      ` : ''}
+                    </td>
+                  </tr>
+                `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    const cfgBtn = document.getElementById('btnEsignCfg');
+    if (cfgBtn) cfgBtn.onclick = () => openContractConfigModal(studioCfg, ctx);
+
+    const createBtn = document.getElementById('btnEsignCreate');
+    if (createBtn) createBtn.onclick = () => openCreateContractModal(studioCfg, ctx);
+
+    const syncAllBtn = document.getElementById('btnEsignSyncAll');
+    if (syncAllBtn) {
+      syncAllBtn.onclick = async () => {
+        try {
+          const r = await API.manageContract(tid, 'sync');
+          showToast(`已同步 ${r.syncedCount || 0} 份合同状态`);
+          renderContractsView(container, ctx);
+        } catch (err) {
+          showToast((err && err.message) || '同步失败');
+        }
+      };
+    }
+
+    container.querySelectorAll('.js-ct-sync').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await API.manageContract(tid, 'sync', { contractId: btn.dataset.id });
+          showToast('合同状态已刷新');
+          renderContractsView(container, ctx);
+        } catch (err) {
+          showToast((err && err.message) || '刷新失败');
+        }
+      };
+    });
+
+    container.querySelectorAll('.js-ct-signurl').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          const r = await API.manageContract(tid, 'getSignUrl', { contractId: btn.dataset.id });
+          const ct = r && r.contract;
+          const isNative = ct && ct.provider !== 'tencent' && !ct.flowId;
+          if (isNative) {
+            const qrImg = (r && r.qrDataUrl) || '';
+            const signPath = (ct && ct.signPath) || `/pages/contract/sign?id=${ct.id}`;
+            openModal(
+              `学员签署码 · ${(ct && ct.clientName) || ''}`,
+              `<div style="font-size:13px;color:#3a342e;line-height:1.7;">
+                <div style="margin-bottom:10px;">协议：<strong>${escapeHtml((ct && ct.flowName) || '')}</strong>（签署学员：<strong>${escapeHtml((ct && ct.clientName) || '')} / ${escapeHtml((ct && ct.clientPhone) || '')}</strong>）</div>
+                ${qrImg ? `
+                  <div style="text-align:center;padding:16px;background:#faf7f2;border:1px solid #eadcc8;border-radius:12px;margin-bottom:12px;">
+                    <img src="${qrImg}" alt="微信签署码" style="width:200px;height:200px;display:block;margin:0 auto 8px;border-radius:8px;background:#fff;padding:6px;" />
+                    <div style="font-size:12px;color:#6e6359;">右键保存图片发给学员，微信扫码直达手写签署页</div>
+                  </div>
+                ` : `
+                  <div style="padding:12px 14px;background:#fff9ef;border:1px solid #eed5ab;border-radius:10px;font-size:12.5px;color:#8a5210;margin-bottom:12px;">
+                    暂未生成小程序码（${escapeHtml((r && r.qrError) || '请先部署新版云函数')}）。学员可直接打开小程序进入「我的 → 我的电子合同」点击签署。
+                  </div>
+                `}
+                <div>
+                  <div style="font-size:12px;color:#8c8176;margin-bottom:4px;">小程序签署页路径：</div>
+                  <input class="form-control" readonly value="${escapeHtml(signPath)}" />
+                </div>
+              </div>`,
+              `<button type="button" class="btn btn-outline btn-sm" id="btnCopyCtUrl">复制小程序路径</button><button type="button" class="btn btn-primary btn-sm" id="btnCloseCtUrl">关闭</button>`
+            );
+            const cp = document.getElementById('btnCopyCtUrl');
+            if (cp) cp.onclick = () => copyText(signPath, '已复制小程序签署路径');
+            const cl = document.getElementById('btnCloseCtUrl');
+            if (cl) cl.onclick = closeModal;
+            return;
+          }
+
+          const url = (ct && (ct.signH5Url || ct.signPath)) || '';
+          openModal(
+            `学员签署链接 · ${(ct && ct.clientName) || ''}`,
+            `<div style="font-size:13px;color:#3a342e;line-height:1.7;">
+              <div style="margin-bottom:8px;">合同：<strong>${escapeHtml((ct && ct.flowName) || '')}</strong>（仅限 <strong>${escapeHtml((ct && ct.clientName) || '')} / ${escapeHtml((ct && ct.clientPhone) || '')}</strong> 本人签署）</div>
+              ${ct && ct.signH5Url ? `<div style="margin-bottom:10px;"><div style="font-size:12px;color:#8c8176;margin-bottom:4px;">微信内打开 / 转发链接：</div><textarea class="form-control" rows="3" readonly>${escapeHtml(ct.signH5Url)}</textarea></div>` : ''}
+              ${ct && ct.signPath ? `<div><div style="font-size:12px;color:#8c8176;margin-bottom:4px;">腾讯电子签小程序路径（学员在小程序「我的」中可直接一键跳转）：</div><textarea class="form-control" rows="2" readonly>${escapeHtml(ct.signPath)}</textarea></div>` : ''}
+            </div>`,
+            `${url ? '<button type="button" class="btn btn-outline btn-sm" id="btnCopyCtUrl">复制签署链接</button>' : ''}<button type="button" class="btn btn-primary btn-sm" id="btnCloseCtUrl">关闭</button>`
+          );
+          const cp = document.getElementById('btnCopyCtUrl');
+          if (cp) cp.onclick = () => copyText(url, '已复制签署链接，可直接发给学员微信');
+          const cl = document.getElementById('btnCloseCtUrl');
+          if (cl) cl.onclick = closeModal;
+        } catch (err) {
+          showToast((err && err.message) || '获取签署入口失败');
+        }
+      };
+    });
+
+    container.querySelectorAll('.js-ct-download').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          const r = await API.manageContract(tid, 'download', { contractId: btn.dataset.id });
+          if (r && r.downloadUrl) {
+            window.open(r.downloadUrl, '_blank', 'noopener');
+            showToast('已打开已签合同 PDF 归档文件');
+          }
+        } catch (err) {
+          showToast((err && err.message) || '获取 PDF 下载链接失败');
+        }
+      };
+    });
+
+    container.querySelectorAll('.js-ct-cancel').forEach(btn => {
+      btn.onclick = async () => {
+        if (!window.confirm('确认作废该待签署合同？作废后学员将无法继续签署。')) return;
+        try {
+          await API.manageContract(tid, 'cancel', { contractId: btn.dataset.id });
+          showToast('合同已作废');
+          renderContractsView(container, ctx);
+        } catch (err) {
+          showToast((err && err.message) || '作废失败');
+        }
+      };
+    });
+  }
+
+  function openContractConfigModal(studioCfg, ctx) {
+    const { API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    const curProvider = (studioCfg && studioCfg.signProvider) || 'native';
+    openModal(
+      '电子合同 · 协议模板与签署模式',
+      `
+        <div class="form-group">
+          <label class="form-label">默认签署模式</label>
+          <select id="ctCfgProvider" class="form-control">
+            <option value="native" ${curProvider !== 'tencent' ? 'selected' : ''}>小程序手写签名 + PDF 归档（零费用，推荐）</option>
+            <option value="tencent" ${curProvider === 'tencent' ? 'selected' : ''}>腾讯电子签（需付费套餐与环境变量）</option>
+          </select>
+        </div>
+        <div id="ctCfgNativeBox" class="${curProvider === 'tencent' ? 'hidden' : ''}">
+          <div class="form-group">
+            <label class="form-label">默认咨询服务协议正文模板</label>
+            <textarea id="ctCfgAgreement" class="form-control" rows="10" style="font-size:12.5px;line-height:1.65;">${escapeHtml(studioCfg.defaultAgreementText || '')}</textarea>
+            <div style="font-size:11.5px;color:#8c8176;margin-top:4px;">支持自动替换变量：<code>{{工作室名称}}</code>、<code>{{合同名称}}</code>、<code>{{学员姓名}}</code>、<code>{{学员手机号}}</code>、<code>{{合同金额}}</code>、<code>{{签署日期}}</code></div>
+          </div>
+        </div>
+        <div id="ctCfgTencentBox" class="${curProvider === 'tencent' ? '' : 'hidden'}">
+          <div class="form-group">
+            <label class="form-label">腾讯电子签模板 ID（TemplateId）</label>
+            <input id="ctCfgTpl" class="form-control" value="${escapeHtml(studioCfg.templateId || '')}" placeholder="在腾讯电子签控制台创建合同模板后复制 TemplateId" />
+          </div>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="ctCfgSms" ${studioCfg.notifySms !== false ? 'checked' : ''} />
+              <span>发起合同时自动向学员发送腾讯电子签短信通知</span>
+            </label>
+          </div>
+        </div>
+      `,
+      '<button type="button" class="btn btn-outline btn-sm" id="ctCfgCancel">取消</button><button type="button" class="btn btn-primary btn-sm" id="ctCfgSave">保存配置</button>'
+    );
+    const provSel = document.getElementById('ctCfgProvider');
+    if (provSel) {
+      provSel.onchange = () => {
+        const isTx = provSel.value === 'tencent';
+        document.getElementById('ctCfgNativeBox').classList.toggle('hidden', isTx);
+        document.getElementById('ctCfgTencentBox').classList.toggle('hidden', !isTx);
+      };
+    }
+    document.getElementById('ctCfgCancel').onclick = closeModal;
+    document.getElementById('ctCfgSave').onclick = async () => {
+      try {
+        await API.manageContract(tid, 'saveConfig', {
+          signProvider: document.getElementById('ctCfgProvider').value,
+          defaultAgreementText: document.getElementById('ctCfgAgreement').value.trim(),
+          orgName: studioCfg.orgName || '',
+          templateId: document.getElementById('ctCfgTpl').value.trim(),
+          notifySms: document.getElementById('ctCfgSms').checked
+        });
+        closeModal();
+        showToast('协议模板与签署模式已保存');
+        ctx.renderShell();
+      } catch (err) {
+        showToast((err && err.message) || '保存失败');
+      }
+    };
+  }
+
+  function openCreateContractModal(studioCfg, ctx, prefill = {}) {
+    const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
+    const tid = ctx.getActiveTenantId();
+    const projects = (state.studioData && state.studioData.projects) || [];
+    const defaultProvider = (studioCfg && studioCfg.signProvider) || 'native';
+    const defaultMode = studioCfg.templateId ? 'template' : 'pdf';
+    let uploadedPdf = studioCfg.defaultPdfFileId
+      ? { fileId: studioCfg.defaultPdfFileId, fileName: studioCfg.defaultPdfName || '默认协议.pdf' }
+      : null;
+
+    openModal(
+      '发起在线电子合同',
+      `
+        <div class="form-group">
+          <label class="form-label">关联学员（可选，选择后自动带入姓名与手机号）</label>
+          <select id="ctPickProj" class="form-control">
+            <option value="">-- 手动填写签署学员 --</option>
+            ${projects.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name || '')}" data-phone="${escapeHtml(p.phone || '')}" data-amount="${Number(p.paidAmount || p.totalAmount || 0)}" ${prefill.projectId === p.id ? 'selected' : ''}>${escapeHtml(p.name || '未命名')}（${escapeHtml(p.phone || '无手机号')}）</option>`).join('')}
+          </select>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">合同名称 *</label>
+            <input id="ctFlowName" class="form-control" value="${escapeHtml(prefill.flowName || `${(state.studioData && state.studioData.tenant && state.studioData.tenant.studioName) || '工作室'}咨询服务协议`)}" placeholder="如：高客单陪跑咨询服务协议" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">签署方式</label>
+            <select id="ctProvider" class="form-control">
+              <option value="native" ${defaultProvider !== 'tencent' ? 'selected' : ''}>小程序手写签 + PDF 归档（免费）</option>
+              <option value="tencent" ${defaultProvider === 'tencent' ? 'selected' : ''}>腾讯电子签（付费第三方）</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label">签署学员姓名 *</label>
+            <input id="ctClientName" class="form-control" value="${escapeHtml(prefill.clientName || '')}" placeholder="学员姓名" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">学员手机号 *</label>
+            <input id="ctClientPhone" class="form-control" value="${escapeHtml(prefill.clientPhone || '')}" placeholder="11 位手机号" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">合同金额（元，可选）</label>
+          <input id="ctAmount" class="form-control" type="number" min="0" value="${prefill.amount || ''}" placeholder="如：9800" />
+        </div>
+
+        <div id="ctNativePanel" class="${defaultProvider === 'tencent' ? 'hidden' : ''}">
+          <div class="form-group">
+            <label class="form-label">协议正文（可直接微调，发送时自动替换学员与金额变量）</label>
+            <textarea id="ctAgreementContent" class="form-control" rows="8" style="font-size:12.5px;line-height:1.65;">${escapeHtml(studioCfg.defaultAgreementText || '')}</textarea>
+          </div>
+        </div>
+
+        <div id="ctTencentPanel" class="${defaultProvider === 'tencent' ? '' : 'hidden'}">
+          <div class="form-group">
+            <label class="form-label">腾讯电子签发起方式</label>
+            <select id="ctCreateMode" class="form-control">
+              <option value="template" ${defaultMode === 'template' ? 'selected' : ''}>按腾讯电子签模板发起</option>
+              <option value="pdf" ${defaultMode === 'pdf' ? 'selected' : ''}>上传 PDF 合同原文件发起</option>
+            </select>
+          </div>
+          <div id="ctTplRow" class="form-group ${defaultMode === 'template' ? '' : 'hidden'}">
+            <label class="form-label">腾讯电子签模板 ID *</label>
+            <input id="ctTplId" class="form-control" value="${escapeHtml(studioCfg.templateId || '')}" placeholder="输入腾讯电子签控制台 TemplateId" />
+          </div>
+          <div id="ctPdfRow" class="form-group ${defaultMode === 'pdf' ? '' : 'hidden'}">
+            <label class="form-label">上传 PDF 合同原文件 *</label>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <input type="file" id="ctPdfInput" accept="application/pdf,.pdf" style="font-size:12.5px;" />
+              <span id="ctPdfStatus" style="font-size:12px;color:#6e6359;">${uploadedPdf ? `已就绪：${escapeHtml(uploadedPdf.fileName)}` : '仅支持 PDF 格式'}</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="ctNotifySms" ${studioCfg.notifySms !== false ? 'checked' : ''} />
+              <span>同步发送腾讯电子签短信提醒学员签署</span>
+            </label>
+          </div>
+        </div>
+      `,
+      '<button type="button" class="btn btn-outline btn-sm" id="ctCancelBtn">取消</button><button type="button" class="btn btn-primary btn-sm" id="ctSubmitBtn">立即发起电子合同</button>'
+    );
+
+    const pickProj = document.getElementById('ctPickProj');
+    if (pickProj) {
+      pickProj.onchange = () => {
+        const opt = pickProj.options[pickProj.selectedIndex];
+        if (opt && opt.value) {
+          document.getElementById('ctClientName').value = opt.dataset.name || '';
+          document.getElementById('ctClientPhone').value = opt.dataset.phone || '';
+          if (opt.dataset.amount && Number(opt.dataset.amount) > 0) {
+            document.getElementById('ctAmount').value = opt.dataset.amount;
+          }
+        }
+      };
+    }
+
+    const provSel = document.getElementById('ctProvider');
+    if (provSel) {
+      provSel.onchange = () => {
+        const isTx = provSel.value === 'tencent';
+        document.getElementById('ctNativePanel').classList.toggle('hidden', isTx);
+        document.getElementById('ctTencentPanel').classList.toggle('hidden', !isTx);
+      };
+    }
+
+    const modeSel = document.getElementById('ctCreateMode');
+    if (modeSel) {
+      modeSel.onchange = () => {
+        const isPdf = modeSel.value === 'pdf';
+        document.getElementById('ctTplRow').classList.toggle('hidden', isPdf);
+        document.getElementById('ctPdfRow').classList.toggle('hidden', !isPdf);
+      };
+    }
+
+    const pdfInput = document.getElementById('ctPdfInput');
+    if (pdfInput) {
+      pdfInput.onchange = async () => {
+        const f = pdfInput.files && pdfInput.files[0];
+        if (!f) return;
+        const stEl = document.getElementById('ctPdfStatus');
+        stEl.textContent = '正在上传 PDF 到云存储...';
+        try {
+          const up = await API.uploadDeliverableFile(tid, f);
+          uploadedPdf = { fileId: up.fileId, fileName: up.fileName || f.name };
+          stEl.textContent = `已上传：${uploadedPdf.fileName}`;
+        } catch (err) {
+          stEl.textContent = `上传失败：${(err && err.message) || ''}`;
+          showToast((err && err.message) || 'PDF 上传失败');
+        }
+      };
+    }
+
+    document.getElementById('ctCancelBtn').onclick = closeModal;
+    const subBtn = document.getElementById('ctSubmitBtn');
+    subBtn.onclick = async () => {
+      if (subBtn.disabled) return;
+      subBtn.disabled = true;
+      const provider = document.getElementById('ctProvider').value;
+      subBtn.textContent = provider === 'tencent' ? '正在调用腾讯电子签...' : '正在发起协议...';
+      try {
+        const createMode = document.getElementById('ctCreateMode').value;
+        const res = await API.manageContract(tid, 'create', {
+          provider,
+          projectId: document.getElementById('ctPickProj').value,
+          orderId: prefill.orderId || '',
+          flowName: document.getElementById('ctFlowName').value.trim(),
+          clientName: document.getElementById('ctClientName').value.trim(),
+          clientPhone: document.getElementById('ctClientPhone').value.trim(),
+          amount: Number(document.getElementById('ctAmount').value) || 0,
+          agreementContent: document.getElementById('ctAgreementContent').value.trim(),
+          createMode,
+          templateId: document.getElementById('ctTplId').value.trim(),
+          pdfFileId: uploadedPdf ? uploadedPdf.fileId : '',
+          pdfFileName: uploadedPdf ? uploadedPdf.fileName : '',
+          notifySms: document.getElementById('ctNotifySms').checked
+        });
+        closeModal();
+        showToast(provider === 'tencent'
+          ? '腾讯电子签合同已发起！'
+          : '协议已发起！学员在小程序「我的电子合同」或扫码即可手写签署');
+        ctx.renderShell();
+        return res;
+      } catch (err) {
+        showToast((err && err.message) || '发起电子合同失败');
+        subBtn.disabled = false;
+        subBtn.textContent = '立即发起电子合同';
+      }
+    };
+  }
+
   function render(view, container, ctx) {
     if (view === 'svc_management') renderServiceManagement(container, ctx);
     else if (view === 'svc_orders') renderOrdersView(container, ctx);
+    else if (view === 'svc_contracts') renderContractsView(container, ctx);
     else if (view === 'svc_products') renderProductsView(container, ctx);
     else if (view === 'svc_product_design') renderProductDesigner(container, ctx);
     else if (view === 'svc_library') renderLibraryView(container, ctx);
     else if (view === 'svc_circles') renderCirclesView(container, ctx);
   }
 
-  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal, openStageReportModal, openLibraryUploadModal };
+  root.YZService = { render, openProductModal, openCircleModal, enterProductDesigner, openOrderModal, openStageReportModal, openLibraryUploadModal, openCreateContractModal };
 })(typeof window !== 'undefined' ? window : this);

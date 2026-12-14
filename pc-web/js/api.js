@@ -3699,6 +3699,54 @@
     }
   }
 
+  async function manageContract(targetTenantId, op = 'list', payload = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcManageContract', { targetTenantId, op, ...payload });
+    }
+    const tid = resolveEffectiveDemoTenantId(targetTenantId);
+    const db = getDemoDb();
+    if (!Array.isArray(db.contracts)) db.contracts = [];
+    const t = db.tenants.find(x => x.tenantId === tid);
+    const studioEsignConfig = (t && t.esignConfig) || { templateId: '', orgName: (t && t.studioName) || '果石空间工作室', notifySms: true, defaultPdfFileId: '', defaultPdfName: '' };
+    if (op === 'list' || op === 'config') {
+      return {
+        ok: true,
+        contracts: db.contracts.filter(c => c.tenantId === tid),
+        esignReady: false,
+        esignEnv: 'test',
+        missingKeys: ['ESS_SECRET_ID', 'ESS_SECRET_KEY', 'ESS_OPERATOR_USER_ID'],
+        mpAppId: 'wx371151823f6f3edf',
+        studioEsignConfig
+      };
+    }
+    if (op === 'saveConfig') {
+      if (t) {
+        t.esignConfig = { ...studioEsignConfig, ...payload, updatedAt: nowStr() };
+        saveDemoDb(db);
+      }
+      return { ok: true, studioEsignConfig: (t && t.esignConfig) || studioEsignConfig };
+    }
+    throw new Error('本地演示模式无法调用腾讯电子签接口，请连接微信云开发并配置 ESS_* 环境变量');
+  }
+
+  async function platformContracts(op = 'list', payload = {}) {
+    if (getMode() === 'cloud') {
+      return await callCloudHttp('pcPlatformContracts', { op, ...payload });
+    }
+    const db = getDemoDb();
+    if (!Array.isArray(db.contracts)) db.contracts = [];
+    const defaultCfg = { orgName: '北京果石教育科技有限公司', signProvider: 'native', defaultAgreementText: '', templateId: '', notifySms: true };
+    if (op === 'list' || op === 'config') {
+      return { ok: true, contracts: db.contracts, tenants: db.tenants || [], platformContractConfig: db.platformContractConfig || defaultCfg, esignReady: false, esignEnv: 'test', missingKeys: [] };
+    }
+    if (op === 'saveConfig') {
+      db.platformContractConfig = { ...(db.platformContractConfig || defaultCfg), ...payload, updatedAt: nowStr() };
+      saveDemoDb(db);
+      return { ok: true, platformContractConfig: db.platformContractConfig };
+    }
+    throw new Error('请连接微信云开发后发起或管理平台电子合同');
+  }
+
   function resetDemoDb() {
     const fresh = buildSeedDemoDb();
     saveDemoDb(fresh);
@@ -3717,7 +3765,7 @@
     uploadDeliverableFile, getFileTempUrl, isMediaFileName, getMaxUploadBytes, uploadImage, generateWxacode, resetVisitorIdentity, resetDemoDb,
     getPublicBaseUrl, setPublicBaseUrl, buildInviteUrl, buildDispatchUrl,
     buildMiniProgramDispatchPath, buildLeadMagnetMpPath,
-    reviewHomework, listLeadSubmissions, manageLibrary,
+    reviewHomework, listLeadSubmissions, manageLibrary, manageContract, platformContracts,
     listInvites, createInvite, toggleInviteStatus, deleteInvite, getPublicInviteInfo, registerByInvite,
     saveSiteConfig, manageProduct, manageOrder, manageCircle, manageLeadMagnet, manageDispatchLink, manageCase
   };

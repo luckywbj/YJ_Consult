@@ -1,0 +1,125 @@
+<view class="sign-page">
+  <view class="loading-box" wx:if="{{loading}}">
+    <text class="loading-text">正在加载协议内容...</text>
+  </view>
+
+  <view class="error-box" wx:elif="{{errorMsg}}">
+    <text class="error-icon">⚠️</text>
+    <text class="error-title">{{errorMsg}}</text>
+    <button class="btn-outline" bindtap="goBack">返回上一页</button>
+  </view>
+
+  <block wx:elif="{{contract}}">
+    <!-- 顶部协议摘要卡 -->
+    <view class="card header-card">
+      <view class="header-top">
+        <text class="contract-title">{{contract.flowName}}</text>
+        <text class="status-pill {{contract.status === 'signed' ? 'pill-signed' : (contract.status === 'cancelled' ? 'pill-cancel' : 'pill-pending')}}">
+          {{contract.status === 'signed' ? '✓ 已签署归档' : (contract.status === 'cancelled' ? '已作废' : '待手写签署')}}
+        </text>
+      </view>
+      <view class="meta-grid">
+        <view class="meta-row">
+          <text class="meta-label">{{contract.scope === 'platform' ? '签约主体' : '服务方'}}</text>
+          <text class="meta-val">{{contract.scope === 'platform' ? (contract.orgName || '北京果石教育科技有限公司') : (contract.studioName || '咨询工作室')}}</text>
+        </view>
+        <view class="meta-row">
+          <text class="meta-label">{{contract.scope === 'platform' ? '签约导师' : '签署学员'}}</text>
+          <text class="meta-val">{{contract.clientName}}（{{contract.clientPhone}}）</text>
+        </view>
+        <view class="meta-row" wx:if="{{contract.amount > 0}}">
+          <text class="meta-label">约定金额</text>
+          <text class="meta-val price">¥{{contract.amount}}</text>
+        </view>
+        <view class="meta-row">
+          <text class="meta-label">协议编号</text>
+          <text class="meta-val mono">{{contract.id}}</text>
+        </view>
+        <view class="meta-row">
+          <text class="meta-label">发起时间</text>
+          <text class="meta-val">{{contract.createdAt}}</text>
+        </view>
+        <view class="meta-row" wx:if="{{contract.signedAt}}">
+          <text class="meta-label">签署时间</text>
+          <text class="meta-val signed-time">{{contract.signedAt}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 协议正文区 -->
+    <view class="card body-card">
+      <view class="section-hd">
+        <text class="section-title">协议正文</text>
+        <text class="section-tip">请仔细阅读全部条款</text>
+      </view>
+      <scroll-view class="agreement-scroll" scroll-y="true">
+        <text class="agreement-text" user-select="true">{{contract.agreementContent}}</text>
+      </scroll-view>
+    </view>
+
+    <!-- 状态 1：待签署 -> 手写签名板 -->
+    <view class="card sign-card" wx:if="{{contract.status === 'pending'}}">
+      <view class="section-hd">
+        <text class="section-title">{{contract.scope === 'platform' ? '✍️ 导师手写签名' : '✍️ 学员手写签名'}}</text>
+        <text class="clear-btn" bindtap="clearSignature">清空重写</text>
+      </view>
+      <view class="canvas-wrap">
+        <canvas
+          type="2d"
+          id="sigCanvas"
+          class="sig-canvas"
+          disable-scroll="true"
+          catchtouchstart="onSigTouchStart"
+          catchtouchmove="onSigTouchMove"
+          catchtouchend="onSigTouchEnd"
+          catchtouchcancel="onSigTouchEnd"
+        ></canvas>
+        <view class="canvas-placeholder" wx:if="{{!hasSignedStroke}}">
+          <text>请在此空白区域手写您的真实姓名</text>
+        </view>
+      </view>
+
+      <view class="agree-row" bindtap="toggleAgree">
+        <view class="checkbox {{agreed ? 'checked' : ''}}">
+          <text wx:if="{{agreed}}">✓</text>
+        </view>
+        <text class="agree-text">本人已仔细阅读并充分理解上述协议全部条款，确认以上手写签名为本人真实意愿表达，同意签署并生成电子 PDF 归档。</text>
+      </view>
+
+      <button
+        class="btn-submit {{submitting ? 'disabled' : ''}}"
+        disabled="{{submitting}}"
+        bindtap="submitSignature"
+      >
+        {{submitting ? submitStageText : '确认签署并生成 PDF 归档'}}
+      </button>
+    </view>
+
+    <!-- 状态 2：已签署 -> 展示签名图、存证指纹与 PDF 打开按钮 -->
+    <view class="card signed-card" wx:elif="{{contract.status === 'signed'}}">
+      <view class="signed-banner">
+        <text class="signed-banner-title">✓ 协议已签署完成并生成 PDF 归档</text>
+        <text class="signed-banner-sub">签署时间：{{contract.signedAt}}</text>
+      </view>
+      <view class="sig-preview-box" wx:if="{{contract.signatureUrl}}">
+        <text class="sig-preview-label">乙方手写签名留存</text>
+        <image class="sig-preview-img" src="{{contract.signatureUrl}}" mode="aspectFit"></image>
+      </view>
+      <view class="hash-box" wx:if="{{contract.evidenceHash}}">
+        <text class="hash-label">PDF 文件 SHA-256 存证摘要</text>
+        <text class="hash-val" user-select="true">{{contract.evidenceHash}}</text>
+      </view>
+      <button class="btn-submit" bindtap="openSignedPdf" loading="{{openingPdf}}">
+        📄 查看 / 转发已签 PDF 合同
+      </button>
+    </view>
+
+    <!-- 状态 3：已作废 -->
+    <view class="card cancel-card" wx:else>
+      <text class="cancel-text">该协议已作废，无需签署。如有疑问请联系您的专属导师。</text>
+    </view>
+  </block>
+
+  <!-- 隐藏的离屏 A4 PDF 页面渲染画布 -->
+  <canvas type="2d" id="pdfCanvas" class="pdf-offscreen-canvas"></canvas>
+</view>

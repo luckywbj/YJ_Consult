@@ -123,6 +123,48 @@
     </view>
   </view>
 
+  <!-- 我的电子合同（在线手写签署 + PDF 归档） -->
+  <view class="luxury-card" wx:if="{{myContracts.length > 0}}" style="margin: 24rpx 28rpx; padding: 28rpx;">
+    <view style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20rpx;">
+      <text style="font-size:30rpx;font-weight:700;color:#221D19;">✍️ 我的电子合同</text>
+      <text style="font-size:22rpx;color:#8C8176;">在线手写签署 · PDF 归档</text>
+    </view>
+    <view wx:for="{{myContracts}}" wx:key="id" style="padding:20rpx;border-radius:16rpx;background:#FAF7F2;border:1rpx solid #EAE0D2;margin-bottom:16rpx;">
+      <view style="display:flex;align-items:center;justify-content:space-between;gap:12rpx;">
+        <text style="font-size:27rpx;font-weight:700;color:#221D19;flex:1;">{{item.flowName}}</text>
+        <text style="font-size:22rpx;font-weight:600;padding:4rpx 14rpx;border-radius:999rpx;background:{{item.status === 'signed' ? '#EEF7ED' : '#FFF4E0'}};color:{{item.status === 'signed' ? '#2E6B29' : '#9A5D10'}};">{{item.status === 'signed' ? '已签署' : (item.status === 'pending' ? '待签署' : '已结束')}}</text>
+      </view>
+      <view style="font-size:22rpx;color:#82766A;margin-top:8rpx;">
+        发起时间：{{item.createdAt}}{{item.amount > 0 ? ' · 金额 ¥' + item.amount : ''}}
+      </view>
+      <view wx:if="{{item.status === 'pending' && item.provider !== 'tencent'}}" style="margin-top:16rpx;">
+        <button
+          size="mini"
+          bindtap="openNativeContract"
+          data-id="{{item.id}}"
+          style="background:linear-gradient(135deg,#2D241C,#8D6238);color:#FFF;border-radius:999rpx;font-size:24rpx;padding:4rpx 28rpx;"
+        >✍️ 立即手写签署 ›</button>
+      </view>
+      <view wx:elif="{{item.status === 'pending' && item.signPath}}" style="margin-top:16rpx;">
+        <button
+          size="mini"
+          bindtap="openTencentEsign"
+          data-appid="{{item.mpAppId}}"
+          data-path="{{item.signPath}}"
+          style="background:linear-gradient(135deg,#2D241C,#8D6238);color:#FFF;border-radius:999rpx;font-size:24rpx;padding:4rpx 28rpx;"
+        >前往腾讯电子签签署 ›</button>
+      </view>
+      <view wx:elif="{{item.status === 'signed' && item.provider !== 'tencent'}}" style="margin-top:16rpx;">
+        <button
+          size="mini"
+          bindtap="openNativeContract"
+          data-id="{{item.id}}"
+          style="background:#EEF7ED;color:#255A21;border:1rpx solid #C9DEC2;border-radius:999rpx;font-size:24rpx;padding:4rpx 28rpx;"
+        >📄 查看已签 PDF 归档 ›</button>
+      </view>
+    </view>
+  </view>
+
   <!-- 官方服务与联系 -->
   <view class="menu-group luxury-card">
     <view class="menu-row" bindtap="openBrochure">

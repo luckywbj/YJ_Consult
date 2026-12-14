@@ -1,0 +1,351 @@
+.sign-page {
+  min-height: 100vh;
+  background: #F8F6F2;
+  padding: 24rpx 28rpx 64rpx;
+  box-sizing: border-box;
+}
+
+.loading-box,
+.error-box {
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 80rpx 40rpx;
+  text-align: center;
+  border: 1rpx solid #EAE0D2;
+  margin-top: 40rpx;
+}
+
+.loading-text {
+  font-size: 28rpx;
+  color: #7D7165;
+}
+
+.error-icon {
+  display: block;
+  font-size: 56rpx;
+  margin-bottom: 16rpx;
+}
+
+.error-title {
+  display: block;
+  font-size: 28rpx;
+  color: #3D332B;
+  margin-bottom: 32rpx;
+}
+
+.card {
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  border: 1rpx solid #EAE0D2;
+  box-shadow: 0 6rpx 20rpx rgba(45, 36, 28, 0.04);
+}
+
+.header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.contract-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #221D19;
+  flex: 1;
+  line-height: 1.4;
+}
+
+.status-pill {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  white-space: nowrap;
+}
+
+.pill-pending {
+  background: #FFF6E5;
+  color: #9A5D10;
+  border: 1rpx solid #EED2A0;
+}
+
+.pill-signed {
+  background: #EEF7ED;
+  color: #2E6B29;
+  border: 1rpx solid #C9DEC2;
+}
+
+.pill-cancel {
+  background: #F3F1EE;
+  color: #7A7066;
+  border: 1rpx solid #DED7CE;
+}
+
+.meta-grid {
+  background: #FAF7F2;
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+}
+
+.meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 8rpx 0;
+  font-size: 24rpx;
+}
+
+.meta-label {
+  color: #8C8176;
+  flex-shrink: 0;
+}
+
+.meta-val {
+  color: #2D241C;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+
+.meta-val.price {
+  color: #8D6238;
+  font-weight: 700;
+  font-size: 28rpx;
+}
+
+.meta-val.mono {
+  font-family: monospace;
+  font-size: 22rpx;
+  color: #6B6157;
+}
+
+.meta-val.signed-time {
+  color: #2E6B29;
+  font-weight: 600;
+}
+
+.section-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #221D19;
+}
+
+.section-tip {
+  font-size: 22rpx;
+  color: #9A8F83;
+}
+
+.clear-btn {
+  font-size: 24rpx;
+  color: #8D6238;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: #FBF6EE;
+  border: 1rpx solid #E7D5BF;
+}
+
+.agreement-scroll {
+  max-height: 520rpx;
+  background: #FCFBF9;
+  border: 1rpx solid #EFE7DC;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  box-sizing: border-box;
+}
+
+.agreement-text {
+  font-size: 25rpx;
+  line-height: 1.85;
+  color: #3A322C;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 340rpx;
+  border-radius: 16rpx;
+  border: 2rpx dashed #D8C5AE;
+  background: #FFFDF9;
+  overflow: hidden;
+  margin-bottom: 20rpx;
+}
+
+.sig-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.canvas-placeholder {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #BDB2A5;
+  font-size: 26rpx;
+}
+
+.agree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  margin-bottom: 24rpx;
+}
+
+.checkbox {
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 8rpx;
+  border: 2rpx solid #C8B59E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22rpx;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  margin-top: 4rpx;
+  background: #FFFFFF;
+}
+
+.checkbox.checked {
+  background: #8D6238;
+  border-color: #8D6238;
+}
+
+.agree-text {
+  font-size: 23rpx;
+  color: #5C5248;
+  line-height: 1.65;
+  flex: 1;
+}
+
+.btn-submit {
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #2D241C, #8D6238);
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: 700;
+  border: none;
+  text-align: center;
+}
+
+.btn-submit.disabled {
+  opacity: 0.7;
+}
+
+.btn-outline {
+  width: 320rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  border-radius: 999rpx;
+  background: #FFFFFF;
+  color: #6B5540;
+  border: 1rpx solid #D5C1A9;
+  font-size: 26rpx;
+}
+
+.signed-banner {
+  background: #EEF7ED;
+  border: 1rpx solid #C9DEC2;
+  border-radius: 16rpx;
+  padding: 20rpx 22rpx;
+  margin-bottom: 20rpx;
+}
+
+.signed-banner-title {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #255A21;
+}
+
+.signed-banner-sub {
+  display: block;
+  font-size: 22rpx;
+  color: #4D6B4A;
+  margin-top: 6rpx;
+}
+
+.sig-preview-box {
+  background: #FAF7F2;
+  border: 1rpx solid #EAE0D2;
+  border-radius: 16rpx;
+  padding: 18rpx;
+  margin-bottom: 18rpx;
+}
+
+.sig-preview-label {
+  display: block;
+  font-size: 22rpx;
+  color: #8C8176;
+  margin-bottom: 10rpx;
+}
+
+.sig-preview-img {
+  width: 100%;
+  height: 180rpx;
+  background: #FFFFFF;
+  border-radius: 10rpx;
+}
+
+.hash-box {
+  background: #FAF7F2;
+  border-radius: 12rpx;
+  padding: 14rpx 18rpx;
+  margin-bottom: 22rpx;
+}
+
+.hash-label {
+  display: block;
+  font-size: 21rpx;
+  color: #8C8176;
+  margin-bottom: 6rpx;
+}
+
+.hash-val {
+  display: block;
+  font-family: monospace;
+  font-size: 20rpx;
+  color: #4A4038;
+  word-break: break-all;
+}
+
+.cancel-card {
+  text-align: center;
+  padding: 40rpx 24rpx;
+}
+
+.cancel-text {
+  font-size: 26rpx;
+  color: #7A7066;
+}
+
+.pdf-offscreen-canvas {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 794px;
+  height: 1123px;
+  pointer-events: none;
+}

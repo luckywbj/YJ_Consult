@@ -13,6 +13,7 @@ Page({
     showTestTools: false,
     visitorProfile: { name: '', phone: '', wechat: '' },
     appointments: [],
+    myContracts: [],
     demoClients: [],
     tenantsList: [],
     trialDays: consultStore.TRIAL_DAYS,
@@ -126,6 +127,53 @@ Page({
       demoClients,
       tenantsList,
       faqList: mergedFaq
+    });
+    this.loadMyContracts(auth);
+  },
+
+  loadMyContracts(auth) {
+    if (!auth || auth.role === 'guest' || !wx.cloud) {
+      this.setData({ myContracts: [] });
+      return;
+    }
+    wx.cloud.callFunction({
+      name: 'consultApi',
+      data: {
+        action: 'mpListMyContracts',
+        tenantId: auth.tenantId || '',
+        phone: auth.clientPhone || ''
+      }
+    }).then(resp => {
+      const res = (resp && resp.result) || {};
+      if (res.ok && Array.isArray(res.contracts)) {
+        this.setData({ myContracts: res.contracts });
+      }
+    }).catch(() => {});
+  },
+
+  openNativeContract(e) {
+    const id = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '').trim();
+    if (!id) return;
+    wx.navigateTo({
+      url: `/pages/contract/sign?id=${encodeURIComponent(id)}`
+    });
+  },
+
+  openTencentEsign(e) {
+    const appId = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.appid) || 'wxa023b292fd19d41d');
+    const path = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.path) || '');
+    if (!path) {
+      wx.showToast({ title: '暂未获取到签署路径，请联系导师刷新', icon: 'none' });
+      return;
+    }
+    wx.navigateToMiniProgram({
+      appId,
+      path,
+      envVersion: 'release',
+      fail: (err) => {
+        if (err && err.errMsg && err.errMsg.includes('cancel')) return;
+        wx.showToast({ title: '跳转腾讯电子签失败，请稍后重试', icon: 'none' });
+      }
     });
   },
 
