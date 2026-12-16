@@ -2225,8 +2225,8 @@
       return true;
     });
 
-    const isOwnerOrPlatform = !!(state.session && state.session.user && (state.session.user.role === 'platform' || state.session.user.role === 'tenant_owner'));
     const canEdit = canManageCurrentStudio();
+    const isOwnerOrPlatform = canEdit;
 
     container.innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px;">
@@ -2441,7 +2441,8 @@
   function openOrderModal(existingOrder, ctx) {
     const { state, API, escapeHtml, showToast, openModal, closeModal, getActiveTenantId, replaceProjectInState, renderShell } = ctx;
     const products = state.studioData.products || [];
-    const defaultOwner = (state.studioData.tenant && (state.studioData.tenant.mentorName || (state.studioData.tenant.brandConfig && state.studioData.tenant.brandConfig.mentorName))) || (state.session && state.session.user && state.session.user.name) || '主理人';
+    const sessUser = (API.getSession() && API.getSession().user) || null;
+    const defaultOwner = (state.studioData.tenant && (state.studioData.tenant.mentorName || (state.studioData.tenant.brandConfig && state.studioData.tenant.brandConfig.mentorName))) || (sessUser && sessUser.name) || '主理人';
 
     const html = `
       <form id="orderCreateForm">
