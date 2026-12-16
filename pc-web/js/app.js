@@ -2454,7 +2454,7 @@
           <div class="form-group"><label class="form-label">销售姓名 *</label><input id="ciSales" class="form-control" placeholder="如：林销售" /></div>
           <div class="form-group"><label class="form-label">销售手机（选填）</label><input id="ciSalesPhone" class="form-control" placeholder="便于导师联系" /></div>
           <div class="form-group"><label class="form-label">海报品牌名</label><input id="ciBrand" class="form-control" value="果石空间" /></div>
-          <div class="form-group"><label class="form-label">邀请加入的产品名</label><input id="ciProduct" class="form-control" value="CEO驾驶舱" /></div>
+          <div class="form-group"><label class="form-label">邀请加入的产品名</label><input id="ciProduct" class="form-control" value="果石交付空间" /></div>
           <div class="form-group"><label class="form-label">开通套餐</label><select id="ciPlan" class="form-control">${INVITE_PLAN_OPTIONS.map(p => `<option value="${p}">${p}</option>`).join('')}</select></div>
           <div class="form-group"><label class="form-label">工作室有效天数</label><input id="ciDays" class="form-control" type="number" value="365" /></div>
           <div class="form-group"><label class="form-label">默认行业模板</label><select id="ciPreset" class="form-control">${INVITE_PRESET_OPTIONS.map(p => `<option value="${p.key}">${p.name}</option>`).join('')}</select></div>

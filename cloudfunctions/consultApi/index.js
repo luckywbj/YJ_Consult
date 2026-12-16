@@ -5370,7 +5370,7 @@ async function handlePcCreateInvite(payload, auth) {
     salesName,
     salesPhone: String(payload.salesPhone || '').trim(),
     brandTitle: String(payload.brandTitle || '果石空间').trim() || '果石空间',
-    productTitle: String(payload.productTitle || 'CEO驾驶舱').trim() || 'CEO驾驶舱',
+    productTitle: String(payload.productTitle || '果石交付空间').trim() || '果石交付空间',
     plan: String(payload.plan || '标准独立品牌版').trim() || '标准独立品牌版',
     days,
     presetKey: String(payload.presetKey || 'yanjie').trim() || 'yanjie',
