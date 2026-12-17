@@ -3173,8 +3173,12 @@
   }
 
   function replaceProjectInState(updated) {
-    const idx = (state.studioData.projects || []).findIndex(p => p.id === updated.id);
-    if (idx !== -1) state.studioData.projects[idx] = ensureProjectStructure(updated);
+    if (!updated || !updated.id) return;
+    if (!Array.isArray(state.studioData.projects)) state.studioData.projects = [];
+    const normalized = ensureProjectStructure(updated);
+    const idx = state.studioData.projects.findIndex(p => p.id === updated.id);
+    if (idx !== -1) state.studioData.projects[idx] = normalized;
+    else state.studioData.projects.unshift(normalized);
   }
 
   function renderCockpitSubBody(proj) {
@@ -4516,13 +4520,14 @@
   }
 
   // ==================== 弹窗群 ====================
-  function openModal(title, bodyHtml, footerHtml) {
+  function openModal(title, bodyHtml, footerHtml = '') {
     const mask = document.getElementById('modalContainer');
+    const footerBlock = footerHtml ? `<div class="modal-footer">${footerHtml}</div>` : '';
     mask.innerHTML = `
       <div class="modal-dialog">
         <div class="modal-header"><div class="modal-title">${escapeHtml(title)}</div><button type="button" class="modal-close" id="btnCloseModal">×</button></div>
         <div>${bodyHtml}</div>
-        <div class="modal-footer">${footerHtml}</div>
+        ${footerBlock}
       </div>
     `;
     mask.classList.remove('hidden');
@@ -5807,7 +5812,11 @@
       '<button class="btn btn-outline" id="mCancel">取消</button><button class="btn btn-primary" id="mCreateProj">确认建档</button>'
     );
     document.getElementById('mCancel').addEventListener('click', closeModal);
-    document.getElementById('mCreateProj').addEventListener('click', async () => {
+    const createProjBtn = document.getElementById('mCreateProj');
+    createProjBtn.addEventListener('click', async () => {
+      if (createProjBtn.disabled) return;
+      createProjBtn.disabled = true;
+      createProjBtn.textContent = '建档中...';
       try {
         const prodSel = document.getElementById('nsProduct');
         const opt = prodSel.options[prodSel.selectedIndex];
@@ -5832,7 +5841,11 @@
         state.view = 'cockpit';
         await refreshCurrentPortal(true);
         showToast(`建档成功！密码：${res.assignedPassword}`);
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        showToast(err.message || '建档失败');
+        createProjBtn.disabled = false;
+        createProjBtn.textContent = '确认建档';
+      }
     });
   }
 

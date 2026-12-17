@@ -102,11 +102,6 @@
       open: true
     },
     {
-      q: '导师入驻需要自己注册微信小程序和买服务器吗？',
-      a: '完全不需要！导师只需在小程序内开通一个工作室账号（10秒即开），即可拥有独立品牌门户、套餐定价、案例库与交付后台，并支持生成专属分享链接发送给自己的客户。',
-      open: false
-    },
-    {
       q: '下单立项后如何查看每次咨询过程与交付结果？',
       a: '您在线下单后系统会自动绑定您的手机号并开通「专属咨询交付空间」，点击上方订单即可查看 5 步里程碑进度、每次咨询的痛点诊断与破局方案、课后行动打卡清单以及阶段交付文档。',
       open: false
@@ -213,9 +208,9 @@
         authDesc: mc.authDesc || '为保护客户商业机密，登录后方可查阅专属咨询过程与交付方案',
         clientBtnText: mc.clientBtnText || '客户账号登录',
         adminBtnText: mc.adminBtnText || '导师工作室登录',
-        orderLinkText: mc.orderLinkText || '尚未立项？前往「服务」页在线下单 ›',
+        orderLinkText: mc.orderLinkText || '尚未立项？前往「学习」页选购服务 ›',
         showStudioStrip: mc.showStudioStrip !== false,
-        showProfileCard: mc.showProfileCard !== false,
+        showProfileCard: false,
         showPlatformEntries: mc.showPlatformEntries !== false,
         showFaq: mc.showFaq !== false,
         faqList: (Array.isArray(mc.faqList) && mc.faqList.length) ? JSON.parse(JSON.stringify(mc.faqList)) : JSON.parse(JSON.stringify(DEFAULT_FAQ_LIST))
@@ -531,7 +526,6 @@
 
   const MINE_SECTIONS = [
     { key: 'mineAuth', title: '顶部权限与登录卡', sub: '访客提示 · 双端登录按钮 · 下单引导', toggleKey: null },
-    { key: 'mineProfile', title: '首席顾问 IP 名片卡', sub: '头像 · 头衔 · 理念引言 · 3项战绩', toggleKey: 'showProfileCard' },
     { key: 'mineMenu', title: '官方服务与联系菜单', sub: '电子名片 · 微信 · 专线 · 入驻入口', toggleKey: null },
     { key: 'mineFaq', title: '常见问题 FAQ 与版权', sub: '折叠问答列表 · 底部版权信息', toggleKey: 'showFaq' }
   ];
@@ -1075,7 +1069,7 @@
                   <button type="button" class="mp-learn-prod-card js-pv-open-product" data-id="${escapeHtml(p.id)}">
                     ${p.coverUrl
                       ? `<img class="mp-learn-prod-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
-                      : `<div class="mp-learn-prod-thumb"><span>${escapeHtml((p.category || '课').slice(0, 2))}</span></div>`}
+                      : `<div class="mp-learn-prod-thumb"><span>${escapeHtml((p.name || p.category || '课').slice(0, 2))}</span></div>`}
                     <div class="mp-learn-prod-name">${escapeHtml(p.name)}</div>
                     <div class="mp-learn-prod-price">${Number(p.price || 0) > 0 ? `￥${Number(p.price)}` : '免费'}</div>
                   </button>
@@ -1090,7 +1084,7 @@
                   <button type="button" class="mp-learn-owned-item js-pv-open-product" data-id="${escapeHtml(p.id)}">
                     ${p.coverUrl
                       ? `<img class="mp-owned-thumb-img" src="${escapeHtml(p.coverUrl)}" alt="${escapeHtml(p.name)}" />`
-                      : `<div class="mp-owned-thumb">${escapeHtml((p.category || '课').slice(0, 1))}</div>`}
+                      : `<div class="mp-owned-thumb">${escapeHtml((p.name || p.category || '课').slice(0, 1))}</div>`}
                     <div style="flex:1;min-width:0;text-align:left;">
                       <div style="font-size:13px;font-weight:700;color:var(--pv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
                       <div style="font-size:11px;color:var(--pv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeHtml(p.summary || '已加入我的学习空间')}</div>
@@ -1179,7 +1173,7 @@
               <div class="mp-auth-btn primary">👤 ${escapeHtml(mc.clientBtnText || '客户账号登录')}</div>
               <div class="mp-auth-btn outline">🛠️ ${escapeHtml(mc.adminBtnText || '导师工作室登录')}</div>
             </div>
-            <div style="margin-top:10px;text-align:center;font-size:11.5px;color:var(--pv-accent);font-weight:500;">${escapeHtml(mc.orderLinkText || '尚未立项？前往「服务」页在线下单 ›')}</div>
+            <div style="margin-top:10px;text-align:center;font-size:11.5px;color:var(--pv-accent);font-weight:500;">${escapeHtml(mc.orderLinkText || '尚未立项？前往「学习」页选购服务 ›')}</div>
           </div>
           ${mc.showStudioStrip !== false ? `
             <div class="mp-mine-strip">
@@ -1191,31 +1185,6 @@
       `;
       bodyHtml += wrapPreviewSection('mineAuth', '权限与登录', selMine === 'mineAuth', mineAuthInner);
 
-      if (mc.showProfileCard !== false) {
-        const mineProfInner = `
-          <div class="mp-mentor-card">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <div class="mp-avatar-circle">${pvSvg('avatarBust')}</div>
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
-                  <span style="font-size:18px;font-weight:600;color:var(--pv-ink);">${escapeHtml(bp.mentorName || '岩姐')}</span>
-                  <span class="mp-mentor-badge">${escapeHtml(bp.mentorBadge || '严选入驻导师')}</span>
-                </div>
-                <div style="font-size:11.5px;color:var(--pv-muted);">${escapeHtml(bp.mentorTitle || '首席商业操盘顾问')}</div>
-              </div>
-            </div>
-            <div class="mp-slogan-line">“${escapeHtml(bp.philosophy || '所有行业都值得用奢侈品思维重做一遍')}”</div>
-            <div class="mp-stats-row" style="margin-top:0;">
-              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat1Num || '100+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat1Tag || '深度陪跑学员')}</div></div>
-              <div class="mp-stat-split"></div>
-              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat2Num || '5倍+')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat2Tag || '平均客单提升')}</div></div>
-              <div class="mp-stat-split"></div>
-              <div style="text-align:center;"><div class="mp-stat-num">${escapeHtml(bp.stat3Num || '98%')}</div><div class="mp-stat-tag">${escapeHtml(bp.stat3Tag || '交付好评率')}</div></div>
-            </div>
-          </div>
-        `;
-        bodyHtml += wrapPreviewSection('mineProfile', '顾问名片', selMine === 'mineProfile', mineProfInner);
-      }
 
       const mineMenuInner = `
         <div class="mp-menu-card">
@@ -1445,7 +1414,7 @@
     } else if (state.acqSiteSubTab === 'mine') {
       const mc = draft.mineConfig || {};
       railHtml = `
-        <div class="site-rail-head"><span>「我的」页面结构</span><span style="font-size:11px;color:#8d6238;">4个板块</span></div>
+        <div class="site-rail-head"><span>「我的」页面结构</span><span style="font-size:11px;color:#8d6238;">3个板块</span></div>
         <div class="layer-list">
           ${MINE_SECTIONS.map(sec => {
             const on = sec.toggleKey ? mc[sec.toggleKey] !== false : true;
@@ -1466,13 +1435,15 @@
           }).join('')}
         </div>
         <div style="margin-top:12px;font-size:11.5px;color:#7a6f64;line-height:1.5;background:#faf7f1;padding:9px 10px;border-radius:8px;">
-          严格对齐小程序「我的」：登录权限卡、顾问 IP 名片、联系菜单与常见问题 FAQ。
+          严格对齐小程序「我的」：登录权限卡、联系菜单与常见问题 FAQ。
         </div>
       `;
     } else if (state.acqSiteSubTab === 'cases') {
       const cc = draft.casesConfig || {};
-      const excCount = (cc.excellentCaseIds || []).length;
-      const siteCaseCount = (state.studioData.cases || []).filter(c => c.status === 'approved' && c.featuredOnSite).length;
+      const approvedCases = (state.studioData.cases || []).filter(c => c.status === 'approved');
+      const approvedIdSet = new Set(approvedCases.map(c => c.id));
+      const excCount = (cc.excellentCaseIds || []).filter(id => approvedIdSet.has(id)).length;
+      const siteCaseCount = approvedCases.filter(c => c.featuredOnSite).length;
       railHtml = `
         <div class="site-rail-head"><span>案例频道结构</span><span style="font-size:11px;color:#8d6238;">3个模块</span></div>
         <div class="layer-list">
@@ -1905,27 +1876,6 @@
           <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 11px;background:#faf7f1;border-radius:8px;">
             <span style="font-size:12.5px;font-weight:600;">显示「当前门户」提示条</span>
             <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showStudioStrip" ${mc.showStudioStrip !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-        `;
-      } else if (selMine === 'mineProfile') {
-        inspHtml = `
-          <div class="site-insp-header">
-            <strong style="font-size:15px;">首席顾问 IP 名片卡</strong>
-            <label class="switch-toggle"><input type="checkbox" class="js-mine-toggle" data-key="showProfileCard" ${mc.showProfileCard !== false ? 'checked' : ''} /><span class="switch-track"></span></label>
-          </div>
-          <div class="two-col-grid">
-            <div class="form-group"><label class="form-label">导师姓名 *</label><input id="siteMentor" class="form-control" value="${escapeHtml(draft.brandPatch.mentorName)}" /></div>
-            <div class="form-group"><label class="form-label">认证徽章</label><input id="siteMentorBadge" class="form-control" value="${escapeHtml(draft.brandPatch.mentorBadge)}" /></div>
-          </div>
-          <div class="form-group"><label class="form-label">导师头衔</label><input id="siteMentorTitle" class="form-control" value="${escapeHtml(draft.brandPatch.mentorTitle)}" /></div>
-          <div class="form-group"><label class="form-label">引语（同步首页「理念」）</label><textarea id="sitePhil" class="form-control" style="min-height:58px;">${escapeHtml(draft.brandPatch.philosophy)}</textarea></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <input id="st1Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Num)}" placeholder="数字1" />
-            <input id="st1Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat1Tag)}" placeholder="标签1" />
-            <input id="st2Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Num)}" placeholder="数字2" />
-            <input id="st2Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat2Tag)}" placeholder="标签2" />
-            <input id="st3Num" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Num)}" placeholder="数字3" />
-            <input id="st3Tag" class="form-control" value="${escapeHtml(draft.brandPatch.stat3Tag)}" placeholder="标签3" />
           </div>
         `;
       } else if (selMine === 'mineMenu') {
@@ -3483,12 +3433,11 @@
       <div class="card" style="margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
-            <h3 style="font-size:16px;">案例库 · 全部案例 (${filtered.length})</h3>
+            <h3 id="caseCountTitle" style="font-size:16px;">案例库 · 全部案例 (${filtered.length})</h3>
             <div style="font-size:12px;color:#7a6f64;">对外展示的背书案例。支持查看预览、改稿、替换敏感词，或一键生成短视频文案去公域投放。</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm" id="btnReplaceCopy">📝 替换文案</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btnNewCase">+ 新建案例</button>
           </div>
         </div>
         <div class="filter-bar" style="margin-bottom:0;">
@@ -3507,9 +3456,30 @@
         </div>
       </div>
 
-      ${filtered.length === 0 ? '<div class="card" style="text-align:center;color:#999;padding:42px;">暂无符合条件的案例</div>' : `
-        <div class="case-card-grid">
-          ${filtered.map(c => `
+      <div id="caseListWrap"></div>
+    `;
+
+    const listWrap = document.getElementById('caseListWrap');
+    const countTitle = document.getElementById('caseCountTitle');
+
+    function getLatestActiveCases() {
+      return (state.studioData.cases || []).filter(c => c.status !== 'rejected');
+    }
+
+    function renderCaseGridOnly() {
+      const latestCases = getLatestActiveCases();
+      const kwNow = (state.acqCaseSearch || '').trim().toLowerCase();
+      const filteredNow = latestCases.filter(c => {
+        if (state.acqCaseTag && !(c.tags || []).includes(state.acqCaseTag)) return false;
+        if (state.acqCaseProduct && c.productName !== state.acqCaseProduct && c.productId !== state.acqCaseProduct) return false;
+        if (kwNow && !`${c.nickname} ${c.title} ${c.content} ${c.metricHighlight || ''}`.toLowerCase().includes(kwNow)) return false;
+        return true;
+      });
+      if (countTitle) countTitle.textContent = `案例库 · 全部案例 (${filteredNow.length})`;
+      listWrap.innerHTML = filteredNow.length === 0
+        ? '<div class="card" style="text-align:center;color:#999;padding:42px;">暂无符合条件的案例</div>'
+        : `<div class="case-card-grid">
+          ${filteredNow.map(c => `
             <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;">
                 <div>
@@ -3537,17 +3507,91 @@
               </div>
             </div>
           `).join('')}
-        </div>
-      `}
-    `;
+        </div>`;
 
-    document.getElementById('btnNewCase').addEventListener('click', () => openCaseModal(null, ctx));
-    document.getElementById('caseSearch').addEventListener('input', e => { state.acqCaseSearch = e.target.value; renderCasesAllView(container, ctx); });
-    document.getElementById('caseTagFilter').addEventListener('change', e => { state.acqCaseTag = e.target.value; renderCasesAllView(container, ctx); });
-    document.getElementById('caseProdFilter').addEventListener('change', e => { state.acqCaseProduct = e.target.value; renderCasesAllView(container, ctx); });
+      listWrap.querySelectorAll('.js-case-feat').forEach(inp => inp.addEventListener('change', async () => {
+        try {
+          const res = await API.manageCase(tid, 'toggleFeatured', { id: inp.dataset.id });
+          if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
+          showToast(res.caseItem.featuredOnSite ? '已设在官网展示' : '已从官网撤下');
+        } catch (err) { showToast(err.message); }
+      }));
+      listWrap.querySelectorAll('.js-case-edit').forEach(b => b.addEventListener('click', () => {
+        const hit = getLatestActiveCases().find(x => x.id === b.dataset.id);
+        if (hit) openCaseModal(hit, ctx);
+      }));
+      listWrap.querySelectorAll('.js-case-video').forEach(b => b.addEventListener('click', () => {
+        const hit = getLatestActiveCases().find(x => x.id === b.dataset.id);
+        if (!hit) return;
+        const script = hit.shortVideoScript || generateShortVideoScript(hit);
+        openModal(
+          `一键生成短视频口播文案 · ${hit.nickname}`,
+          `
+            <div class="form-group">
+              <label class="form-label">适用于视频号 / 抖音 / 小红书口播</label>
+              <textarea id="svTxt" class="form-control" style="min-height:190px;line-height:1.7;">${escapeHtml(script)}</textarea>
+            </div>
+          `,
+          `<button type="button" class="btn btn-outline" id="mCancel">关闭</button>
+           <button type="button" class="btn btn-outline" id="mCopySv">📋 复制文案</button>
+           <button type="button" class="btn btn-primary" id="mSaveSv">💾 保存至案例</button>`
+        );
+        document.getElementById('mCancel').addEventListener('click', closeModal);
+        document.getElementById('mCopySv').addEventListener('click', () => copyText(document.getElementById('svTxt').value, '已复制短视频文案'));
+        document.getElementById('mSaveSv').addEventListener('click', async () => {
+          const btn = document.getElementById('mSaveSv');
+          if (!btn || btn.disabled) return;
+          const prevText = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '保存中...';
+          try {
+            const latest = getLatestActiveCases().find(x => x.id === hit.id) || hit;
+            const res = await API.manageCase(tid, 'save', { id: latest.id, shortVideoScript: document.getElementById('svTxt').value });
+            if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
+            closeModal();
+            showToast('短视频文案已保存');
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = prevText;
+            showToast(err.message);
+          }
+        });
+      }));
+      listWrap.querySelectorAll('.js-case-del').forEach(b => b.addEventListener('click', async () => {
+        const hit = getLatestActiveCases().find(x => x.id === b.dataset.id);
+        if (!hit || !confirm(`确认删除案例「${hit.title}」吗？`)) return;
+        try {
+          await API.manageCase(tid, 'delete', { id: hit.id });
+          state.studioData.cases = (state.studioData.cases || []).filter(x => x.id !== hit.id);
+          renderCaseGridOnly();
+          showToast('案例已删除');
+        } catch (err) { showToast(err.message); }
+      }));
+    }
+
+    renderCaseGridOnly();
+
+    const searchInput = document.getElementById('caseSearch');
+    let isComposing = false;
+    searchInput.addEventListener('compositionstart', () => { isComposing = true; });
+    searchInput.addEventListener('compositionend', e => {
+      isComposing = false;
+      state.acqCaseSearch = e.target.value;
+      renderCaseGridOnly();
+    });
+    searchInput.addEventListener('input', e => {
+      if (isComposing) return;
+      state.acqCaseSearch = e.target.value;
+      renderCaseGridOnly();
+    });
+    document.getElementById('caseTagFilter').addEventListener('change', e => { state.acqCaseTag = e.target.value; renderCaseGridOnly(); });
+    document.getElementById('caseProdFilter').addEventListener('change', e => { state.acqCaseProduct = e.target.value; renderCaseGridOnly(); });
     document.getElementById('btnCaseClear').addEventListener('click', () => {
       state.acqCaseSearch = ''; state.acqCaseTag = ''; state.acqCaseProduct = '';
-      renderCasesAllView(container, ctx);
+      searchInput.value = '';
+      document.getElementById('caseTagFilter').value = '';
+      document.getElementById('caseProdFilter').value = '';
+      renderCaseGridOnly();
     });
 
     document.getElementById('btnReplaceCopy').addEventListener('click', () => {
@@ -3561,73 +3605,36 @@
       );
       document.getElementById('mCancel').addEventListener('click', closeModal);
       document.getElementById('mRunReplace').addEventListener('click', async () => {
+        const btn = document.getElementById('mRunReplace');
+        if (!btn || btn.disabled) return;
         const find = document.getElementById('rpFind').value;
         const rep = document.getElementById('rpWith').value;
         if (!find) { showToast('请输入查找内容'); return; }
-        let changed = 0;
-        for (const c of cases) {
-          if ((c.content || '').includes(find) || (c.title || '').includes(find)) {
-            const nextContent = (c.content || '').split(find).join(rep);
-            const nextTitle = (c.title || '').split(find).join(rep);
-            const res = await API.manageCase(tid, 'save', { ...c, title: nextTitle, content: nextContent });
-            if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
-            changed++;
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '替换中...';
+        try {
+          const latestCases = getLatestActiveCases();
+          let changed = 0;
+          for (const c of latestCases) {
+            if ((c.content || '').includes(find) || (c.title || '').includes(find)) {
+              const nextContent = (c.content || '').split(find).join(rep);
+              const nextTitle = (c.title || '').split(find).join(rep);
+              const res = await API.manageCase(tid, 'save', { id: c.id, title: nextTitle, content: nextContent });
+              if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
+              changed++;
+            }
           }
+          closeModal();
+          renderCaseGridOnly();
+          showToast(`已完成替换，共更新 ${changed} 条案例`);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = prevText;
+          showToast(err.message);
         }
-        closeModal();
-        renderCasesAllView(container, ctx);
-        showToast(`已完成替换，共更新 ${changed} 条案例`);
       });
     });
-
-    container.querySelectorAll('.js-case-feat').forEach(inp => inp.addEventListener('change', async () => {
-      try {
-        const res = await API.manageCase(tid, 'toggleFeatured', { id: inp.dataset.id });
-        if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
-        showToast(res.caseItem.featuredOnSite ? '已设在官网展示' : '已从官网撤下');
-      } catch (err) { showToast(err.message); }
-    }));
-    container.querySelectorAll('.js-case-edit').forEach(b => b.addEventListener('click', () => {
-      const hit = cases.find(x => x.id === b.dataset.id);
-      if (hit) openCaseModal(hit, ctx);
-    }));
-    container.querySelectorAll('.js-case-video').forEach(b => b.addEventListener('click', () => {
-      const hit = cases.find(x => x.id === b.dataset.id);
-      if (!hit) return;
-      const script = hit.shortVideoScript || generateShortVideoScript(hit);
-      openModal(
-        `一键生成短视频口播文案 · ${hit.nickname}`,
-        `
-          <div class="form-group">
-            <label class="form-label">适用于视频号 / 抖音 / 小红书口播</label>
-            <textarea id="svTxt" class="form-control" style="min-height:190px;line-height:1.7;">${escapeHtml(script)}</textarea>
-          </div>
-        `,
-        `<button type="button" class="btn btn-outline" id="mCancel">关闭</button>
-         <button type="button" class="btn btn-outline" id="mCopySv">📋 复制文案</button>
-         <button type="button" class="btn btn-primary" id="mSaveSv">💾 保存至案例</button>`
-      );
-      document.getElementById('mCancel').addEventListener('click', closeModal);
-      document.getElementById('mCopySv').addEventListener('click', () => copyText(document.getElementById('svTxt').value, '已复制短视频文案'));
-      document.getElementById('mSaveSv').addEventListener('click', async () => {
-        try {
-          const res = await API.manageCase(tid, 'save', { ...hit, shortVideoScript: document.getElementById('svTxt').value });
-          if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
-          closeModal();
-          showToast('短视频文案已保存');
-        } catch (err) { showToast(err.message); }
-      });
-    }));
-    container.querySelectorAll('.js-case-del').forEach(b => b.addEventListener('click', async () => {
-      const hit = cases.find(x => x.id === b.dataset.id);
-      if (!hit || !confirm(`确认删除案例「${hit.title}」吗？`)) return;
-      try {
-        await API.manageCase(tid, 'delete', { id: hit.id });
-        state.studioData.cases = (state.studioData.cases || []).filter(x => x.id !== hit.id);
-        renderCasesAllView(container, ctx);
-        showToast('案例已删除');
-      } catch (err) { showToast(err.message); }
-    }));
   }
 
   function openCaseModal(existing, ctx) {
@@ -3663,26 +3670,41 @@
     );
     document.getElementById('mCancel').addEventListener('click', closeModal);
     document.getElementById('mSaveCs').addEventListener('click', async () => {
+      const btn = document.getElementById('mSaveCs');
+      if (!btn || btn.disabled) return;
+      const nickname = document.getElementById('csNick').value.trim();
+      const title = document.getElementById('csTitle').value.trim();
+      const content = document.getElementById('csContent').value.trim();
+      if (!nickname) { showToast('请填写客户称呼 / 机构'); return; }
+      if (!title) { showToast('请填写案例主标题'); return; }
+      if (!content) { showToast('请填写案例正文'); return; }
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '保存中...';
       try {
         const sel = document.getElementById('csProd');
         const opt = sel.options[sel.selectedIndex];
         const chosenTags = Array.from(document.querySelectorAll('.js-cs-tag:checked')).map(c => c.value);
         const res = await API.manageCase(ctx.getActiveTenantId(), 'save', {
           id: isEdit ? existing.id : '',
-          nickname: document.getElementById('csNick').value,
+          nickname,
           productId: sel.value,
           productName: sel.value && opt ? opt.dataset.name : '',
-          title: document.getElementById('csTitle').value,
-          metricHighlight: document.getElementById('csMetric').value,
+          title,
+          metricHighlight: document.getElementById('csMetric').value.trim(),
           tags: chosenTags,
-          content: document.getElementById('csContent').value,
+          content,
           status: isEdit ? existing.status : 'approved'
         });
         if (res && res.caseItem) upsertById(state.studioData.cases, res.caseItem);
         closeModal();
         ctx.renderShell();
         showToast('案例已保存');
-      } catch (err) { showToast(err.message); }
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+        showToast(err.message);
+      }
     });
   }
 
@@ -3706,7 +3728,7 @@
           <thead><tr><th>标签名称</th><th>已关联案例数</th><th>操作</th></tr></thead>
           <tbody>
             ${tags.length === 0 ? '<tr><td colspan="3" style="text-align:center;color:#999;">暂无标签</td></tr>' : tags.map(t => {
-              const cnt = cases.filter(c => (c.tags || []).includes(t)).length;
+              const cnt = cases.filter(c => c.status !== 'rejected' && (c.tags || []).includes(t)).length;
               return `
                 <tr>
                   <td><span class="tag-chip"># ${escapeHtml(t)}</span></td>
@@ -3733,7 +3755,9 @@
       try { await saveTags([...tags, val]); showToast('已添加标签'); } catch (err) { showToast(err.message); }
     });
     container.querySelectorAll('.js-del-tag').forEach(b => b.addEventListener('click', async () => {
-      try { await saveTags(tags.filter(t => t !== b.dataset.tag)); showToast('已删除标签'); } catch (err) { showToast(err.message); }
+      const tagName = b.dataset.tag;
+      if (!confirm(`确认删除标签「# ${tagName}」吗？`)) return;
+      try { await saveTags(tags.filter(t => t !== tagName)); showToast('已删除标签'); } catch (err) { showToast(err.message); }
     }));
   }
 

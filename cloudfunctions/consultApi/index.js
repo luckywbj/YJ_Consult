@@ -446,11 +446,6 @@ function buildDefaultSiteConfig(tenant) {
           open: true
         },
         {
-          q: '导师入驻需要自己注册微信小程序和买服务器吗？',
-          a: '完全不需要！导师只需在小程序内开通一个工作室账号（10秒即开），即可拥有独立品牌门户、套餐定价、案例库与交付后台，并支持生成专属分享链接发送给自己的客户。',
-          open: false
-        },
-        {
           q: '下单立项后如何查看每次咨询过程与交付结果？',
           a: '您在线下单后系统会自动绑定您的手机号并开通「专属咨询交付空间」，点击上方订单即可查看 5 步里程碑进度、每次咨询的痛点诊断与破局方案、课后行动打卡清单以及阶段交付文档。',
           open: false
@@ -4984,10 +4979,14 @@ async function handlePcManageCase(payload, auth) {
   if (existing && existing.tenantId !== tenantId) {
     return { ok: false, statusCode: 403, msg: '越权拦截：禁止修改其他工作室案例' };
   }
-  const nickname = String(payload.nickname || (existing && existing.nickname) || '').trim();
-  const content = String(payload.content || (existing && existing.content) || '').trim();
+  const nickname = String(payload.nickname !== undefined ? payload.nickname : ((existing && existing.nickname) || '')).trim();
+  const content = String(payload.content !== undefined ? payload.content : ((existing && existing.content) || '')).trim();
   if (!nickname || !content) {
     return { ok: false, statusCode: 400, msg: '请填写客户昵称/称呼与案例内容' };
+  }
+  const title = String(payload.title !== undefined ? payload.title : ((existing && existing.title) || `${nickname} · 实战成果`)).trim();
+  if (!title) {
+    return { ok: false, statusCode: 400, msg: '请填写案例主标题' };
   }
   const nowStr = formatNow();
   const doc = {
@@ -4998,7 +4997,7 @@ async function handlePcManageCase(payload, auth) {
     industry: String(payload.industry !== undefined ? payload.industry : ((existing && existing.industry) || '')).trim(),
     productId: String(payload.productId !== undefined ? payload.productId : ((existing && existing.productId) || '')).trim(),
     productName: String(payload.productName !== undefined ? payload.productName : ((existing && existing.productName) || '')).trim(),
-    title: String(payload.title !== undefined ? payload.title : ((existing && existing.title) || `${nickname} · 实战成果`)).trim(),
+    title,
     content,
     metricHighlight: String(payload.metricHighlight !== undefined ? payload.metricHighlight : ((existing && existing.metricHighlight) || '')).trim(),
     tags: Array.isArray(payload.tags) ? payload.tags.map(t => String(t || '').trim()).filter(Boolean) : ((existing && existing.tags) || []),

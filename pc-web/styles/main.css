@@ -2409,7 +2409,8 @@ textarea.form-control {
 
 .mp-mentor-badge {
   font-size: 10px;
-  color: var(--pv-secondary, var(--pv-accent));
+  font-weight: 500;
+  color: var(--pv-accent);
   background: var(--pv-accent-soft);
   padding: 2px 7px;
   border-radius: 10px;
@@ -2856,8 +2857,9 @@ textarea.form-control {
 }
 .mp-case-fab {
   position: sticky;
-  left: 0;
-  bottom: 8px;
+  bottom: 12px;
+  margin-left: auto;
+  margin-right: 4px;
   width: 42px;
   height: 42px;
   border-radius: 11px;
@@ -2871,7 +2873,7 @@ textarea.form-control {
   justify-content: center;
   box-shadow: 0 8px 20px rgba(24, 20, 17, 0.22);
   cursor: pointer;
-  margin-top: 12px;
+  margin-top: 16px;
 }
 .mp-excellent-list {
   display: flex;

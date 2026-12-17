@@ -502,7 +502,7 @@
 
 .sc-fab-add {
   position: fixed;
-  left: 36rpx;
+  right: 36rpx;
   bottom: 48rpx;
   width: 88rpx;
   height: 88rpx;

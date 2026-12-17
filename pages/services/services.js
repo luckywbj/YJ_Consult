@@ -119,7 +119,7 @@ function mapProductForLearnView(p, hasCourseAccess = false) {
     id: p.id,
     name,
     category: cat,
-    thumbChar: cat.slice(0, 2) || name.slice(0, 2),
+    thumbChar: name.slice(0, 2) || cat.slice(0, 2),
     coverSrc,
     coverFallbackSrc,
     price: priceNum,

@@ -2166,7 +2166,12 @@
     const projects = state.studioData.projects || [];
     const products = state.studioData.products || [];
     const projectMap = {};
-    projects.forEach(p => { projectMap[p.id] = p; });
+    const projectByPhone = {};
+    projects.forEach(p => {
+      if (p && p.id) projectMap[p.id] = p;
+      const ph = String((p && p.phone) || '').trim();
+      if (ph && !projectByPhone[ph]) projectByPhone[ph] = p;
+    });
 
     const tab = state.svcOrderTab || 'all';
     const prodFilter = state.svcOrderProduct || '';
@@ -2314,7 +2319,8 @@
                   const paid = Number(o.paidAmount) || 0;
                   const ref = Number(o.refundAmount) || 0;
                   const remain = (o.status === 'cancelled' || o.status === 'refunded') ? 0 : Math.max(0, tot - paid);
-                  const linkedProj = o.projectId ? projectMap[o.projectId] : null;
+                  const buyerPhoneKey = String(o.buyerPhone || '').trim();
+                  const linkedProj = (o.projectId && projectMap[o.projectId]) || (o.projectId && buyerPhoneKey && projectByPhone[buyerPhoneKey]) || null;
                   return `
                     <tr>
                       <td>
@@ -4352,6 +4358,20 @@
     const { state, API, escapeHtml, showToast, openModal, closeModal } = ctx;
     const tid = ctx.getActiveTenantId();
     const projects = (state.studioData && state.studioData.projects) || [];
+    const orders = (state.studioData && state.studioData.orders) || [];
+    const resolveContractAmount = (p) => {
+      const phone = String((p && p.phone) || '').trim();
+      const validOrders = orders.filter(o => o && o.status !== 'cancelled' && o.status !== 'refunded');
+      const matchedOrder = validOrders.find(o => o.projectId && o.projectId === p.id)
+        || (phone ? validOrders.find(o => String(o.buyerPhone || '').trim() === phone) : null);
+      if (matchedOrder && Number(matchedOrder.totalAmount) > 0) {
+        return Number(matchedOrder.totalAmount);
+      }
+      if (p && p.productId && Number(p.totalPrice) > 0) {
+        return Number(p.totalPrice);
+      }
+      return '';
+    };
     const defaultProvider = (studioCfg && studioCfg.signProvider) || 'native';
     const defaultMode = studioCfg.templateId ? 'template' : 'pdf';
     let uploadedPdf = studioCfg.defaultPdfFileId
@@ -4365,7 +4385,7 @@
           <label class="form-label">关联学员（可选，选择后自动带入姓名与手机号）</label>
           <select id="ctPickProj" class="form-control">
             <option value="">-- 手动填写签署学员 --</option>
-            ${projects.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name || '')}" data-phone="${escapeHtml(p.phone || '')}" data-amount="${Number(p.paidAmount || p.totalAmount || 0)}" ${prefill.projectId === p.id ? 'selected' : ''}>${escapeHtml(p.name || '未命名')}（${escapeHtml(p.phone || '无手机号')}）</option>`).join('')}
+            ${projects.map(p => `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name || '')}" data-phone="${escapeHtml(p.phone || '')}" data-amount="${resolveContractAmount(p)}" ${prefill.projectId === p.id ? 'selected' : ''}>${escapeHtml(p.name || '未命名')}（${escapeHtml(p.phone || '无手机号')}）</option>`).join('')}
           </select>
         </div>
         <div class="two-col-grid">
@@ -4440,9 +4460,8 @@
         if (opt && opt.value) {
           document.getElementById('ctClientName').value = opt.dataset.name || '';
           document.getElementById('ctClientPhone').value = opt.dataset.phone || '';
-          if (opt.dataset.amount && Number(opt.dataset.amount) > 0) {
-            document.getElementById('ctAmount').value = opt.dataset.amount;
-          }
+          const amt = Number(opt.dataset.amount);
+          document.getElementById('ctAmount').value = amt > 0 ? amt : '';
         }
       };
     }
