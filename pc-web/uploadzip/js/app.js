@@ -3081,8 +3081,6 @@
       return;
     }
 
-    const kw = state.cockpitSearch.trim().toLowerCase();
-    const sideProjects = projects.filter(p => !kw || `${p.name} ${p.phone} ${p.industry}`.toLowerCase().includes(kw));
     const stats = WF.calcProjectStats(proj);
 
     container.innerHTML = `
@@ -3090,22 +3088,7 @@
         <aside class="student-list-panel">
           <div style="font-weight:700;font-size:14px;margin-bottom:8px;">本工作室学员 (${projects.length})</div>
           <input id="cockpitSearchInput" class="form-control" style="padding:7px 10px;font-size:13px;" placeholder="搜索姓名/手机号..." value="${escapeHtml(state.cockpitSearch)}" />
-          ${sideProjects.map(p => {
-      const st = WF.calcProjectStats(p);
-      return `
-              <div class="student-card ${p.id === proj.id ? 'active' : ''} js-select-student" data-id="${escapeHtml(p.id)}">
-                <div class="sc-top">
-                  <span class="sc-name">${escapeHtml(p.name)}</span>
-                  <span class="badge badge-gold">${escapeHtml(p.stepName)}</span>
-                </div>
-                <div class="sc-meta">${escapeHtml(p.industry)}</div>
-                <div style="display:flex;justify-content:space-between;font-size:12px;">
-                  <span>驾驶舱 ${st.taskDone}/${st.taskTotal} (${st.taskPercent}%)</span>
-                  ${st.pendingFeedbackReplies > 0 ? '<span style="color:#a93b33;font-weight:700;">● 待回复</span>' : ''}
-                </div>
-              </div>
-            `;
-    }).join('')}
+          <div id="cockpitStudentList"></div>
         </aside>
 
         <div>
@@ -3143,19 +3126,63 @@
       </div>
     `;
 
-    document.getElementById('cockpitSearchInput').addEventListener('input', e => { state.cockpitSearch = e.target.value; renderCockpitView(container); });
-    container.querySelectorAll('.js-select-student').forEach(card => {
-      card.addEventListener('click', () => { state.selectedProjectId = card.dataset.id; renderCockpitView(container); });
+    function renderSideStudentList() {
+      const listEl = document.getElementById('cockpitStudentList');
+      if (!listEl) return;
+      const kw = (state.cockpitSearch || '').trim().toLowerCase();
+      const sideProjects = projects.filter(p => !kw || `${p.name} ${p.phone} ${p.industry}`.toLowerCase().includes(kw));
+      if (!sideProjects.length) {
+        listEl.innerHTML = `<div style="text-align:center;padding:24px 10px;color:#8c8175;font-size:13px;">未找到匹配学员</div>`;
+        return;
+      }
+      listEl.innerHTML = sideProjects.map(p => {
+        const st = WF.calcProjectStats(p);
+        return `
+              <div class="student-card ${p.id === proj.id ? 'active' : ''} js-select-student" data-id="${escapeHtml(p.id)}">
+                <div class="sc-top">
+                  <span class="sc-name">${escapeHtml(p.name)}</span>
+                  <span class="badge badge-gold">${escapeHtml(p.stepName)}</span>
+                </div>
+                <div class="sc-meta">${escapeHtml(p.industry)}</div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;">
+                  <span>驾驶舱 ${st.taskDone}/${st.taskTotal} (${st.taskPercent}%)</span>
+                  ${st.pendingFeedbackReplies > 0 ? '<span style="color:#a93b33;font-weight:700;">● 待回复</span>' : ''}
+                </div>
+              </div>
+            `;
+      }).join('');
+      listEl.querySelectorAll('.js-select-student').forEach(card => {
+        card.addEventListener('click', () => { state.selectedProjectId = card.dataset.id; renderCockpitView(container); });
+      });
+    }
+    renderSideStudentList();
+
+    document.getElementById('cockpitSearchInput').addEventListener('input', e => {
+      state.cockpitSearch = e.target.value;
+      renderSideStudentList();
     });
     container.querySelectorAll('.js-set-step').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const res = await API.updateProject(getActiveTenantId(), proj.id, { currentStep: Number(btn.dataset.step) });
-        if (res.ok) { replaceProjectInState(res.project); renderCockpitView(container); showToast(`已推进至 ${res.project.stepName}`); }
+        try {
+          const res = await API.updateProject(getActiveTenantId(), proj.id, { currentStep: Number(btn.dataset.step) });
+          if (res && res.ok) { replaceProjectInState(res.project); renderCockpitView(container); showToast(`已推进至 ${res.project.stepName}`); }
+          else showToast((res && res.message) || '阶段更新失败，请稍后重试');
+        } catch (err) {
+          showToast((err && err.message) || '阶段更新失败，请稍后重试');
+        }
       });
     });
     document.getElementById('btnCopyClientPass').addEventListener('click', () => {
       const studio = state.studioData.tenant || {};
-      const pass = (state.studioData.clientPasswords || {})[proj.phone] || proj.phone.slice(-6);
+      const rawPass = (state.studioData.clientPasswords || {})[proj.phone];
+      const isEncrypted = API.getMode() === 'cloud'
+        ? (!rawPass || String(rawPass).includes('加密'))
+        : String(rawPass || '').includes('加密');
+      if (isEncrypted) {
+        copyText(`【${studio.studioName || '果石空间'}】专属交付空间账号\n登录手机号：${proj.phone}\n登录密码：请联系导师重置后获取\n专属小程序入口：/pages/index/index?tenantId=${studio.tenantId || ''}`, '密码已加密保护：已复制手机号与入口，如需明文密码请在「5. 档案与凭据」重置');
+        return;
+      }
+      const pass = rawPass || proj.phone.slice(-6);
       copyText(`【${studio.studioName || '果石空间'}】专属交付空间账号\n登录手机号：${proj.phone}\n登录密码：${pass}\n专属小程序入口：/pages/index/index?tenantId=${studio.tenantId || ''}`, '账号密码与专属入口已复制');
     });
     document.getElementById('btnStageReport').addEventListener('click', () => {
@@ -3250,8 +3277,23 @@
           updatedAt: new Date().toISOString().slice(0, 10)
         };
       });
-      const res = await API.updateProject(getActiveTenantId(), proj.id, { campPipeline: nextPipe });
-      if (res.ok) { replaceProjectInState(res.project); renderCockpitView(document.getElementById('mainAppContent')); showToast('运营线节点已保存'); }
+      try {
+        const mainEl = document.getElementById('mainAppContent');
+        const winY = window.scrollY;
+        const mainTop = mainEl ? mainEl.scrollTop : 0;
+        const res = await API.updateProject(getActiveTenantId(), proj.id, { campPipeline: nextPipe });
+        if (res && res.ok) {
+          replaceProjectInState(res.project);
+          renderCockpitView(mainEl);
+          window.scrollTo(0, winY);
+          if (mainEl) mainEl.scrollTop = mainTop;
+          showToast('运营线节点已保存');
+        } else {
+          showToast((res && res.message) || '保存失败，请稍后重试');
+        }
+      } catch (err) {
+        showToast((err && err.message) || '保存失败，请稍后重试');
+      }
     }
 
     body.querySelectorAll('.js-pipe-status').forEach(sel => sel.addEventListener('change', () => saveStage(sel.dataset.stage, sel.value)));
@@ -3268,23 +3310,7 @@
     const studio = state.studioData.tenant || {};
     const progressMap = proj.cockpitProgress || {};
 
-    body.innerHTML = `
-      <div class="card" style="margin-bottom:14px;padding:14px 16px;">
-        <div class="filter-bar" style="margin-bottom:0;">
-          <div class="pill-tabs" id="cockpitTaskFilters">
-            <button class="pill-tab ${state.cockpitTaskFilter === 'all' ? 'active' : ''}" data-filter="all">全部 (${WF.getAllCockpitTasks().length})</button>
-            <button class="pill-tab ${state.cockpitTaskFilter === 'milestone' ? 'active' : ''}" data-filter="milestone">★ 4维打星里程碑</button>
-            <button class="pill-tab ${state.cockpitTaskFilter === 'pending' ? 'active' : ''}" data-filter="pending">待推进 / 进行中</button>
-            <button class="pill-tab ${state.cockpitTaskFilter === 'done' ? 'active' : ''}" data-filter="done">已完成</button>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-outline btn-sm" id="btnExpandAllMods">全部展开</button>
-            <button class="btn btn-outline btn-sm" id="btnCollapseAllMods">全部收起</button>
-          </div>
-        </div>
-      </div>
-
-      ${WF.COCKPIT_MODULES.map(mod => {
+    const modulesHtml = WF.COCKPIT_MODULES.map(mod => {
       const tasks = mod.tasks.filter(t => {
         const st = (progressMap[t.id] && progressMap[t.id].status) || 'pending';
         if (state.cockpitTaskFilter === 'milestone') return t.isMilestone;
@@ -3343,7 +3369,25 @@
             </div>
           </div>
         `;
-    }).join('')}
+    }).join('');
+
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:14px;padding:14px 16px;">
+        <div class="filter-bar" style="margin-bottom:0;">
+          <div class="pill-tabs" id="cockpitTaskFilters">
+            <button class="pill-tab ${state.cockpitTaskFilter === 'all' ? 'active' : ''}" data-filter="all">全部 (${WF.getAllCockpitTasks().length})</button>
+            <button class="pill-tab ${state.cockpitTaskFilter === 'milestone' ? 'active' : ''}" data-filter="milestone">★ 4维打星里程碑</button>
+            <button class="pill-tab ${state.cockpitTaskFilter === 'pending' ? 'active' : ''}" data-filter="pending">待推进 / 进行中</button>
+            <button class="pill-tab ${state.cockpitTaskFilter === 'done' ? 'active' : ''}" data-filter="done">已完成</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-outline btn-sm" id="btnExpandAllMods">全部展开</button>
+            <button class="btn btn-outline btn-sm" id="btnCollapseAllMods">全部收起</button>
+          </div>
+        </div>
+      </div>
+
+      ${modulesHtml || '<div class="card" style="text-align:center;padding:36px 20px;color:#8c8175;font-size:13px;">当前筛选条件下暂无任务节点</div>'}
     `;
 
     body.querySelectorAll('#cockpitTaskFilters .pill-tab').forEach(btn => {
@@ -3365,8 +3409,23 @@
         note: body.querySelector(`.js-task-note[data-task="${taskId}"]`).value.trim(),
         updatedAt: new Date().toISOString().slice(0, 10)
       };
-      const res = await API.updateProject(getActiveTenantId(), proj.id, { cockpitProgress: next });
-      if (res.ok) { replaceProjectInState(res.project); renderCockpitView(document.getElementById('mainAppContent')); showToast('驾驶舱进度已保存'); }
+      try {
+        const mainEl = document.getElementById('mainAppContent');
+        const winY = window.scrollY;
+        const mainTop = mainEl ? mainEl.scrollTop : 0;
+        const res = await API.updateProject(getActiveTenantId(), proj.id, { cockpitProgress: next });
+        if (res && res.ok) {
+          replaceProjectInState(res.project);
+          renderCockpitView(mainEl);
+          window.scrollTo(0, winY);
+          if (mainEl) mainEl.scrollTop = mainTop;
+          showToast('驾驶舱进度已保存');
+        } else {
+          showToast((res && res.message) || '保存失败，请稍后重试');
+        }
+      } catch (err) {
+        showToast((err && err.message) || '保存失败，请稍后重试');
+      }
     }
 
     body.querySelectorAll('.js-task-status').forEach(sel => sel.addEventListener('change', () => saveTask(sel.dataset.task, sel.value)));
@@ -3493,8 +3552,13 @@
       btn.addEventListener('click', async () => {
         const hit = delivs.find(d => d.delivId === btn.dataset.id);
         if (!hit) return;
-        const res = await API.updateDeliverable(getActiveTenantId(), proj.id, hit.delivId, { status: hit.status === '已确认验收' ? '待客户验收' : '已确认验收' });
-        if (res.ok) { replaceProjectInState(res.project); renderDeliverablesTab(body, res.project); showToast('状态已更新'); }
+        try {
+          const res = await API.updateDeliverable(getActiveTenantId(), proj.id, hit.delivId, { status: hit.status === '已确认验收' ? '待客户验收' : '已确认验收' });
+          if (res && res.ok) { replaceProjectInState(res.project); renderDeliverablesTab(body, res.project); showToast('状态已更新'); }
+          else showToast((res && res.message) || '状态更新失败，请稍后重试');
+        } catch (err) {
+          showToast((err && err.message) || '状态更新失败，请稍后重试');
+        }
       });
     });
   }
@@ -3527,13 +3591,18 @@
       </div>
     `;
     document.getElementById('btnSaveProf').addEventListener('click', async () => {
-      const res = await API.updateProject(getActiveTenantId(), proj.id, {
-        name: document.getElementById('profName').value.trim(),
-        industry: document.getElementById('profInd').value.trim(),
-        type: document.getElementById('profType').value.trim(),
-        problem: document.getElementById('profProb').value.trim()
-      });
-      if (res.ok) { replaceProjectInState(res.project); renderCockpitView(document.getElementById('mainAppContent')); showToast('已保存'); }
+      try {
+        const res = await API.updateProject(getActiveTenantId(), proj.id, {
+          name: document.getElementById('profName').value.trim(),
+          industry: document.getElementById('profInd').value.trim(),
+          type: document.getElementById('profType').value.trim(),
+          problem: document.getElementById('profProb').value.trim()
+        });
+        if (res && res.ok) { replaceProjectInState(res.project); renderCockpitView(document.getElementById('mainAppContent')); showToast('已保存'); }
+        else showToast((res && res.message) || '保存失败，请稍后重试');
+      } catch (err) {
+        showToast((err && err.message) || '保存失败，请稍后重试');
+      }
     });
     const copyProfBtn = document.getElementById('btnProfCopy');
     if (copyProfBtn) copyProfBtn.addEventListener('click', () => copyText(`账号：${proj.phone}  密码：${passDisplay}`, '已复制'));

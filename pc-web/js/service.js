@@ -3220,14 +3220,20 @@
       });
     }
 
-    const defaultSummary = m.highlightSummary || `${proj.name}（${proj.industry || '商业实战'}）已完成 ${stats.taskDone}/${stats.taskTotal} 项陪跑节点与 ${sessions.length} 次 1 对 1 深度辅导，商业定位与转化链路持续升级。`;
+    const maskedName = maskStudentName(proj.name);
+    const rawSummary = m.highlightSummary || `${proj.name}（${proj.industry || '商业实战'}）已完成 ${stats.taskDone}/${stats.taskTotal} 项陪跑节点与 ${sessions.length} 次 1 对 1 深度辅导，商业定位与转化链路持续升级。`;
+    const applyMaskToText = (text, shouldMask) => {
+      if (!text || !proj.name || !maskedName || proj.name === maskedName) return text;
+      return shouldMask ? text.split(proj.name).join(maskedName) : text.split(maskedName).join(proj.name);
+    };
+    const defaultSummary = applyMaskToText(rawSummary, true);
 
     const html = `
-      <div style="display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;align-items:start;">
+      <div style="display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:18px;align-items:start;">
         <div style="background:#F4EFE7;border-radius:14px;padding:12px;max-height:66vh;overflow-y:auto;text-align:center;border:1px solid #E8DEC8;">
           <canvas id="stageReportCanvas" style="width:100%;height:auto;border-radius:10px;box-shadow:0 8px 24px rgba(30,24,19,0.18);display:block;"></canvas>
         </div>
-        <div>
+        <div style="min-width:0;">
           <div class="form-group">
             <label class="form-label">战报视觉风格</label>
             <div class="pill-tabs" id="repThemeTabs">
@@ -3242,7 +3248,7 @@
           </div>
           <div class="form-group" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:0;">
-              <input type="checkbox" id="repMaskName" checked> 姓名脱敏（显示为「${escapeHtml(maskStudentName(proj.name))}」）
+              <input type="checkbox" id="repMaskName" checked> 姓名脱敏（显示为「${escapeHtml(maskedName)}」）
             </label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:0;">
               <input type="checkbox" id="repShowFooter" checked> 显示底部工作室引流名片
@@ -3258,9 +3264,9 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
             <button type="button" class="btn btn-primary" id="btnDownloadStageReport" style="width:100%;">📥 一键下载朋友圈高清长图 (PNG)</button>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <button type="button" class="btn btn-outline" id="btnCopyMomentsText">📋 复制朋友圈配文</button>
-              <button type="button" class="btn btn-outline" id="btnSaveReportToCase">✨ 沉淀到成功案例库</button>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" id="btnCopyMomentsText" style="flex:1 1 130px;justify-content:center;">📋 复制朋友圈配文</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnSaveReportToCase" style="flex:1 1 130px;justify-content:center;">✨ 沉淀到成功案例库</button>
             </div>
           </div>
         </div>
@@ -3279,7 +3285,7 @@
         contactText,
         dateText: todayStr,
         reportTitle: document.getElementById('repTitle').value.trim() || '阶段陪跑复盘战报',
-        displayName: masked ? maskStudentName(proj.name) : proj.name,
+        displayName: masked ? maskedName : proj.name,
         stepName: proj.stepName || '陪跑进行中',
         industry: proj.industry || '商业增长',
         productName: proj.productName || proj.type || '年度陪跑全案',
@@ -3317,10 +3323,16 @@
       const el = document.getElementById(id);
       if (el) el.addEventListener('input', redraw);
     });
-    ['repMaskName', 'repShowFooter'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('change', redraw);
-    });
+    const repMaskEl = document.getElementById('repMaskName');
+    if (repMaskEl) {
+      repMaskEl.addEventListener('change', () => {
+        const sumEl = document.getElementById('repSummary');
+        if (sumEl) sumEl.value = applyMaskToText(sumEl.value, repMaskEl.checked);
+        redraw();
+      });
+    }
+    const repShowFooterEl = document.getElementById('repShowFooter');
+    if (repShowFooterEl) repShowFooterEl.addEventListener('change', redraw);
 
     document.getElementById('btnDownloadStageReport').addEventListener('click', () => {
       const cfg = getCfg();
